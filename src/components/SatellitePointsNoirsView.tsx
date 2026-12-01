@@ -1,0 +1,852 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import L from 'leaflet';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Crosshair,
+  Layers,
+  LocateFixed,
+  MapPin,
+  Plus,
+  Search,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
+import {
+  ANOMALY_TYPES,
+  CIRCONSCRIPTIONS,
+  getEpicDisplayCode,
+} from '../data/anomaliesData';
+import { AnomalyRecord, AnomalyStatus, CirconscriptionId } from '../types/anomaly';
+import { useI18n } from '../i18n';
+import {
+  formatTreatmentDateTime,
+  formatTreatmentRole,
+} from '../utils/treatmentFormat';
+import {
+  ALGIERS_BOUNDS,
+  ALGIERS_CENTER,
+  CachedOsmPoint,
+  formatOsmStreet,
+  isInAlgiers,
+  loadOsmCache,
+  matchAlgiersAdminFromText,
+  OsmSearchResult,
+  reverseGeocodeOsm,
+  saveOsmCacheEntry,
+  searchOsmPlaces,
+} from '../utils/osm';
+import { AnomalyModalPrefill } from './NewAnomalyModal';
+import { OsMap, OsMapHandle, OsMapMarker, OsmTileLayer } from './OsMap';
+
+interface MarkerClusterSpot {
+  key: string;
+  position: { lat: number; lng: number };
+  items: AnomalyRecord[];
+  hasUntreated: boolean;
+  label: string;
+}
+
+interface SatellitePointsNoirsViewProps {
+  weekLabel: string;
+  anomalies: AnomalyRecord[];
+  focusedAnomalyId?: string | null;
+  onClearFocusedAnomaly?: () => void;
+  onToggleStatus: (id: string) => void;
+  onAssignCoordinates: (
+    id: string,
+    coords: { lat: number; lng: number },
+    placeId?: string
+  ) => void;
+  onOpenNewWithLocation: (prefill: AnomalyModalPrefill) => void;
+}
+
+const MAX_BOUNDS = L.latLngBounds(
+  [ALGIERS_BOUNDS.south, ALGIERS_BOUNDS.west],
+  [ALGIERS_BOUNDS.north, ALGIERS_BOUNDS.east]
+);
+
+function spotKey(lat: number, lng: number): string {
+  return `${lat.toFixed(5)},${lng.toFixed(5)}`;
+}
+
+export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> = ({
+  weekLabel,
+  anomalies,
+  focusedAnomalyId,
+  onClearFocusedAnomaly,
+  onToggleStatus,
+  onAssignCoordinates,
+  onOpenNewWithLocation,
+}) => {
+  const { lang, t } = useI18n();
+  const mapRef = useRef<OsMapHandle | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
+
+  const [tileLayer, setTileLayer] = useState<OsmTileLayer>('satellite');
+  const [statusFilter, setStatusFilter] = useState<'all' | AnomalyStatus>('untreated');
+  const [circFilter, setCircFilter] = useState<'all' | CirconscriptionId>('all');
+  const [geoCache, setGeoCache] = useState<Record<string, CachedOsmPoint>>(() =>
+    loadOsmCache()
+  );
+  const [selectedSpotKey, setSelectedSpotKey] = useState<string | null>(null);
+  const [pickMode, setPickMode] = useState<'none' | 'create' | 'reposition'>('none');
+  const [repositionTargetId, setRepositionTargetId] = useState<string | null>(null);
+  const [isLocating, setIsLocating] = useState(false);
+  const [locationMessage, setLocationMessage] = useState<string | null>(null);
+  const [perimeterNotice, setPerimeterNotice] = useState<string | null>(null);
+  const [searchInput, setSearchInput] = useState('');
+  const [suggestions, setSuggestions] = useState<OsmSearchResult[]>([]);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchedPlace, setSearchedPlace] = useState<{
+    name: string;
+    address: string;
+    position: { lat: number; lng: number };
+    placeId?: string;
+    circonscription?: CirconscriptionId;
+    commune?: string;
+  } | null>(null);
+
+  const showPerimeterBlocked = useCallback((message: string) => {
+    setPerimeterNotice(message);
+    if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => {
+      setPerimeterNotice(null);
+      noticeTimerRef.current = null;
+    }, 4500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
+    };
+  }, []);
+
+  const circById = useMemo(() => {
+    const rec: Record<string, string> = {};
+    for (const c of CIRCONSCRIPTIONS) rec[c.id] = c.label;
+    return rec;
+  }, []);
+
+  const typeById = useMemo(() => {
+    const rec: Record<string, { labelFr: string; labelAr: string }> = {};
+    for (const t of ANOMALY_TYPES) rec[t.id] = { labelFr: t.labelFr, labelAr: t.labelAr };
+    return rec;
+  }, []);
+
+  const totalCommunesCount = useMemo(
+    () => CIRCONSCRIPTIONS.reduce((sum, c) => sum + c.communes.length, 0),
+    []
+  );
+
+  // Nominatim autocomplete, bounded to the Wilaya d'Alger.
+  useEffect(() => {
+    const query = searchInput.trim();
+    if (query.length < 2) {
+      setSuggestions([]);
+      setSearchError(null);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      searchOsmPlaces(query, controller.signal)
+        .then((results) => {
+          setSuggestions(results);
+          setSearchError(results.length === 0 ? 'Aucun résultat dans la Wilaya d’Alger.' : null);
+        })
+        .catch((err: unknown) => {
+          if (err instanceof DOMException && err.name === 'AbortError') return;
+          setSuggestions([]);
+          setSearchError('Recherche OpenStreetMap indisponible.');
+        });
+    }, 380);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchInput]);
+
+  const rememberPoint = useCallback((key: string, point: CachedOsmPoint) => {
+    setGeoCache((prev) => {
+      const next = { ...prev, [key]: point };
+      saveOsmCacheEntry(key, point);
+      return next;
+    });
+  }, []);
+
+  const resolveLocationQuery = useCallback(
+    async (key: string, text: string): Promise<CachedOsmPoint | null> => {
+      const cached = geoCache[key];
+      if (cached && isInAlgiers(cached)) return cached;
+      try {
+        const results = await searchOsmPlaces(text);
+        const first = results[0];
+        if (!first) return null;
+        const point: CachedOsmPoint = {
+          lat: first.lat,
+          lng: first.lng,
+          formattedAddress: first.displayName,
+          placeId: first.placeId,
+          cachedAt: Date.now(),
+        };
+        rememberPoint(key, point);
+        return point;
+      } catch {
+        return null;
+      }
+    },
+    [geoCache, rememberPoint]
+  );
+
+  const filteredAnomalies = useMemo(() => {
+    return anomalies.filter((item) => {
+      if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+      if (circFilter !== 'all' && item.circonscription !== circFilter) return false;
+      return true;
+    });
+  }, [anomalies, statusFilter, circFilter]);
+
+  const getResolvedPoint = useCallback(
+    (item: AnomalyRecord): { lat: number; lng: number } | null => {
+      if (item.coordinates && isInAlgiers(item.coordinates)) return item.coordinates;
+      const cached = geoCache[`loc:${item.location}`];
+      if (cached && isInAlgiers(cached)) return { lat: cached.lat, lng: cached.lng };
+      return null;
+    },
+    [geoCache]
+  );
+
+  const markerSpots = useMemo<MarkerClusterSpot[]>(() => {
+    const grouped: Record<string, MarkerClusterSpot> = {};
+    for (const item of filteredAnomalies) {
+      const point = getResolvedPoint(item);
+      if (!point) continue;
+      const key = spotKey(point.lat, point.lng);
+      if (!grouped[key]) {
+        grouped[key] = {
+          key,
+          position: point,
+          items: [item],
+          hasUntreated: item.status !== 'treated',
+          label: item.location,
+        };
+      } else {
+        grouped[key].items.push(item);
+        if (item.status !== 'treated') grouped[key].hasUntreated = true;
+      }
+    }
+    return Object.values(grouped);
+  }, [filteredAnomalies, getResolvedPoint]);
+
+  const mapMarkers = useMemo<OsMapMarker[]>(() => {
+    const spots: OsMapMarker[] = markerSpots.map((spot) => ({
+      id: spot.key,
+      lat: spot.position.lat,
+      lng: spot.position.lng,
+      label: `${spot.label} · ${spot.items.length} signalement(s)`,
+      color: spot.hasUntreated ? 'red' : 'teal',
+      badge: spot.items.length > 1 ? String(spot.items.length) : undefined,
+    }));
+    if (searchedPlace) {
+      spots.push({
+        id: 'searched-place',
+        lat: searchedPlace.position.lat,
+        lng: searchedPlace.position.lng,
+        label: searchedPlace.name,
+        color: 'blue',
+      });
+    }
+    return spots;
+  }, [markerSpots, searchedPlace]);
+
+  const geolocatedCount = useMemo(
+    () => filteredAnomalies.filter((a) => getResolvedPoint(a) !== null).length,
+    [filteredAnomalies, getResolvedPoint]
+  );
+
+  const focusAnomalyOnSatellite = useCallback(
+    async (item: AnomalyRecord) => {
+      let point = getResolvedPoint(item);
+      if (!point) {
+        setIsLocating(true);
+        setLocationMessage(`Localisation de « ${item.location} »...`);
+        const resolved = await resolveLocationQuery(
+          `loc:${item.location}`,
+          `${item.location}, Wilaya d'Alger, Algérie`
+        );
+        setIsLocating(false);
+        setLocationMessage(null);
+        if (resolved) point = { lat: resolved.lat, lng: resolved.lng };
+      }
+      if (point) {
+        mapRef.current?.panTo(point.lat, point.lng, 18);
+        setSelectedSpotKey(spotKey(point.lat, point.lng));
+      } else {
+        setLocationMessage(
+          `Adresse introuvable sur OpenStreetMap. Utilisez « Ajuster GPS » pour placer ${item.reference} manuellement.`
+        );
+      }
+    },
+    [getResolvedPoint, resolveLocationQuery]
+  );
+
+  // Deep link from the registry / drilldown drawer.
+  useEffect(() => {
+    if (!focusedAnomalyId || !mapRef.current?.getMap()) return;
+    const target = anomalies.find((a) => a.id === focusedAnomalyId);
+    if (target) {
+      if (target.status === 'treated' && statusFilter === 'untreated') {
+        setStatusFilter('all');
+      }
+      void focusAnomalyOnSatellite(target);
+      onClearFocusedAnomaly?.();
+    }
+  }, [focusedAnomalyId, anomalies, statusFilter, focusAnomalyOnSatellite, onClearFocusedAnomaly]);
+
+  const handleSelectSuggestion = (suggestion: OsmSearchResult) => {
+    const position = { lat: suggestion.lat, lng: suggestion.lng };
+    const matched = matchAlgiersAdminFromText(suggestion.displayName);
+    setSearchedPlace({
+      name: suggestion.shortName,
+      address: suggestion.displayName,
+      position,
+      placeId: suggestion.placeId,
+      circonscription: matched.circonscription,
+      commune: matched.commune,
+    });
+    setSuggestions([]);
+    setSearchInput('');
+    mapRef.current?.panTo(position.lat, position.lng, 17);
+  };
+
+  const handleCircFilterChange = async (nextCirc: 'all' | CirconscriptionId) => {
+    setCircFilter(nextCirc);
+    if (nextCirc === 'all') return;
+    const points = anomalies
+      .filter((a) => a.circonscription === nextCirc)
+      .map((a) => getResolvedPoint(a))
+      .filter((p): p is { lat: number; lng: number } => p !== null);
+    if (points.length > 0) {
+      mapRef.current?.fitBounds(points);
+      return;
+    }
+    const circMeta = CIRCONSCRIPTIONS.find((c) => c.id === nextCirc);
+    if (!circMeta) return;
+    setIsLocating(true);
+    setLocationMessage(`Centrage sur ${circMeta.label} (Wilaya d'Alger)...`);
+    const hub = await resolveLocationQuery(
+      `circ:${circMeta.id}`,
+      `${circMeta.label}, Alger, Algérie`
+    );
+    setIsLocating(false);
+    setLocationMessage(null);
+    if (hub) mapRef.current?.panTo(hub.lat, hub.lng, 14);
+  };
+
+  const handleLocateVisibleBatch = async () => {
+    if (isLocating) return;
+    const distinctToResolve: AnomalyRecord[] = [];
+    const seen: Record<string, boolean> = {};
+    for (const item of filteredAnomalies) {
+      if (getResolvedPoint(item)) continue;
+      if (seen[item.location]) continue;
+      seen[item.location] = true;
+      distinctToResolve.push(item);
+      if (distinctToResolve.length >= 6) break;
+    }
+    if (distinctToResolve.length === 0) {
+      if (markerSpots.length > 0) {
+        mapRef.current?.fitBounds(markerSpots.map((s) => s.position));
+      }
+      return;
+    }
+    setIsLocating(true);
+    setLocationMessage(
+      `Géolocalisation OpenStreetMap de ${distinctToResolve.length} points noirs...`
+    );
+    const collected = markerSpots.map((spot) => spot.position);
+    let added = 0;
+    for (const item of distinctToResolve) {
+      const point = await resolveLocationQuery(
+        `loc:${item.location}`,
+        `${item.location}, Wilaya d'Alger, Algérie`
+      );
+      if (point) {
+        collected.push({ lat: point.lat, lng: point.lng });
+        added++;
+      }
+    }
+    setIsLocating(false);
+    setLocationMessage(
+      added > 0
+        ? `${added} emplacement${added > 1 ? 's' : ''} géolocalisé${added > 1 ? 's' : ''} sur OpenStreetMap.`
+        : 'Aucune adresse trouvée. Placez les points manuellement avec « Ajuster GPS ».'
+    );
+    if (collected.length > 0) mapRef.current?.fitBounds(collected);
+  };
+
+  const handleFitAlgiers = () => {
+    setPerimeterNotice(null);
+    mapRef.current?.fitBounds([
+      { lat: ALGIERS_BOUNDS.south, lng: ALGIERS_BOUNDS.west },
+      { lat: ALGIERS_BOUNDS.north, lng: ALGIERS_BOUNDS.east },
+    ]);
+  };
+
+  const handleMapPick = async (lat: number, lng: number) => {
+    if (!isInAlgiers({ lat, lng })) {
+      showPerimeterBlocked(
+        "Pointage refusé : cet emplacement est en dehors de la Wilaya d'Alger (16)."
+      );
+      return;
+    }
+    if (pickMode === 'none') return;
+
+    if (pickMode === 'reposition' && repositionTargetId) {
+      onAssignCoordinates(repositionTargetId, { lat, lng }, `osm:${lat.toFixed(6)},${lng.toFixed(6)}`);
+      setPickMode('none');
+      setRepositionTargetId(null);
+      setSelectedSpotKey(spotKey(lat, lng));
+      setLocationMessage('Position mise à jour sur la carte OpenStreetMap.');
+      return;
+    }
+
+    if (pickMode === 'create') {
+      setPickMode('none');
+      const matched = matchAlgiersAdminFromText(`${lat}, ${lng}`);
+      let location = `Position GPS (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
+      try {
+        const reverse = await reverseGeocodeOsm(lat, lng);
+        const street = formatOsmStreet(reverse);
+        if (street) location = street;
+        const admin = matchAlgiersAdminFromText(reverse.displayName);
+        if (admin.circonscription) matched.circonscription = admin.circonscription;
+        if (admin.commune) matched.commune = admin.commune;
+      } catch {
+        // Keep GPS coordinates as fallback address.
+      }
+      onOpenNewWithLocation({
+        location,
+        circonscription:
+          circFilter === 'all' ? matched.circonscription ?? 'sidi_mhamed' : circFilter,
+        commune: matched.commune,
+        coordinates: { lat, lng },
+        placeId: `osm:${lat.toFixed(6)},${lng.toFixed(6)}`,
+      });
+    }
+  };
+
+  return (
+    <div className="max-w-[1280px] mx-auto space-y-4 pb-10">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-[var(--radius-card)] border border-line bg-surface p-4 shadow-2">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="font-display text-lg font-bold text-slate-900">
+              Carte des Points Noirs · Vue satellite · {weekLabel}
+            </h2>
+            <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
+              Sans clé API
+            </span>
+          </div>
+          <p className="text-xs text-slate-500 mt-0.5 tabular-nums flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              Périmètre : Wilaya d&apos;Alger (16)
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              {CIRCONSCRIPTIONS.length} circonscriptions / {totalCommunesCount} communes
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              {geolocatedCount} sur {filteredAnomalies.length} anomalies sur carte
+            </span>
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+            {(
+              [
+                { id: 'plan', label: 'Plan' },
+                { id: 'satellite', label: 'Satellite' },
+              ] as const
+            ).map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                onClick={() => setTileLayer(option.id)}
+                className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                  tileLayer === option.id
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                {option.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setRepositionTargetId(null);
+              setPickMode((mode) => (mode === 'create' ? 'none' : 'create'));
+            }}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+              pickMode === 'create'
+                ? 'bg-[#e11d48] border-[#be123c] text-white'
+                : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-50'
+            }`}
+          >
+            <Crosshair className="w-3.5 h-3.5" />
+            {pickMode === 'create' ? 'Cliquez sur la carte...' : 'Pointer un point noir'}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleFitAlgiers}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg cursor-pointer"
+          >
+            <LocateFixed className="w-3.5 h-3.5" />
+            Vue Wilaya d&apos;Alger
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-[380px_1fr] gap-4 items-stretch">
+        <aside className="ui-glass flex h-[620px] flex-col overflow-hidden rounded-[var(--radius-card)] shadow-3">
+          <div className="p-3.5 border-b border-slate-200 space-y-2.5">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Rechercher une rue ou commune d'Alger (OSM)..."
+                className="w-full rounded-[var(--radius-control)] border border-line bg-canvas-soft py-2 ps-9 pe-3 text-xs focus:bg-surface focus:outline-none focus:ring-2 focus:ring-primary-bright/25"
+              />
+              {suggestions.length > 0 && (
+                <ul className="absolute inset-x-0 top-full z-[1000] mt-1 max-h-52 overflow-y-auto divide-y divide-line rounded-[var(--radius-control)] border border-line bg-surface shadow-4">
+                  {suggestions.map((suggestion) => (
+                    <li key={suggestion.placeId}>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectSuggestion(suggestion)}
+                        className="w-full px-3 py-2 text-start text-xs hover:bg-canvas-soft cursor-pointer"
+                      >
+                        <div className="font-medium text-slate-900 truncate">
+                          {suggestion.shortName}
+                        </div>
+                        <div className="text-[10px] text-slate-500 truncate">
+                          {suggestion.displayName}
+                        </div>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {searchError && (
+                <p className="text-[10px] text-slate-500 mt-1">{searchError}</p>
+              )}
+            </div>
+
+            {searchedPlace && (
+              <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-2.5 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-900 truncate">
+                    {searchedPlace.name}
+                  </div>
+                  <div className="text-[10px] font-mono-tabular text-slate-600">
+                    {searchedPlace.position.lat.toFixed(5)},{' '}
+                    {searchedPlace.position.lng.toFixed(5)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenNewWithLocation({
+                      location: searchedPlace.address,
+                      circonscription:
+                        searchedPlace.circonscription ??
+                        (circFilter === 'all' ? undefined : circFilter),
+                      commune: searchedPlace.commune,
+                      coordinates: searchedPlace.position,
+                      placeId: searchedPlace.placeId,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" />
+                  Signaler ici
+                </button>
+              </div>
+            )}
+
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              {(
+                [
+                  { id: 'untreated', label: 'Points noirs' },
+                  { id: 'all', label: 'Tous' },
+                  { id: 'treated', label: 'Traités' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.id)}
+                  className={`flex-1 px-2 py-1.5 text-[11px] font-medium rounded-md cursor-pointer ${
+                    statusFilter === tab.id
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <select
+                value={circFilter}
+                onChange={(e) =>
+                  void handleCircFilterChange(
+                    e.target.value as 'all' | CirconscriptionId
+                  )
+                }
+                aria-label="Filtrer par circonscription"
+                className="flex-1 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              >
+                <option value="all">
+                  Toutes circonscriptions ({CIRCONSCRIPTIONS.length})
+                </option>
+                {CIRCONSCRIPTIONS.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label} ({c.communes.length} comm.)
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={isLocating}
+                onClick={() => void handleLocateVisibleBatch()}
+                className="px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer disabled:opacity-50"
+              >
+                {isLocating ? 'Localisation...' : 'Localiser (+6)'}
+              </button>
+            </div>
+
+            {locationMessage && (
+              <div className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5">
+                {locationMessage}
+              </div>
+            )}
+          </div>
+
+          <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+            {filteredAnomalies.length === 0 ? (
+              <div className="p-6 text-center space-y-2">
+                <p className="text-xs font-medium text-slate-700">
+                  Aucune anomalie enregistrée pour ce filtre.
+                </p>
+                {circFilter !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenNewWithLocation({ circonscription: circFilter })}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    Signaler dans {circById[circFilter]}
+                  </button>
+                )}
+              </div>
+            ) : (
+              filteredAnomalies.map((item) => {
+                const point = getResolvedPoint(item);
+                const typeMeta = typeById[item.type];
+                const isTreated = item.status === 'treated';
+                const key = point ? spotKey(point.lat, point.lng) : null;
+                const isActive = key !== null && key === selectedSpotKey;
+                return (
+                  <div
+                    key={item.id}
+                    className={`p-3 transition-colors ${
+                      isActive ? 'bg-emerald-50/70' : 'hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void focusAnomalyOnSatellite(item)}
+                        className="text-left min-w-0 flex-1 cursor-pointer"
+                      >
+                        <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                          <span className="font-mono-tabular font-semibold text-slate-900">
+                            {item.reference}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            dir={item.epic === 'COMMUNES' ? 'rtl' : undefined}
+                            className={`${
+                              item.epic === 'COMMUNES' ? 'font-arabic' : 'font-mono-tabular'
+                            } font-semibold text-emerald-700`}
+                          >
+                            {getEpicDisplayCode(item.epic)}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="truncate">{circById[item.circonscription]}</span>
+                        </div>
+                        <div className="text-xs font-semibold text-slate-900 mt-0.5">
+                          {item.location}
+                        </div>
+                        <div className="text-[11px] text-slate-600 mt-0.5 flex items-center gap-1.5">
+                          <span className="truncate">
+                            {item.domaineAr
+                              ? `${item.domaineAr}${item.subTypeAr ? ` · ${item.subTypeAr}` : ''}`
+                              : typeMeta?.labelFr}
+                          </span>
+                          {point ? (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-mono-tabular text-emerald-700">
+                                {point.lat.toFixed(4)}, {point.lng.toFixed(4)}
+                              </span>
+                            </>
+                          ) : (
+                            <span className="text-slate-400">· Cliquer pour localiser</span>
+                          )}
+                        </div>
+                        {isTreated && item.treatedByName && (
+                          <div className="text-[11px] font-medium text-emerald-700 mt-0.5">
+                            {t('treatedBy')} : {item.treatedByName} ·{' '}
+                            {formatTreatmentRole(item.treatedByRole, t)} ·{' '}
+                            {formatTreatmentDateTime(
+                              item.updatedAt,
+                              lang === 'ar' ? 'ar-DZ' : 'fr-FR'
+                            )}
+                          </div>
+                        )}
+                      </button>
+
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onToggleStatus(item.id)}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer ${
+                            isTreated
+                              ? 'bg-teal-50 border-teal-200 text-teal-700'
+                              : 'bg-rose-50 border-rose-200 text-rose-700'
+                          }`}
+                        >
+                          {isTreated ? (
+                            <>
+                              <CheckCircle2 className="w-3 h-3" />
+                              Traité
+                            </>
+                          ) : (
+                            <>
+                              <Clock className="w-3 h-3" />
+                              Point noir
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRepositionTargetId(item.id);
+                            setPickMode('reposition');
+                          }}
+                          className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500 hover:text-emerald-700 cursor-pointer"
+                          title="Placer la position exacte sur la carte OpenStreetMap"
+                        >
+                          <MapPin className="w-3 h-3" />
+                          {repositionTargetId === item.id && pickMode === 'reposition'
+                            ? 'Cliquer carte...'
+                            : 'Ajuster GPS'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </aside>
+
+        <div className="relative h-[620px] overflow-hidden rounded-[var(--radius-card)] border border-line bg-slate-900 shadow-3">
+          <OsMap
+            ref={mapRef}
+            center={ALGIERS_CENTER}
+            zoom={11}
+            minZoom={10}
+            maxBounds={MAX_BOUNDS}
+            markers={mapMarkers}
+            selectedMarkerId={selectedSpotKey}
+            onMarkerClick={(marker) => {
+              if (marker.id !== 'searched-place') setSelectedSpotKey(marker.id);
+            }}
+            pickEnabled={pickMode !== 'none'}
+            onPick={(lat, lng) => void handleMapPick(lat, lng)}
+            tileLayer={tileLayer}
+            className="w-full h-full"
+          />
+
+          {perimeterNotice && (
+            <div
+              role="alert"
+              className="absolute top-3 left-1/2 -translate-x-1/2 z-[1000] max-w-[90%] bg-amber-950/95 text-amber-50 px-3.5 py-2 rounded-lg shadow-lg border border-amber-500/60 flex items-center gap-2.5 text-xs"
+            >
+              <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0" />
+              <span>{perimeterNotice}</span>
+              <button
+                type="button"
+                onClick={() => setPerimeterNotice(null)}
+                aria-label="Fermer l'alerte périmètre"
+                className="p-0.5 rounded hover:bg-amber-900 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {pickMode !== 'none' && !perimeterNotice && (
+            <div className="absolute start-1/2 top-3 z-[900] flex -translate-x-1/2 items-center gap-3 rtl:translate-x-1/2 rounded-[var(--radius-control)] border border-white/15 bg-primary-solid/90 px-4 py-2 text-xs text-white shadow-4 backdrop-blur-md">
+              <span>
+                {pickMode === 'create'
+                  ? "Cliquez dans la Wilaya d'Alger pour signaler un point noir."
+                  : "Cliquez dans la Wilaya d'Alger pour repositionner cette anomalie."}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setPickMode('none');
+                  setRepositionTargetId(null);
+                }}
+                className="px-2 py-0.5 bg-slate-700 hover:bg-slate-600 rounded text-[11px] font-semibold cursor-pointer"
+              >
+                Annuler
+              </button>
+            </div>
+          )}
+
+          <div className="absolute bottom-3 start-3 z-[800] flex flex-wrap items-center gap-3.5 rounded-[var(--radius-control)] border border-line bg-surface/90 px-3 py-2 text-[11px] text-ink shadow-3 backdrop-blur-md">
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#e11d48]" />
+              Point noir non traité
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#0d9488]" />
+              Traité / Résolu
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#1d4ed8]" />
+              Lieu recherché
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,201 @@
+import L, { LatLngBoundsExpression, Map as LeafletMap } from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import React, { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+
+export type OsmTileLayer = 'plan' | 'satellite';
+
+export interface OsMapMarker {
+  id: string;
+  lat: number;
+  lng: number;
+  label: string;
+  color?: 'red' | 'teal' | 'blue' | 'amber';
+  badge?: string;
+}
+
+export interface OsMapHandle {
+  panTo: (lat: number, lng: number, zoom?: number) => void;
+  fitBounds: (points: { lat: number; lng: number }[]) => void;
+  invalidateSize: () => void;
+  getMap: () => LeafletMap | null;
+}
+
+interface OsMapProps {
+  center?: [number, number];
+  zoom?: number;
+  minZoom?: number;
+  maxBounds?: LatLngBoundsExpression;
+  markers?: OsMapMarker[];
+  selectedMarkerId?: string | null;
+  onMarkerClick?: (marker: OsMapMarker) => void;
+  pickEnabled?: boolean;
+  onPick?: (lat: number, lng: number) => void;
+  tileLayer?: OsmTileLayer;
+  className?: string;
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c
+  );
+}
+
+export const OsMap = forwardRef<OsMapHandle, OsMapProps>(function OsMap(
+  {
+    center = [36.7538, 3.0588],
+    zoom = 11,
+    minZoom = 5,
+    maxBounds,
+    markers = [],
+    selectedMarkerId = null,
+    onMarkerClick,
+    pickEnabled = false,
+    onPick,
+    tileLayer = 'satellite',
+    className = '',
+  },
+  ref
+) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<LeafletMap | null>(null);
+  const markerLayerRef = useRef<L.LayerGroup | null>(null);
+  const planLayerRef = useRef<L.TileLayer | null>(null);
+  const satelliteLayerRef = useRef<L.TileLayer | null>(null);
+  const onPickRef = useRef(onPick);
+  const pickEnabledRef = useRef(pickEnabled);
+  const onMarkerClickRef = useRef(onMarkerClick);
+  const initialViewRef = useRef({ center, zoom });
+
+  onPickRef.current = onPick;
+  pickEnabledRef.current = pickEnabled;
+  onMarkerClickRef.current = onMarkerClick;
+
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) return;
+
+    const map = L.map(containerRef.current, {
+      center: initialViewRef.current.center,
+      zoom: initialViewRef.current.zoom,
+      minZoom,
+      maxBounds,
+      maxBoundsViscosity: 0.85,
+      zoomControl: true,
+      attributionControl: true,
+      worldCopyJump: false,
+    });
+
+    // CARTO basemaps (built on OpenStreetMap data) instead of the volunteer-run
+    // tile.openstreetmap.org servers, which block non-compliant/local clients.
+    planLayerRef.current = L.tileLayer(
+      'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
+      {
+        subdomains: 'abcd',
+        maxZoom: 19,
+        attribution:
+          '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener noreferrer">CARTO</a>',
+      }
+    );
+    satelliteLayerRef.current = L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      {
+        maxZoom: 19,
+        attribution:
+          'Imagery &copy; Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+      }
+    );
+
+    map.on('click', (event: L.LeafletMouseEvent) => {
+      if (!pickEnabledRef.current) return;
+      onPickRef.current?.(event.latlng.lat, event.latlng.lng);
+    });
+
+    markerLayerRef.current = L.layerGroup().addTo(map);
+    mapRef.current = map;
+
+    const timer = window.setTimeout(() => map.invalidateSize(), 120);
+    const observer =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => map.invalidateSize())
+        : null;
+    observer?.observe(containerRef.current);
+
+    return () => {
+      window.clearTimeout(timer);
+      observer?.disconnect();
+      map.remove();
+      mapRef.current = null;
+      markerLayerRef.current = null;
+      planLayerRef.current = null;
+      satelliteLayerRef.current = null;
+    };
+    // The map is created once; later prop changes are applied via dedicated effects.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const plan = planLayerRef.current;
+    const satellite = satelliteLayerRef.current;
+    if (!map || !plan || !satellite) return;
+    if (tileLayer === 'satellite') {
+      if (!map.hasLayer(satellite)) map.addLayer(satellite);
+      if (map.hasLayer(plan)) map.removeLayer(plan);
+    } else {
+      if (!map.hasLayer(plan)) map.addLayer(plan);
+      if (map.hasLayer(satellite)) map.removeLayer(satellite);
+    }
+  }, [tileLayer]);
+
+  useEffect(() => {
+    const layer = markerLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+    for (const marker of markers) {
+      const isSelected = marker.id === selectedMarkerId;
+      const icon = L.divIcon({
+        className: 'osm-pin-wrapper',
+        html: `<div class="osm-pin osm-pin--${marker.color ?? 'red'}${isSelected ? ' osm-pin--selected' : ''}">${marker.badge ? `<span>${escapeHtml(String(marker.badge))}</span>` : ''}</div>`,
+        iconSize: [30, 38],
+        iconAnchor: [15, 36],
+        tooltipAnchor: [0, -26],
+      });
+      const leafletMarker = L.marker([marker.lat, marker.lng], { icon });
+      leafletMarker.bindTooltip(escapeHtml(marker.label), {
+        direction: 'top',
+        offset: [0, -6],
+        opacity: 1,
+      });
+      leafletMarker.on('click', () => onMarkerClickRef.current?.(marker));
+      layer.addLayer(leafletMarker);
+    }
+  }, [markers, selectedMarkerId]);
+
+  useEffect(() => {
+    if (containerRef.current) {
+      containerRef.current.style.cursor = pickEnabled ? 'crosshair' : '';
+    }
+  }, [pickEnabled]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      panTo: (lat, lng, nextZoom) => {
+        const map = mapRef.current;
+        if (!map) return;
+        map.panTo([lat, lng], { animate: true });
+        if (typeof nextZoom === 'number') map.setZoom(nextZoom);
+      },
+      fitBounds: (points) => {
+        const map = mapRef.current;
+        if (!map || points.length === 0) return;
+        const bounds = L.latLngBounds(points.map((p) => [p.lat, p.lng] as [number, number]));
+        map.fitBounds(bounds.pad(0.25), { maxZoom: 17 });
+      },
+      invalidateSize: () => mapRef.current?.invalidateSize(),
+      getMap: () => mapRef.current,
+    }),
+    []
+  );
+
+  return <div ref={containerRef} className={`osm-map ${className}`} />;
+});

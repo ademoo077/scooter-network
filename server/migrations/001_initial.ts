@@ -1,0 +1,312 @@
+import type { QueryableDb } from '../db';
+
+export interface Migration {
+  version: number;
+  name: string;
+  up: (db: QueryableDb) => Promise<void>;
+}
+
+export const MIGRATIONS: Migration[] = [
+  {
+    version: 1,
+    name: '001_initial_postgres_schema',
+    up: async (db) => {
+      await db.exec(`
+        CREATE TABLE IF NOT EXISTS sections (
+          id SERIAL PRIMARY KEY,
+          name TEXT NOT NULL UNIQUE,
+          name_ar TEXT NOT NULL DEFAULT '',
+          chef_user_id INTEGER NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+
+        CREATE TABLE IF NOT EXISTS users (
+          id SERIAL PRIMARY KEY,
+          username TEXT NOT NULL UNIQUE,
+          full_name TEXT NOT NULL,
+          role TEXT NOT NULL CHECK(role IN ('admin', 'chef_section', 'scooter')),
+          section_id INTEGER NULL REFERENCES sections(id) ON DELETE SET NULL,
+          phone TEXT NULL,
+          password_hash TEXT NOT NULL,
+          must_change_password INTEGER NOT NULL DEFAULT 1,
+          active INTEGER NOT NULL DEFAULT 1,
+          last_login_at TIMESTAMPTZ NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+
+        CREATE TABLE IF NOT EXISTS assignments (
+          id SERIAL PRIMARY KEY,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          circonscription_id TEXT NOT NULL,
+          commune TEXT NOT NULL,
+          is_primary INTEGER NOT NULL DEFAULT 1,
+          active_from TIMESTAMPTZ NOT NULL DEFAULT now(),
+          active_to TIMESTAMPTZ NULL,
+          assigned_by INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+          reason TEXT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS assignment_proposals (
+          id SERIAL PRIMARY KEY,
+          section_id INTEGER NOT NULL REFERENCES sections(id) ON DELETE CASCADE,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          proposed_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
+          communes_json TEXT NOT NULL,
+          reason TEXT NOT NULL,
+          admin_note TEXT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          resolved_at TIMESTAMPTZ NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS social_pages (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          handle TEXT NULL,
+          platform TEXT NOT NULL,
+          page_url TEXT NOT NULL,
+          circonscription TEXT,
+          commune TEXT,
+          focus TEXT NULL,
+          active BOOLEAN NOT NULL DEFAULT true,
+          created_at TEXT,
+          source_project TEXT,
+          source JSONB
+        );
+
+        CREATE TABLE IF NOT EXISTS anomalies (
+          id TEXT PRIMARY KEY,
+          reference TEXT NOT NULL,
+          week TEXT NOT NULL,
+          circonscription TEXT NOT NULL,
+          commune TEXT NOT NULL,
+          type TEXT NOT NULL,
+          groupe_ordre INTEGER NULL,
+          domaine_ordre INTEGER NULL,
+          domaine_ar TEXT NULL,
+          domaine_fr TEXT NULL,
+          sub_type_ordre INTEGER NULL,
+          sub_type_ar TEXT NULL,
+          sub_type_fr TEXT NULL,
+          priority TEXT DEFAULT 'normale',
+          epic TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'untreated',
+          reported_at TEXT,
+          resolved_at TEXT NULL,
+          location TEXT DEFAULT '',
+          notes TEXT DEFAULT '',
+          lat DOUBLE PRECISION NULL,
+          lng DOUBLE PRECISION NULL,
+          place_id TEXT NULL,
+          origin TEXT NOT NULL DEFAULT 'terrain',
+          source_page_id TEXT NULL,
+          source_platform TEXT NULL,
+          source_url TEXT NULL,
+          photo_before TEXT NULL,
+          photo_after TEXT NULL,
+          photo_before_legacy TEXT NULL,
+          photo_after_legacy TEXT NULL,
+          source_project TEXT NULL,
+          source JSONB NULL,
+          created_by INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+          assigned_to INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+          treated_by INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+          validation_status TEXT NOT NULL DEFAULT 'na',
+          validated_by INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+          validation_comment TEXT NULL,
+          deleted_at TIMESTAMPTZ NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+
+        ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'terrain';
+        ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS photo_before TEXT NULL;
+        ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS photo_after TEXT NULL;
+        ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS photo_before_legacy TEXT NULL;
+        ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS photo_after_legacy TEXT NULL;
+        ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS source_project TEXT NULL;
+        ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS created_by INTEGER NULL REFERENCES users(id) ON DELETE SET NULL;
+        ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS assigned_to INTEGER NULL REFERENCES users(id) ON DELETE SET NULL;
+        ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS treated_by INTEGER NULL REFERENCES users(id) ON DELETE SET NULL;
+        ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS validation_status TEXT NOT NULL DEFAULT 'na';
+        ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS validated_by INTEGER NULL REFERENCES users(id) ON DELETE SET NULL;
+        ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS validation_comment TEXT NULL;
+        ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ NULL;
+
+        UPDATE anomalies
+        SET origin = 'reseaux_sociaux'
+        WHERE origin = 'terrain'
+          AND (source_page_id IS NOT NULL OR source_url IS NOT NULL OR source_project = 'reseux socieux app');
+
+        UPDATE anomalies
+        SET validation_status = 'valide'
+        WHERE status = 'treated' AND validation_status = 'na';
+
+        UPDATE anomalies
+        SET photo_before_legacy = photo_before
+        WHERE photo_before_legacy IS NULL AND photo_before IS NOT NULL;
+
+        UPDATE anomalies
+        SET photo_after_legacy = photo_after
+        WHERE photo_after_legacy IS NULL AND photo_after IS NOT NULL;
+
+        CREATE TABLE IF NOT EXISTS photos (
+          id SERIAL PRIMARY KEY,
+          anomaly_id TEXT NOT NULL REFERENCES anomalies(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL CHECK(kind IN ('avant', 'apres')),
+          file_path TEXT NOT NULL,
+          mime TEXT NOT NULL,
+          size INTEGER NOT NULL,
+          taken_at TEXT NULL,
+          exif_lat DOUBLE PRECISION NULL,
+          exif_lng DOUBLE PRECISION NULL,
+          uploaded_by INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+          uploaded_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+
+        CREATE TABLE IF NOT EXISTS anomaly_events (
+          id SERIAL PRIMARY KEY,
+          anomaly_id TEXT NOT NULL REFERENCES anomalies(id) ON DELETE CASCADE,
+          user_id INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+          event TEXT NOT NULL,
+          from_value TEXT NULL,
+          to_value TEXT NULL,
+          comment TEXT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+
+        CREATE TABLE IF NOT EXISTS audit_log (
+          id SERIAL PRIMARY KEY,
+          user_id INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+          action TEXT NOT NULL,
+          entity TEXT NOT NULL,
+          entity_id TEXT NULL,
+          details_json TEXT NOT NULL DEFAULT '{}',
+          ip TEXT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+
+        CREATE TABLE IF NOT EXISTS app_settings (
+          key TEXT PRIMARY KEY,
+          value_json TEXT NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+
+        CREATE TABLE IF NOT EXISTS login_attempts (
+          key TEXT PRIMARY KEY,
+          count INTEGER NOT NULL DEFAULT 0,
+          locked_until TIMESTAMPTZ NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+
+        CREATE TABLE IF NOT EXISTS sessions (
+          jti TEXT PRIMARY KEY,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          expires_at TIMESTAMPTZ NOT NULL,
+          revoked_at TIMESTAMPTZ NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_anomalies_scope ON anomalies(circonscription, commune, status);
+        CREATE INDEX IF NOT EXISTS idx_anomalies_assigned ON anomalies(assigned_to);
+        CREATE INDEX IF NOT EXISTS idx_assignments_active ON assignments(user_id, active_to);
+        CREATE INDEX IF NOT EXISTS idx_photos_anomaly ON photos(anomaly_id, kind);
+        CREATE INDEX IF NOT EXISTS idx_events_anomaly ON anomaly_events(anomaly_id);
+        CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at);
+        CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id, revoked_at);
+      `);
+    },
+  },
+  {
+    version: 2,
+    name: '002_anomaly_report_nature',
+    up: async (db) => {
+      await db.exec(`
+        ALTER TABLE anomalies
+        ADD COLUMN IF NOT EXISTS report_nature TEXT NOT NULL DEFAULT 'signalement';
+
+        UPDATE anomalies
+        SET report_nature = 'interception'
+        WHERE NULLIF(BTRIM(source_url), '') IS NOT NULL
+          AND photo_before IS NULL
+          AND photo_before_legacy IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM photos p
+            WHERE p.anomaly_id = anomalies.id AND p.kind = 'avant'
+          );
+      `);
+    },
+  },
+  {
+    version: 3,
+    name: '003_dynamic_taxonomy',
+    up: async (db) => {
+      await db.exec(`
+        CREATE TABLE IF NOT EXISTS taxonomy_types (
+          id TEXT PRIMARY KEY,
+          label_fr TEXT NOT NULL,
+          label_ar TEXT NOT NULL,
+          short_label_ar TEXT NOT NULL DEFAULT '',
+          color TEXT NOT NULL DEFAULT '#0f766e',
+          active BOOLEAN NOT NULL DEFAULT true,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+
+        CREATE TABLE IF NOT EXISTS taxonomy_epics (
+          code TEXT PRIMARY KEY,
+          display_code TEXT NOT NULL,
+          label TEXT NOT NULL,
+          full_name TEXT NOT NULL DEFAULT '',
+          missions_ar JSONB NOT NULL DEFAULT '[]'::jsonb,
+          missions_fr JSONB NOT NULL DEFAULT '[]'::jsonb,
+          scope_ar TEXT NOT NULL DEFAULT '',
+          scope_fr TEXT NOT NULL DEFAULT '',
+          allowed_circonscriptions JSONB NOT NULL DEFAULT '"all"'::jsonb,
+          note_scope TEXT NULL,
+          active BOOLEAN NOT NULL DEFAULT true,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+
+        CREATE TABLE IF NOT EXISTS taxonomy_groups (
+          ordre INTEGER PRIMARY KEY,
+          label_fr TEXT NOT NULL,
+          label_ar TEXT NOT NULL,
+          active BOOLEAN NOT NULL DEFAULT true,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+
+        CREATE TABLE IF NOT EXISTS taxonomy_domains (
+          ordre INTEGER PRIMARY KEY,
+          group_ordre INTEGER NOT NULL REFERENCES taxonomy_groups(ordre) ON DELETE RESTRICT,
+          label_fr TEXT NOT NULL DEFAULT '',
+          domaine_ar TEXT NOT NULL,
+          macro_type TEXT NOT NULL REFERENCES taxonomy_types(id) ON DELETE RESTRICT,
+          suggested_epic TEXT NOT NULL REFERENCES taxonomy_epics(code) ON DELETE RESTRICT,
+          priority TEXT NOT NULL DEFAULT 'normale',
+          active BOOLEAN NOT NULL DEFAULT true,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+
+        CREATE TABLE IF NOT EXISTS taxonomy_subtypes (
+          domain_ordre INTEGER NOT NULL REFERENCES taxonomy_domains(ordre) ON DELETE CASCADE,
+          ordre INTEGER NOT NULL,
+          label_fr TEXT NOT NULL DEFAULT '',
+          label_ar TEXT NOT NULL,
+          active BOOLEAN NOT NULL DEFAULT true,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          PRIMARY KEY (domain_ordre, ordre)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_taxonomy_domains_group ON taxonomy_domains(group_ordre);
+        CREATE INDEX IF NOT EXISTS idx_taxonomy_domains_type ON taxonomy_domains(macro_type);
+        CREATE INDEX IF NOT EXISTS idx_taxonomy_domains_epic ON taxonomy_domains(suggested_epic);
+        CREATE INDEX IF NOT EXISTS idx_taxonomy_subtypes_domain ON taxonomy_subtypes(domain_ordre);
+      `);
+    },
+  },
+];

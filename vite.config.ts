@@ -1,0 +1,160 @@
+import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import fs from 'fs';
+import path from 'path';
+import {defineConfig, Plugin} from 'vite';
+
+const VIRTUAL_ARCHIVE_ID = 'virtual:project-archive';
+const RESOLVED_VIRTUAL_ARCHIVE_ID = `\0${VIRTUAL_ARCHIVE_ID}`;
+
+const ROOT_ALLOWLIST = [
+  '.env.example',
+  '.gitignore',
+  'index.html',
+  'metadata.json',
+  'package.json',
+  'tsconfig.json',
+  'vite.config.ts',
+];
+
+const TEXT_EXTENSIONS = new Set([
+  '.ts',
+  '.tsx',
+  '.js',
+  '.jsx',
+  '.css',
+  '.html',
+  '.json',
+  '.md',
+  '.txt',
+  '.svg',
+]);
+
+function collectDirectoryFiles(
+  rootDir: string,
+  subDir: string,
+  out: Record<string, string>,
+): void {
+  const absDir = path.resolve(rootDir, subDir);
+  if (!fs.existsSync(absDir)) return;
+
+  const entries = fs.readdirSync(absDir, {withFileTypes: true});
+  for (const entry of entries) {
+    if (
+      entry.name === 'node_modules' ||
+      entry.name === 'dist' ||
+      entry.name === '.git' ||
+      entry.name.startsWith('.env')
+    ) {
+      continue;
+    }
+
+    const relPath = `${subDir}/${entry.name}`;
+    const absPath = path.resolve(rootDir, relPath);
+
+    if (entry.isDirectory()) {
+      collectDirectoryFiles(rootDir, relPath, out);
+    } else if (entry.isFile()) {
+      const ext = path.extname(entry.name).toLowerCase();
+      if (TEXT_EXTENSIONS.has(ext)) {
+        out[relPath] = fs.readFileSync(absPath, 'utf-8');
+      }
+    }
+  }
+}
+
+function buildArchiveReadme(): string {
+  return `# Synthèse Hebdomadaire Environnementale — Wilaya d'Alger (16)
+
+Application React, TypeScript, Vite et Tailwind CSS pour le suivi hebdomadaire des anomalies environnementales par Circonscription Administrative, typologie et EPIC, incluant la feuille A4 imprimable.
+
+## Démarrage rapide
+
+\`\`\`bash
+npm install
+npm run dev
+\`\`\`
+
+L'application démarre sur \`http://localhost:3000\`.
+
+## Scripts disponibles
+
+- \`npm run dev\` : lance le serveur de développement Vite
+- \`npm run build\` : génère le bundle de production dans \`dist/\`
+- \`npm run preview\` : prévisualise le build de production
+- \`npm run lint\` : vérifie le typage TypeScript (\`tsc --noEmit\`)
+`;
+}
+
+function projectSourceArchivePlugin(rootDir: string): Plugin {
+  return {
+    name: 'project-source-archive',
+    resolveId(id) {
+      if (id === VIRTUAL_ARCHIVE_ID) {
+        return RESOLVED_VIRTUAL_ARCHIVE_ID;
+      }
+      return null;
+    },
+    load(id) {
+      if (id !== RESOLVED_VIRTUAL_ARCHIVE_ID) return null;
+
+      const files: Record<string, string> = {};
+
+      for (const fileName of ROOT_ALLOWLIST) {
+        const absPath = path.resolve(rootDir, fileName);
+        if (fs.existsSync(absPath) && fs.statSync(absPath).isFile()) {
+          files[fileName] = fs.readFileSync(absPath, 'utf-8');
+        }
+      }
+
+      collectDirectoryFiles(rootDir, 'src', files);
+      collectDirectoryFiles(rootDir, 'design', files);
+
+      if (!files['README.md']) {
+        files['README.md'] = buildArchiveReadme();
+      }
+
+      return `export const projectFiles = ${JSON.stringify(files)};`;
+    },
+  };
+}
+
+export default defineConfig(() => {
+  return {
+    plugins: [
+      react(),
+      tailwindcss(),
+      projectSourceArchivePlugin(__dirname),
+      // Copies src/assets into dist/ so root-relative URLs like
+      // "/src/assets/images/..." (e.g. generate_image output) still resolve
+      // in production builds. Do not remove.
+      {
+        name: 'copy-unbundled-src-assets',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const distDir = path.resolve(__dirname, 'dist');
+          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distAssets = path.resolve(distDir, 'src/assets');
+          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
+            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+        },
+      },
+    ],
+    resolve: {
+      alias: {
+        '@': path.resolve(__dirname, '.'),
+      },
+    },
+    server: {
+      // HMR is disabled in AI Studio via DISABLE_HMR env var.
+      // Do not modify—file watching is disabled to prevent flickering during agent edits.
+      hmr: process.env.DISABLE_HMR !== 'true',
+      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
+      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+    },
+  };
+});

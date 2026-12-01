@@ -1,0 +1,234 @@
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
+import { Pool, type PoolClient, type QueryResultRow } from 'pg';
+
+export function asyncHandler<T extends Request = Request>(
+  fn: (req: T, res: Response, next: NextFunction) => Promise<void> | void
+): RequestHandler {
+  return (req, res, next) => {
+    Promise.resolve(fn(req as T, res, next)).catch(next);
+  };
+}
+import { AppSettings } from '../src/types/anomaly';
+import { getServerConfig } from './config';
+import { MIGRATIONS } from './migrations/001_initial';
+import { INITIAL_SOCIAL_PAGES } from './referentiel';
+import { ensureTaxonomySeed } from './taxonomyStore';
+
+export const DEFAULT_APP_SETTINGS: AppSettings = {
+  validationRequired: true,
+  overdueDaysCritique: 2,
+  overdueDaysHaute: 5,
+  overdueDaysNormale: 7,
+  maxPhotoMb: 10,
+  minPasswordLength: 8,
+  sessionHours: 8,
+};
+
+export interface QueryableDb {
+  query<T extends QueryResultRow = QueryResultRow>(
+    sql: string,
+    params?: unknown[]
+  ): Promise<{ rows: T[]; rowCount: number }>;
+  get<T extends QueryResultRow = QueryResultRow>(
+    sql: string,
+    params?: unknown[]
+  ): Promise<T | undefined>;
+  all<T extends QueryResultRow = QueryResultRow>(
+    sql: string,
+    params?: unknown[]
+  ): Promise<T[]>;
+  run(
+    sql: string,
+    params?: unknown[]
+  ): Promise<{ rowCount: number; rows: QueryResultRow[] }>;
+  exec(sql: string): Promise<void>;
+}
+
+export interface AppDatabase extends QueryableDb {
+  pool: Pool;
+  transaction<T>(fn: (tx: QueryableDb) => Promise<T>): Promise<T>;
+  close(): Promise<void>;
+}
+
+function makeQueryable(runner: Pool | PoolClient): QueryableDb {
+  return {
+    async query<T extends QueryResultRow = QueryResultRow>(
+      sql: string,
+      params: unknown[] = []
+    ) {
+      const res = await runner.query<T>(sql, params);
+      return { rows: res.rows, rowCount: res.rowCount ?? 0 };
+    },
+    async get<T extends QueryResultRow = QueryResultRow>(
+      sql: string,
+      params: unknown[] = []
+    ) {
+      const res = await runner.query<T>(sql, params);
+      return res.rows[0];
+    },
+    async all<T extends QueryResultRow = QueryResultRow>(
+      sql: string,
+      params: unknown[] = []
+    ) {
+      const res = await runner.query<T>(sql, params);
+      return res.rows;
+    },
+    async run(sql: string, params: unknown[] = []) {
+      const res = await runner.query(sql, params);
+      return { rowCount: res.rowCount ?? 0, rows: res.rows };
+    },
+    async exec(sql: string) {
+      await runner.query(sql);
+    },
+  };
+}
+
+export function createPgDatabase(connectionString?: string): AppDatabase {
+  const targetUrl = connectionString || getServerConfig().databaseUrl;
+  const pool = new Pool({ connectionString: targetUrl });
+  const base = makeQueryable(pool);
+
+  return {
+    pool,
+    ...base,
+    async transaction<T>(fn: (tx: QueryableDb) => Promise<T>): Promise<T> {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const txDb = makeQueryable(client);
+        const result = await fn(txDb);
+        await client.query('COMMIT');
+        return result;
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
+    async close() {
+      await pool.end();
+    },
+  };
+}
+
+export function toIso(val: unknown): string {
+  if (val instanceof Date) return val.toISOString();
+  if (val === null || val === undefined) return '';
+  return String(val);
+}
+
+export function toIsoNullable(val: unknown): string | null {
+  if (val === null || val === undefined) return null;
+  if (val instanceof Date) return val.toISOString();
+  return String(val);
+}
+
+export async function runMigrations(db: AppDatabase): Promise<void> {
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+  `);
+
+  const appliedRows = await db.all<{ version: number }>(
+    'SELECT version FROM schema_migrations'
+  );
+  const applied = new Set<number>(appliedRows.map((r) => Number(r.version)));
+
+  for (const migration of MIGRATIONS) {
+    if (applied.has(migration.version)) continue;
+    await db.transaction(async (tx) => {
+      await migration.up(tx);
+      await tx.run(
+        'INSERT INTO schema_migrations (version, name) VALUES ($1, $2)',
+        [migration.version, migration.name]
+      );
+    });
+  }
+}
+
+export async function ensureDefaultsAndBaseline(db: AppDatabase): Promise<void> {
+  const existingSettings = await db.get<{ value_json: string }>(
+    'SELECT value_json FROM app_settings WHERE key = $1',
+    ['global']
+  );
+
+  if (!existingSettings) {
+    await db.run(
+      'INSERT INTO app_settings (key, value_json) VALUES ($1, $2)',
+      ['global', JSON.stringify(DEFAULT_APP_SETTINGS)]
+    );
+  }
+
+  const socialCountRow = await db.get<{ cnt: string | number }>(
+    'SELECT COUNT(*)::int AS cnt FROM social_pages'
+  );
+  const socialCount = Number(socialCountRow?.cnt ?? 0);
+
+  if (socialCount === 0) {
+    await db.transaction(async (tx) => {
+      for (const p of INITIAL_SOCIAL_PAGES) {
+        await tx.run(
+          `INSERT INTO social_pages
+           (id, name, handle, platform, page_url, circonscription, commune, focus, active, created_at, source_project)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'scooter')
+           ON CONFLICT (id) DO NOTHING`,
+          [
+            p.id,
+            p.name,
+            p.handle ?? null,
+            p.platform,
+            p.pageUrl,
+            p.circonscription,
+            p.commune,
+            p.focus ?? null,
+            p.active !== false,
+            p.createdAt,
+          ]
+        );
+      }
+    });
+  }
+
+  await ensureTaxonomySeed(db);
+}
+
+export async function openDatabase(connectionString?: string): Promise<AppDatabase> {
+  const db = createPgDatabase(connectionString);
+  await runMigrations(db);
+  await ensureDefaultsAndBaseline(db);
+  return db;
+}
+
+export async function getAppSettings(db: QueryableDb): Promise<AppSettings> {
+  const row = await db.get<{ value_json: string }>(
+    'SELECT value_json FROM app_settings WHERE key = $1',
+    ['global']
+  );
+  if (!row) return { ...DEFAULT_APP_SETTINGS };
+  try {
+    return {
+      ...DEFAULT_APP_SETTINGS,
+      ...(JSON.parse(row.value_json) as Partial<AppSettings>),
+    };
+  } catch {
+    return { ...DEFAULT_APP_SETTINGS };
+  }
+}
+
+export async function saveAppSettings(
+  db: QueryableDb,
+  next: AppSettings
+): Promise<AppSettings> {
+  const merged = { ...DEFAULT_APP_SETTINGS, ...next };
+  await db.run(
+    `INSERT INTO app_settings (key, value_json, updated_at)
+     VALUES ('global', $1, now())
+     ON CONFLICT(key) DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = now()`,
+    [JSON.stringify(merged)]
+  );
+  return merged;
+}

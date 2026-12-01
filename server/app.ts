@@ -1,0 +1,465 @@
+import 'dotenv/config';
+import { GoogleGenAI, Type } from '@google/genai';
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import rateLimit from 'express-rate-limit';
+import fs from 'fs';
+import helmet from 'helmet';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { createAuthMiddleware, hashPassword } from './auth';
+import { getServerConfig } from './config';
+import { openDatabase, type AppDatabase } from './db';
+import { createAdminRouter } from './routes/adminRoutes';
+import { createAnomalyRouter } from './routes/anomalyRoutes';
+import { createAuthRouter } from './routes/authRoutes';
+import { createGeoRouter } from './routes/geoRoutes';
+import { createReferentielRouter } from './routes/referentielRoutes';
+import { createTaxonomyRouter } from './routes/taxonomyRoutes';
+import { seedDemoDataset } from './seedData';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '..');
+
+interface SummaryBreakdownInput {
+  label: string;
+  reported: number;
+  treated: number;
+  untreated: number;
+  rate: number;
+}
+
+interface WeeklySummaryPayload {
+  periodLabel: string;
+  total: number;
+  treated: number;
+  untreated: number;
+  rate: number;
+  deltaTotal: number | null;
+  deltaRatePts: number | null;
+  topCirconscriptions: SummaryBreakdownInput[];
+  topTypes: SummaryBreakdownInput[];
+  topEpics: SummaryBreakdownInput[];
+  persistentHotspots: {
+    reference: string;
+    commune: string;
+    circonscription: string;
+    domaine: string;
+    epic: string;
+  }[];
+}
+
+function sanitizeText(value: unknown, maxLen = 140): string {
+  if (typeof value !== 'string') return '';
+  return value.replace(/[\r\n\t]+/g, ' ').trim().slice(0, maxLen);
+}
+
+function sanitizeNumber(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+}
+
+function sanitizeBreakdownList(list: unknown): SummaryBreakdownInput[] {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, 12).map((item) => {
+    const rec = (item ?? {}) as Record<string, unknown>;
+    return {
+      label: sanitizeText(rec.label, 80),
+      reported: sanitizeNumber(rec.reported),
+      treated: sanitizeNumber(rec.treated),
+      untreated: sanitizeNumber(rec.untreated),
+      rate: sanitizeNumber(rec.rate),
+    };
+  });
+}
+
+function validateSummaryPayload(raw: unknown): WeeklySummaryPayload | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const periodLabel = sanitizeText(obj.periodLabel, 100);
+  if (!periodLabel) return null;
+
+  const hotspotsRaw = Array.isArray(obj.persistentHotspots)
+    ? obj.persistentHotspots.slice(0, 10)
+    : [];
+
+  return {
+    periodLabel,
+    total: sanitizeNumber(obj.total),
+    treated: sanitizeNumber(obj.treated),
+    untreated: sanitizeNumber(obj.untreated),
+    rate: sanitizeNumber(obj.rate),
+    deltaTotal:
+      typeof obj.deltaTotal === 'number' && Number.isFinite(obj.deltaTotal)
+        ? obj.deltaTotal
+        : null,
+    deltaRatePts:
+      typeof obj.deltaRatePts === 'number' && Number.isFinite(obj.deltaRatePts)
+        ? obj.deltaRatePts
+        : null,
+    topCirconscriptions: sanitizeBreakdownList(obj.topCirconscriptions),
+    topTypes: sanitizeBreakdownList(obj.topTypes),
+    topEpics: sanitizeBreakdownList(obj.topEpics),
+    persistentHotspots: hotspotsRaw.map((h) => {
+      const rec = (h ?? {}) as Record<string, unknown>;
+      return {
+        reference: sanitizeText(rec.reference, 30),
+        commune: sanitizeText(rec.commune, 60),
+        circonscription: sanitizeText(rec.circonscription, 60),
+        domaine: sanitizeText(rec.domaine, 80),
+        epic: sanitizeText(rec.epic, 30),
+      };
+    }),
+  };
+}
+
+function formatGeminiError(err: unknown): {
+  status: number;
+  code: string;
+  message: string;
+} {
+  const rawMessage = err instanceof Error ? err.message : String(err);
+  if (
+    rawMessage.includes('API_KEY_INVALID') ||
+    rawMessage.includes('PERMISSION_DENIED') ||
+    rawMessage.includes('403')
+  ) {
+    return {
+      status: 403,
+      code: 'GEMINI_AUTH_ERROR',
+      message:
+        'Clé API Gemini invalide ou autorisation refusée. Vérifiez la configuration dans Settings > Secrets.',
+    };
+  }
+  if (rawMessage.includes('RESOURCE_EXHAUSTED') || rawMessage.includes('429')) {
+    return {
+      status: 429,
+      code: 'GEMINI_QUOTA_EXCEEDED',
+      message:
+        'Quota Gemini temporairement atteint. Réessayez dans quelques instants.',
+    };
+  }
+  return {
+    status: 502,
+    code: 'GEMINI_UPSTREAM_ERROR',
+    message:
+      'Impossible de générer la synthèse IA pour le moment. Veuillez réessayer.',
+  };
+}
+
+async function ensureEnvAdminIfConfigured(
+  db: AppDatabase,
+  uploadDir: string
+): Promise<void> {
+  const cfg = getServerConfig();
+  if (!cfg.adminInitialPassword) return;
+  const existingAdmin = await db.get<{ id: number }>(
+    "SELECT id FROM users WHERE role = 'admin' LIMIT 1"
+  );
+  if (existingAdmin) return;
+
+  const hash = await hashPassword(cfg.adminInitialPassword);
+  const inserted = await db.get<{ id: number }>(
+    `INSERT INTO users (username, full_name, role, section_id, phone, password_hash, must_change_password, active)
+     VALUES ($1, $2, 'admin', NULL, $3, $4, 0, 1)
+     RETURNING id`,
+    ['admin', 'Administrateur Wilaya', '021 00 00 16', hash]
+  );
+
+  const adminId = inserted!.id;
+  await seedDemoDataset(db, uploadDir, {
+    assignedByAdminId: adminId,
+    includeBaselineAnomalies: true,
+  });
+}
+
+export interface CreateAppOptions {
+  databaseUrl?: string;
+  uploadDir?: string;
+  disableRateLimit?: boolean;
+}
+
+export async function createApp(options: CreateAppOptions = {}) {
+  const cfg = getServerConfig();
+  const databaseUrl = options.databaseUrl || cfg.databaseUrl;
+  const uploadDir = options.uploadDir || cfg.uploadDir;
+  const db = await openDatabase(databaseUrl);
+
+  await ensureEnvAdminIfConfigured(db, uploadDir);
+
+  const app = express();
+  app.set('trust proxy', 1);
+
+  app.use(
+    helmet({
+      xFrameOptions: false,
+      crossOriginEmbedderPolicy: false,
+      contentSecurityPolicy: false,
+    })
+  );
+
+  app.use(
+    cors({
+      origin: (origin, callback) => {
+        if (!origin) return callback(null, true);
+        if (cfg.appUrl && origin === cfg.appUrl) {
+          return callback(null, true);
+        }
+        try {
+          const parsed = new URL(origin);
+          if (
+            parsed.hostname === 'localhost' ||
+            parsed.hostname === '127.0.0.1' ||
+            parsed.hostname.endsWith('.run.app')
+          ) {
+            return callback(null, true);
+          }
+        } catch {
+          return callback(null, false);
+        }
+        return callback(null, false);
+      },
+      credentials: true,
+    })
+  );
+
+  app.use(cookieParser());
+  app.use(express.json({ limit: '6mb' }));
+
+  if (cfg.legacyUploadDir && fs.existsSync(cfg.legacyUploadDir)) {
+    app.use('/uploads', express.static(cfg.legacyUploadDir));
+  }
+
+  if (!options.disableRateLimit) {
+    app.use(
+      '/api',
+      rateLimit({
+        windowMs: 60 * 1000,
+        max: 300,
+        standardHeaders: true,
+        legacyHeaders: false,
+        message: {
+          code: 'RATE_LIMITED',
+          error: 'Trop de requêtes API. Veuillez patienter.',
+        },
+      })
+    );
+  }
+
+  app.get('/api/health', async (_req, res) => {
+    try {
+      await db.get('SELECT 1 AS ok');
+      res.json({ ok: true, db: 'postgresql', service: 'wilaya-alger-voirie' });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: String(err) });
+    }
+  });
+
+  app.use('/api/auth', createAuthRouter(db));
+  app.use('/api', createReferentielRouter(db));
+  app.use('/api/admin', createTaxonomyRouter(db));
+  app.use('/api', createAnomalyRouter(db));
+  app.use('/api', createAdminRouter(db));
+
+  const requireAuth = createAuthMiddleware(db);
+  // Geocoding is proxied server-side so Nominatim receives a valid User-Agent.
+  app.use('/api/geo', requireAuth, createGeoRouter());
+  app.post('/api/weekly-summary', requireAuth, async (req, res) => {
+    const payload = validateSummaryPayload(req.body);
+    if (!payload) {
+      res.status(400).json({
+        code: 'INVALID_PAYLOAD',
+        error: 'Données statistiques invalides pour la synthèse.',
+      });
+      return;
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+      res.status(503).json({
+        code: 'API_KEY_MISSING',
+        error:
+          'Aucune clé API Gemini détectée côté serveur. Configurez GEMINI_API_KEY dans Settings > Secrets.',
+      });
+      return;
+    }
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+
+      const prompt = [
+        `Analyse les statistiques environnementales de la Wilaya d'Alger (16) pour la période : ${payload.periodLabel}.`,
+        `Indicateurs globaux : ${payload.total} signalements, ${payload.treated} traités (${payload.rate.toFixed(1)}%), ${payload.untreated} non traités.`,
+        payload.deltaTotal !== null
+          ? `Évolution volume vs période précédente : ${payload.deltaTotal >= 0 ? '+' : ''}${payload.deltaTotal}.`
+          : '',
+        payload.deltaRatePts !== null
+          ? `Évolution du taux de traitement : ${payload.deltaRatePts >= 0 ? '+' : ''}${payload.deltaRatePts.toFixed(1)} pts.`
+          : '',
+        `Par Circonscription (Daïra) : ${JSON.stringify(payload.topCirconscriptions)}`,
+        `Par Typologie : ${JSON.stringify(payload.topTypes)}`,
+        `Par EPIC : ${JSON.stringify(payload.topEpics)}`,
+        `Exemples de points noirs non traités : ${JSON.stringify(payload.persistentHotspots)}`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const generationConfig = {
+        contents: prompt,
+        config: {
+          systemInstruction:
+            "Tu es l'analyste technique de la Cellule Technique de Numérisation de la Wilaya d'Alger (16). Rédige une synthèse opérationnelle concise, factuelle et en français administratif clair, en t'appuyant strictement sur les chiffres fournis. Mets en évidence les réussites concrètes (meilleurs taux / EPIC / Daïras) et les points noirs persistants (stocks non traités, domaines critiques). Sois direct et chiffré.",
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              headline: {
+                type: Type.STRING,
+                description:
+                  'Titre synthétique de 10 à 16 mots résumant la tendance de la période.',
+              },
+              overview: {
+                type: Type.STRING,
+                description:
+                  'Paragraphe de 2 à 3 phrases résumant le volume, le taux de résolution et les dynamiques territoriales.',
+              },
+              achievements: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description:
+                  '2 à 3 points forts chiffrés (réussites EPIC, Daïras ou domaines maîtrisés).',
+              },
+              persistentHotspots: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description:
+                  '2 à 3 points noirs persistants nécessitant une intervention prioritaire.',
+              },
+              recommendation: {
+                type: Type.STRING,
+                description:
+                  '1 recommandation opérationnelle immédiate pour la semaine suivante.',
+              },
+            },
+            required: [
+              'headline',
+              'overview',
+              'achievements',
+              'persistentHotspots',
+              'recommendation',
+            ],
+          },
+        },
+      };
+
+      // Some models are retired or temporarily overloaded; try the next one automatically.
+      const candidateModels = [
+        'gemini-3.8-flash',
+        'gemini-flash-latest',
+        'gemini-3.1-flash-lite',
+        'gemini-2.5-flash-lite',
+      ];
+      let rawText = '';
+      let lastGenerationError: unknown = null;
+      for (const model of candidateModels) {
+        try {
+          const response = await ai.models.generateContent({
+            model,
+            ...generationConfig,
+          });
+          const text = (response.text ?? '').trim();
+          if (text) {
+            rawText = text;
+            break;
+          }
+          lastGenerationError = new Error('Empty model response');
+        } catch (err) {
+          lastGenerationError = err;
+          const message = err instanceof Error ? err.message : String(err);
+          if (
+            !/UNAVAILABLE|NOT_FOUND|404|503|high demand|no longer available/i.test(
+              message
+            )
+          ) {
+            throw err;
+          }
+        }
+      }
+      if (!rawText) {
+        throw lastGenerationError ?? new Error('Empty model response');
+      }
+
+      const parsed = JSON.parse(rawText) as Record<string, unknown>;
+      res.json({
+        headline: sanitizeText(parsed.headline, 240),
+        overview: sanitizeText(parsed.overview, 900),
+        achievements: Array.isArray(parsed.achievements)
+          ? parsed.achievements.slice(0, 4).map((x) => sanitizeText(x, 260))
+          : [],
+        persistentHotspots: Array.isArray(parsed.persistentHotspots)
+          ? parsed.persistentHotspots
+              .slice(0, 4)
+              .map((x) => sanitizeText(x, 260))
+          : [],
+        recommendation: sanitizeText(parsed.recommendation, 320),
+        generatedAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      console.error('[gemini] generation failed:', err);
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({
+        code: formatted.code,
+        error: formatted.message,
+      });
+    }
+  });
+
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ code: 'NOT_FOUND', error: 'Endpoint introuvable.' });
+  });
+
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    console.error('[server error]', err);
+    if (!res.headersSent) {
+      res.status(500).json({
+        code: 'INTERNAL_ERROR',
+        error: 'Erreur interne du serveur.',
+      });
+    }
+  });
+
+  return { app, db };
+}
+
+export async function startServer() {
+  const { app } = await createApp();
+
+  const isProd = process.env.NODE_ENV === 'production';
+  if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(ROOT_DIR, 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
+  const port = getServerConfig().port;
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`Server listening on http://0.0.0.0:${port}`);
+  });
+}

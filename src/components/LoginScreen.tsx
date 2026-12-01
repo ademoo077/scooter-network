@@ -1,0 +1,317 @@
+import React, { useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Globe,
+  Lock,
+  ShieldCheck,
+  User,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { useI18n } from '../i18n';
+import { ApiError } from '../utils/api';
+import { PWAInstallButton } from './PWAInstallButton';
+import { Button } from './ui';
+
+const KEY_FIGURES = [
+  { value: '57', label: 'communes' },
+  { value: '14', label: 'circonscriptions' },
+  { value: '16', label: 'wilaya' },
+];
+
+export const LoginScreen: React.FC = () => {
+  const { needsSetup, login, bootstrapAdmin } = useAuth();
+  const { lang, toggleLang, t } = useI18n();
+  const reduce = useReducedMotion();
+
+  const [username, setUsername] = useState(needsSetup ? 'admin' : '');
+  const [fullName, setFullName] = useState('Administrateur Wilaya');
+  const [password, setPassword] = useState('');
+  const [seedDemoTeam, setSeedDemoTeam] = useState(true);
+  const [showPwd, setShowPwd] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      if (needsSetup) {
+        await bootstrapAdmin({
+          username: username.trim(),
+          fullName: fullName.trim(),
+          password,
+          seedDemoTeam,
+        });
+      } else {
+        await login(username.trim(), password);
+      }
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        setError('Erreur de connexion au serveur.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const enter = (delay: number) => ({
+    initial: reduce ? false : { opacity: 0, y: 10 },
+    animate: { opacity: 1, y: 0 },
+    transition: { duration: 0.25, delay, ease: [0.2, 0.8, 0.2, 1] as const },
+  });
+
+  const inputClass =
+    'w-full min-h-11 rounded-[var(--radius-control)] border border-line bg-surface px-3.5 py-2 text-sm text-ink placeholder:text-muted/70 focus:border-primary-bright focus:outline-none focus:ring-2 focus:ring-primary-bright/20';
+
+  return (
+    <div className="flex min-h-screen flex-col bg-canvas text-ink">
+      <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-5 sm:px-6">
+        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-primary">
+          <span className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-control)] bg-gradient-to-br from-primary-solid to-primary-solid-bright text-white shadow-sm">
+            <ShieldCheck className="h-4 w-4" strokeWidth={1.75} />
+          </span>
+          <span>Wilaya d&apos;Alger · 16</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <PWAInstallButton />
+          <button
+            type="button"
+            onClick={toggleLang}
+            aria-label="Français / العربية"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-muted hover:bg-canvas-soft hover:text-primary cursor-pointer"
+          >
+            <Globe className="h-3.5 w-3.5 text-emerald" strokeWidth={1.75} />
+            <span>{lang === 'fr' ? 'العربية' : 'Français'}</span>
+          </button>
+        </div>
+      </div>
+
+      <main className="mx-auto grid w-full max-w-6xl flex-1 items-stretch gap-5 px-4 pb-8 sm:px-6 lg:grid-cols-[1.05fr_.95fr] lg:gap-7 lg:pb-12">
+        {/* Institutional visual panel */}
+        <motion.section
+          {...enter(0.02)}
+          className="ui-hero relative hidden min-h-[520px] overflow-hidden rounded-[var(--radius-card)] p-7 text-white shadow-3 lg:flex lg:flex-col lg:justify-between"
+          aria-hidden="true"
+        >
+          <svg
+            viewBox="0 0 260 180"
+            className="pointer-events-none absolute -end-10 top-1/2 h-96 w-[28rem] -translate-y-1/2 opacity-[0.16]"
+          >
+            <path
+              d="M46 12 L96 6 L138 22 L178 18 L206 48 L194 82 L212 110 L176 132 L132 124 L88 136 L50 116 L18 96 L28 62 L12 36 Z"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+            />
+            <path
+              d="M62 34 L98 28 L128 42 L158 38 L178 58 L166 80 L180 102 L148 114 L112 106 L76 116 L48 98 L56 70 L44 50 Z"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1"
+            />
+            <circle cx="120" cy="82" r="8" fill="currentColor" />
+          </svg>
+
+          <div className="relative">
+            <span className="inline-flex items-center rounded-[var(--radius-pill)] border border-white/20 bg-white/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.14em] text-white">
+              Centre de commandement civique
+            </span>
+            <h2 className="font-display mt-7 max-w-lg text-3xl font-extrabold leading-tight tracking-tight">
+              Pilotage environnemental de la Wilaya d&apos;Alger.
+            </h2>
+            <p className="mt-4 max-w-md text-sm leading-relaxed text-white/75">
+              Une seule vue pour la synthèse hebdomadaire, la cartographie
+              satellite, le registre opérationnel et la traçabilité des
+              interventions.
+            </p>
+          </div>
+
+          <div className="relative grid grid-cols-3 gap-3 border-t border-white/15 pt-6">
+            {KEY_FIGURES.map((figure, index) => (
+              <motion.div key={figure.label} {...enter(0.12 + index * 0.07)}>
+                <div className="font-mono-tabular text-3xl font-extrabold tabular-nums">
+                  {figure.value}
+                </div>
+                <div className="mt-1 text-[10px] font-bold uppercase tracking-wider text-white/65">
+                  {figure.label}
+                </div>
+              </motion.div>
+            ))}
+          </div>
+        </motion.section>
+
+        {/* Authentication panel */}
+        <motion.section
+          {...enter(0.06)}
+          className="ui-card flex flex-col justify-center p-6 shadow-3 sm:p-8"
+        >
+          <div className="mb-6">
+            <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] bg-primary/10 text-primary ring-1 ring-primary/15">
+              <ShieldCheck className="h-5 w-5" strokeWidth={1.75} />
+            </div>
+            <h1 className="font-display text-xl font-extrabold tracking-tight text-ink sm:text-2xl">
+              {needsSetup ? t('firstSetupTitle') : t('loginTitle')}
+            </h1>
+            <p className="mt-2 text-sm leading-relaxed text-muted">
+              {needsSetup ? t('firstSetupSubtitle') : t('loginSubtitle')}
+            </p>
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="mb-5 flex items-start gap-2.5 rounded-[var(--radius-control)] border border-ruby/25 bg-ruby/10 p-3 text-xs font-medium text-ruby"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {needsSetup && (
+              <div>
+                <label
+                  htmlFor="setup-fullname"
+                  className="mb-1.5 block text-xs font-bold text-ink"
+                >
+                  {t('fullName')}
+                </label>
+                <input
+                  id="setup-fullname"
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  className={inputClass}
+                />
+              </div>
+            )}
+
+            <div>
+              <label
+                htmlFor="login-username"
+                className="mb-1.5 block text-xs font-bold text-ink"
+              >
+                {t('username')}
+              </label>
+              <div className="relative">
+                <User
+                  className="pointer-events-none absolute start-3 top-3.5 h-4 w-4 text-muted"
+                  strokeWidth={1.75}
+                />
+                <input
+                  id="login-username"
+                  type="text"
+                  required
+                  autoComplete="username"
+                  placeholder="ex: admin ou scooter.centre"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  className={`${inputClass} ps-10`}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="login-password"
+                className="mb-1.5 block text-xs font-bold text-ink"
+              >
+                {t('password')}
+              </label>
+              <div className="relative">
+                <Lock
+                  className="pointer-events-none absolute start-3 top-3.5 h-4 w-4 text-muted"
+                  strokeWidth={1.75}
+                />
+                <input
+                  id="login-password"
+                  type={showPwd ? 'text' : 'password'}
+                  required
+                  autoComplete={needsSetup ? 'new-password' : 'current-password'}
+                  placeholder={
+                    needsSetup
+                      ? 'Min. 8 caractères (lettre + chiffre)'
+                      : '••••••••'
+                  }
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className={`${inputClass} ps-10 pe-10`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPwd((s) => !s)}
+                  aria-label={
+                    showPwd ? 'Masquer le mot de passe' : 'Afficher le mot de passe'
+                  }
+                  className="absolute end-2.5 top-2.5 inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-control)] text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer"
+                >
+                  {showPwd ? (
+                    <EyeOff className="h-4 w-4" strokeWidth={1.75} />
+                  ) : (
+                    <Eye className="h-4 w-4" strokeWidth={1.75} />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {needsSetup && (
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-[var(--radius-control)] border border-emerald/25 bg-emerald/10 p-3 text-xs text-ink">
+                <input
+                  type="checkbox"
+                  checked={seedDemoTeam}
+                  onChange={(e) => setSeedDemoTeam(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-[var(--color-emerald)]"
+                />
+                <span>
+                  <strong className="block font-bold text-emerald">
+                    {t('seedDemoLabel')}
+                  </strong>
+                  <span className="mt-0.5 block text-muted">
+                    Génère les comptes de démarrage et affiche leurs mots de passe
+                    temporaires une seule fois après création.
+                  </span>
+                </span>
+              </label>
+            )}
+
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={submitting}
+              className="w-full py-3 text-sm"
+            >
+              {submitting
+                ? t('loading')
+                : needsSetup
+                  ? t('createAdminBtn')
+                  : t('signIn')}
+            </Button>
+          </form>
+
+          <div className="mt-6 flex items-start gap-2.5 border-t border-line pt-4 text-[11px] leading-relaxed text-muted">
+            <CheckCircle2
+              className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald"
+              strokeWidth={1.75}
+            />
+            <span>
+              Session chiffrée par cookie sécurisé · Périmètre strict par
+              circonscription et commune.
+            </span>
+          </div>
+        </motion.section>
+      </main>
+
+      <footer className="mx-auto w-full max-w-6xl px-4 pb-6 text-center text-[11px] text-muted sm:px-6">
+        {t('appSubtitle')}
+      </footer>
+    </div>
+  );
+};

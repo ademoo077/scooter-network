@@ -1,0 +1,477 @@
+import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
+import { z } from 'zod';
+import { writeAuditLog } from '../audit';
+import {
+  AuthenticatedRequest,
+  checkLoginLockout,
+  clearLoginFailures,
+  clearSessionCookie,
+  createAuthMiddleware,
+  getClientIp,
+  hashPassword,
+  issueSessionCookie,
+  recordLoginFailure,
+  revokeUserSessions,
+  validatePasswordStrength,
+  verifyCsrfOrigin,
+  verifyPassword,
+} from '../auth';
+import { getServerConfig } from '../config';
+import {
+  asyncHandler,
+  getAppSettings,
+  toIso,
+  toIsoNullable,
+  type AppDatabase,
+} from '../db';
+import { getEffectiveScope } from '../scope';
+import { seedDemoDataset } from '../seedData';
+
+const loginSchema = z.object({
+  username: z.string().trim().min(2).max(64),
+  password: z.string().min(1).max(200),
+});
+
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(200),
+  newPassword: z.string().min(6).max(200),
+});
+
+const bootstrapSchema = z.object({
+  username: z.string().trim().min(3).max(40).regex(/^[a-zA-Z0-9._-]+$/),
+  fullName: z.string().trim().min(2).max(80),
+  password: z.string().min(8).max(200),
+  seedDemoTeam: z.boolean().optional(),
+});
+
+export function createAuthRouter(db: AppDatabase): Router {
+  const router = Router();
+  const requireAuth = createAuthMiddleware(db);
+
+  const loginIpLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+      code: 'RATE_LIMITED',
+      error: 'Trop de requêtes de connexion. Réessayez plus tard.',
+    },
+  });
+
+  // Check whether first-run admin setup is needed
+  router.get(
+    '/bootstrap-status',
+    asyncHandler(async (_req, res) => {
+      const row = await db.get<{ cnt: number }>(
+        "SELECT COUNT(*)::int AS cnt FROM users WHERE role = 'admin' AND active = 1"
+      );
+      const adminCount = row?.cnt ?? 0;
+      const cfg = getServerConfig();
+      res.json({
+        needsSetup: adminCount === 0 && !cfg.adminInitialPassword,
+        hasEnvAdminPassword: Boolean(cfg.adminInitialPassword),
+      });
+    })
+  );
+
+  // One-time first-run admin setup when no admin exists and ADMIN_INITIAL_PASSWORD is unset
+  router.post(
+    '/bootstrap',
+    asyncHandler(async (req, res) => {
+      if (!verifyCsrfOrigin(req)) {
+        res.status(403).json({ code: 'CSRF_ORIGIN_MISMATCH', error: 'Origine refusée.' });
+        return;
+      }
+
+      const cfg = getServerConfig();
+      const countRow = await db.get<{ cnt: number }>(
+        "SELECT COUNT(*)::int AS cnt FROM users WHERE role = 'admin' AND active = 1"
+      );
+      const adminCount = countRow?.cnt ?? 0;
+
+      if (adminCount > 0 || cfg.adminInitialPassword) {
+        res.status(403).json({
+          code: 'BOOTSTRAP_LOCKED',
+          error: "L'administrateur initial est déjà configuré.",
+        });
+        return;
+      }
+
+      const parsed = bootstrapSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          code: 'VALIDATION_ERROR',
+          error: 'Identifiant ou mot de passe invalide (min. 8 caractères).',
+        });
+        return;
+      }
+
+      const settings = await getAppSettings(db);
+      const pwdErr = validatePasswordStrength(
+        parsed.data.password,
+        settings.minPasswordLength
+      );
+      if (pwdErr) {
+        res.status(400).json({ code: 'WEAK_PASSWORD', error: pwdErr });
+        return;
+      }
+
+      const hash = await hashPassword(parsed.data.password);
+      const inserted = await db.get<{ id: number }>(
+        `INSERT INTO users (username, full_name, role, section_id, phone, password_hash, must_change_password, active)
+         VALUES ($1, $2, 'admin', NULL, NULL, $3, 0, 1)
+         RETURNING id`,
+        [parsed.data.username.toLowerCase(), parsed.data.fullName, hash]
+      );
+
+      const adminId = inserted!.id;
+
+      let seededAccounts: Awaited<ReturnType<typeof seedDemoDataset>> = [];
+      if (parsed.data.seedDemoTeam) {
+        seededAccounts = await seedDemoDataset(db, cfg.uploadDir, {
+          assignedByAdminId: adminId,
+          includeBaselineAnomalies: true,
+        });
+      }
+
+      await writeAuditLog(db, {
+        userId: adminId,
+        action: 'BOOTSTRAP_ADMIN',
+        entity: 'user',
+        entityId: adminId,
+        details: {
+          username: parsed.data.username,
+          seedDemoTeam: Boolean(parsed.data.seedDemoTeam),
+        },
+        ip: getClientIp(req),
+      });
+
+      await issueSessionCookie(db, req, res, adminId);
+
+      res.status(201).json({
+        user: {
+          id: adminId,
+          username: parsed.data.username.toLowerCase(),
+          fullName: parsed.data.fullName,
+          role: 'admin',
+          sectionId: null,
+          mustChangePassword: false,
+        },
+        seededAccounts,
+      });
+    })
+  );
+
+  router.post(
+    '/login',
+    loginIpLimiter,
+    asyncHandler(async (req, res) => {
+      if (!verifyCsrfOrigin(req)) {
+        res.status(403).json({ code: 'CSRF_ORIGIN_MISMATCH', error: 'Origine refusée.' });
+        return;
+      }
+
+      const parsed = loginSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          code: 'INVALID_INPUT',
+          error: 'Identifiant et mot de passe requis.',
+        });
+        return;
+      }
+
+      const username = parsed.data.username.toLowerCase();
+      const ip = getClientIp(req);
+
+      const lockout = await checkLoginLockout(db, username, ip);
+      if (lockout.locked) {
+        res.status(429).json({
+          code: 'ACCOUNT_LOCKED',
+          error: `Compte temporairement bloqué après 5 échecs. Réessayez dans ${Math.ceil(lockout.retryAfterSec / 60)} min.`,
+        });
+        return;
+      }
+
+      const cfg = getServerConfig();
+      if (cfg.adminInitialPassword && username === 'admin') {
+        const existingAdmin = await db.get<{ id: number }>(
+          "SELECT id FROM users WHERE username = 'admin'"
+        );
+        if (!existingAdmin) {
+          const hash = await hashPassword(cfg.adminInitialPassword);
+          await db.run(
+            `INSERT INTO users (username, full_name, role, password_hash, must_change_password, active)
+             VALUES ('admin', 'Administrateur Wilaya', $1, 0, 1)`,
+            [hash]
+          );
+        }
+      }
+
+      const userRow = await db.get<{
+        id: number;
+        username: string;
+        full_name: string;
+        role: 'admin' | 'chef_section' | 'scooter';
+        section_id: number | null;
+        phone: string | null;
+        password_hash: string;
+        must_change_password: number;
+        active: number;
+      }>(
+        `SELECT id, username, full_name, role, section_id, phone, password_hash, must_change_password, active
+         FROM users WHERE lower(username) = $1`,
+        [username]
+      );
+
+      if (!userRow) {
+        const fail = await recordLoginFailure(db, username, ip);
+        await writeAuditLog(db, {
+          userId: null,
+          action: 'LOGIN_FAILED',
+          entity: 'auth',
+          details: { username, attempt: fail.count, reason: 'unknown_user' },
+          ip,
+        });
+        res.status(401).json({
+          code: 'INVALID_CREDENTIALS',
+          error: 'Identifiant ou mot de passe incorrect.',
+        });
+        return;
+      }
+
+      if (userRow.active !== 1) {
+        await writeAuditLog(db, {
+          userId: userRow.id,
+          action: 'LOGIN_BLOCKED_DISABLED',
+          entity: 'auth',
+          details: { username },
+          ip,
+        });
+        res.status(403).json({
+          code: 'ACCOUNT_DISABLED',
+          error: 'Ce compte est désactivé. Contactez l’administrateur.',
+        });
+        return;
+      }
+
+      const ok = await verifyPassword(parsed.data.password, userRow.password_hash);
+      if (!ok) {
+        const fail = await recordLoginFailure(db, username, ip);
+        await writeAuditLog(db, {
+          userId: userRow.id,
+          action: 'LOGIN_FAILED',
+          entity: 'auth',
+          details: { username, attempt: fail.count, locked: fail.locked },
+          ip,
+        });
+        res.status(fail.locked ? 429 : 401).json({
+          code: fail.locked ? 'ACCOUNT_LOCKED' : 'INVALID_CREDENTIALS',
+          error: fail.locked
+            ? 'Trop de tentatives échouées (5). Compte bloqué 15 minutes.'
+            : 'Identifiant ou mot de passe incorrect.',
+        });
+        return;
+      }
+
+      await clearLoginFailures(db, username, ip);
+      await db.run(
+        'UPDATE users SET last_login_at = now(), updated_at = now() WHERE id = $1',
+        [userRow.id]
+      );
+
+      await issueSessionCookie(db, req, res, userRow.id);
+
+      await writeAuditLog(db, {
+        userId: userRow.id,
+        action: 'LOGIN_SUCCESS',
+        entity: 'auth',
+        entityId: userRow.id,
+        details: { role: userRow.role },
+        ip,
+      });
+
+      const scope = await getEffectiveScope(db, {
+        id: userRow.id,
+        role: userRow.role,
+        sectionId: userRow.section_id,
+      });
+
+      res.json({
+        user: {
+          id: userRow.id,
+          username: userRow.username,
+          fullName: userRow.full_name,
+          role: userRow.role,
+          sectionId: userRow.section_id,
+          phone: userRow.phone,
+          mustChangePassword: userRow.must_change_password === 1,
+          active: true,
+        },
+        scope: {
+          all: scope.all,
+          circonscriptions: Array.from(scope.circonscriptions),
+          communes: Array.from(scope.communes),
+        },
+      });
+    })
+  );
+
+  router.post(
+    '/logout',
+    requireAuth,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (req.authJti) {
+        await db.run('UPDATE sessions SET revoked_at = now() WHERE jti = $1', [
+          req.authJti,
+        ]);
+      }
+      await writeAuditLog(db, {
+        userId: req.authUser?.id,
+        action: 'LOGOUT',
+        entity: 'auth',
+        entityId: req.authUser?.id,
+        ip: getClientIp(req),
+      });
+      clearSessionCookie(req, res);
+      res.json({ ok: true });
+    })
+  );
+
+  router.post(
+    '/change-password',
+    requireAuth,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const parsed = changePasswordSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          code: 'INVALID_INPUT',
+          error: 'Mot de passe actuel et nouveau mot de passe requis.',
+        });
+        return;
+      }
+
+      const settings = await getAppSettings(db);
+      const pwdErr = validatePasswordStrength(
+        parsed.data.newPassword,
+        settings.minPasswordLength
+      );
+      if (pwdErr) {
+        res.status(400).json({ code: 'WEAK_PASSWORD', error: pwdErr });
+        return;
+      }
+
+      const userRow = await db.get<{ id: number; password_hash: string }>(
+        'SELECT id, password_hash FROM users WHERE id = $1',
+        [req.authUser!.id]
+      );
+
+      if (!userRow) {
+        res.status(404).json({ code: 'USER_NOT_FOUND', error: 'Utilisateur introuvable.' });
+        return;
+      }
+
+      const validCurrent = await verifyPassword(
+        parsed.data.currentPassword,
+        userRow.password_hash
+      );
+      if (!validCurrent) {
+        res.status(400).json({
+          code: 'INVALID_CURRENT_PASSWORD',
+          error: 'Le mot de passe actuel est incorrect.',
+        });
+        return;
+      }
+
+      const sameAsOld = await verifyPassword(
+        parsed.data.newPassword,
+        userRow.password_hash
+      );
+      if (sameAsOld) {
+        res.status(400).json({
+          code: 'PASSWORD_REUSE',
+          error: 'Le nouveau mot de passe doit être différent de l’ancien.',
+        });
+        return;
+      }
+
+      const nextHash = await hashPassword(parsed.data.newPassword);
+      await db.run(
+        'UPDATE users SET password_hash = $1, must_change_password = 0, updated_at = now() WHERE id = $2',
+        [nextHash, req.authUser!.id]
+      );
+
+      await revokeUserSessions(db, req.authUser!.id);
+      await issueSessionCookie(db, req, res, req.authUser!.id);
+
+      await writeAuditLog(db, {
+        userId: req.authUser!.id,
+        action: 'CHANGE_PASSWORD',
+        entity: 'user',
+        entityId: req.authUser!.id,
+        ip: getClientIp(req),
+      });
+
+      res.json({ ok: true });
+    })
+  );
+
+  router.get(
+    '/me',
+    requireAuth,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const user = req.authUser!;
+      const scope = req.authScope!;
+      const section = user.sectionId
+        ? await db.get<{ id: number; name: string; name_ar: string }>(
+            'SELECT id, name, name_ar FROM sections WHERE id = $1',
+            [user.sectionId]
+          )
+        : undefined;
+
+      const assignments = await db.all<{
+        id: number;
+        user_id: number;
+        circonscription_id: string;
+        commune: string;
+        is_primary: number;
+        active_from: Date | string;
+        active_to: Date | string | null;
+        reason: string | null;
+      }>(
+        `SELECT id, user_id, circonscription_id, commune, is_primary, active_from, active_to, reason
+         FROM assignments
+         WHERE user_id = $1 AND active_to IS NULL
+         ORDER BY circonscription_id, commune`,
+        [user.id]
+      );
+
+      res.json({
+        user: {
+          ...user,
+          sectionName: section?.name ?? null,
+          sectionNameAr: section?.name_ar ?? null,
+          activeAssignments: assignments.map((a) => ({
+            id: a.id,
+            userId: a.user_id,
+            circonscriptionId: a.circonscription_id,
+            commune: a.commune,
+            isPrimary: a.is_primary === 1,
+            activeFrom: toIso(a.active_from),
+            activeTo: toIsoNullable(a.active_to),
+            reason: a.reason,
+          })),
+        },
+        scope: {
+          all: scope.all,
+          circonscriptions: Array.from(scope.circonscriptions),
+          communes: Array.from(scope.communes),
+        },
+        settings: await getAppSettings(db),
+      });
+    })
+  );
+
+  return router;
+}
