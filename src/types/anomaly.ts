@@ -1,0 +1,431 @@
+export type WeekId = 'S48' | 'S47' | 'S46';
+
+export type AnomalyStatus = 'untreated' | 'in_progress' | 'treated';
+
+export type AnomalyPriority = 'critique' | 'haute' | 'normale';
+
+export type UserRole = 'admin' | 'chef_section' | 'scooter';
+
+export type ValidationStatus = 'en_attente' | 'valide' | 'rejete' | 'na';
+
+export type AnomalyOrigin = 'terrain' | 'reseaux_sociaux';
+export type ReportNature = 'signalement' | 'interception';
+
+export type CirconscriptionId =
+  | 'sidi_mhamed'
+  | 'bab_el_oued'
+  | 'bouzareah'
+  | 'bir_mourad_rais'
+  | 'el_harrach'
+  | 'hussein_dey'
+  | 'draria'
+  | 'birtouta'
+  | 'zeralda'
+  | 'sidi_abdallah'
+  | 'cheraga'
+  | 'baraki'
+  | 'dar_el_beida'
+  | 'rouiba';
+
+export type AnomalyTypeId =
+  | 'dechets_menagers'
+  | 'decharge_sauvage'
+  | 'regards_assainissement'
+  | 'gravats_construction'
+  | 'fuite_eaux_usees';
+
+export type EpicCode =
+  | 'ASROUT'
+  | 'EDEVAL'
+  | 'NETCOM'
+  | 'EXTRANET'
+  | 'EMCU'
+  | 'EGCTU'
+  | 'ERMA'
+  | 'HUPE'
+  | 'DRE_SEAAL'
+  | 'DTP'
+  | 'COMMUNES';
+
+export interface CommuneMeta {
+  nameFr: string;
+  nameAr: string;
+}
+
+export interface CirconscriptionMeta {
+  id: CirconscriptionId;
+  label: string;
+  labelAr: string;
+  shortLabel: string;
+  communes: string[];
+  communeDetails: CommuneMeta[];
+}
+
+export interface AnomalyTypeMeta {
+  id: AnomalyTypeId;
+  labelAr: string;
+  shortLabelAr: string;
+  labelFr: string;
+  color: string;
+}
+
+export interface AnomalyGroupMeta {
+  ordre: number;
+  labelFr: string;
+  labelAr: string;
+}
+
+export interface AnomalySubTypeMeta {
+  ordre: number;
+  labelFr?: string;
+  labelAr: string;
+}
+
+export interface AnomalyDomainMeta {
+  ordre: number;
+  groupeOrdre: number;
+  labelFr?: string;
+  domaineAr: string;
+  macroType: AnomalyTypeId;
+  suggestedEpic: EpicCode;
+  priority?: AnomalyPriority;
+  types: AnomalySubTypeMeta[];
+}
+
+export interface EpicMeta {
+  code: EpicCode;
+  displayCode: string;
+  label: string;
+  fullName: string;
+  missionsAr: string[];
+  missionsFr: string[];
+  scopeAr: string;
+  scopeFr: string;
+  allowedCirconscriptions: CirconscriptionId[] | 'all';
+  noteScope?: string;
+}
+
+export interface WeekMeta {
+  id: WeekId;
+  label: string;
+  periodLabel: string;
+  consolidatedDate: string;
+  previousWeekId: WeekId | null;
+  previousWeekLabel: string | null;
+}
+
+export type SocialPlatform =
+  | 'facebook'
+  | 'instagram'
+  | 'tiktok'
+  | 'x'
+  | 'autre';
+
+export interface SocialPageRecord {
+  id: string;
+  name: string;
+  handle?: string;
+  platform: SocialPlatform;
+  pageUrl: string;
+  circonscription: CirconscriptionId;
+  commune: string;
+  focus?: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface PhotoRecord {
+  id: number;
+  anomalyId: string;
+  kind: 'avant' | 'apres';
+  mime: string;
+  size: number;
+  takenAt?: string | null;
+  exifLat?: number | null;
+  exifLng?: number | null;
+  uploadedBy?: number | null;
+  uploadedAt: string;
+  url: string;
+}
+
+export interface AnomalyEventRecord {
+  id: number;
+  anomalyId: string;
+  userId?: number | null;
+  userName?: string | null;
+  userRole?: UserRole | null;
+  event: string;
+  fromValue?: string | null;
+  toValue?: string | null;
+  comment?: string | null;
+  createdAt: string;
+}
+
+export interface AssignmentRecord {
+  id: number;
+  userId: number;
+  circonscriptionId: CirconscriptionId;
+  commune: string;
+  isPrimary: boolean;
+  activeFrom: string;
+  activeTo: string | null;
+  assignedBy?: number | null;
+  assignedByName?: string | null;
+  reason?: string | null;
+}
+
+export interface UserRecord {
+  id: number;
+  username: string;
+  fullName: string;
+  role: UserRole;
+  sectionId: number | null;
+  sectionName?: string | null;
+  sectionNameAr?: string | null;
+  phone?: string | null;
+  mustChangePassword: boolean;
+  active: boolean;
+  lastLoginAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  activeAssignments?: AssignmentRecord[];
+  openAssignedCount?: number;
+  treatedCount?: number;
+}
+
+export interface SectionRecord {
+  id: number;
+  name: string;
+  nameAr: string;
+  chefUserId: number | null;
+  chefName?: string | null;
+  chefUsername?: string | null;
+  createdAt: string;
+  scooterCount?: number;
+  openCount?: number;
+}
+
+export interface AssignmentProposalRecord {
+  id: number;
+  sectionId: number;
+  sectionName?: string;
+  userId: number;
+  userName?: string;
+  proposedBy: number;
+  proposedByName?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  communes: { circonscriptionId: CirconscriptionId; commune: string }[];
+  reason: string;
+  adminNote?: string | null;
+  createdAt: string;
+  resolvedAt?: string | null;
+}
+
+export interface AuditLogRecord {
+  id: number;
+  userId?: number | null;
+  username?: string | null;
+  fullName?: string | null;
+  action: string;
+  entity: string;
+  entityId?: string | null;
+  details: Record<string, unknown>;
+  ip?: string | null;
+  createdAt: string;
+}
+
+export interface AppSettings {
+  validationRequired: boolean;
+  overdueDaysCritique: number;
+  overdueDaysHaute: number;
+  overdueDaysNormale: number;
+  maxPhotoMb: number;
+  minPasswordLength: number;
+  sessionHours: number;
+}
+
+export interface AnomalyRecord {
+  id: string;
+  reference: string;
+  week: WeekId;
+  circonscription: CirconscriptionId;
+  commune: string;
+  type: AnomalyTypeId;
+  groupeOrdre?: number;
+  domaineOrdre?: number;
+  domaineAr?: string;
+  subTypeOrdre?: number;
+  subTypeAr?: string;
+  priority?: AnomalyPriority;
+  epic: EpicCode;
+  status: AnomalyStatus;
+  reportedAt: string;
+  resolvedAt?: string;
+  location: string;
+  notes: string;
+  coordinates?: {
+    lat: number;
+    lng: number;
+  };
+  placeId?: string;
+  origin?: AnomalyOrigin;
+  reportNature?: ReportNature;
+  sourcePageId?: string;
+  sourcePlatform?: SocialPlatform;
+  sourceUrl?: string;
+  photoBefore?: string;
+  photoAfter?: string;
+  photosAvant?: PhotoRecord[];
+  photosApres?: PhotoRecord[];
+  createdBy?: number | null;
+  createdByName?: string | null;
+  assignedTo?: number | null;
+  assignedToName?: string | null;
+  treatedBy?: number | null;
+  treatedByName?: string | null;
+  treatedByRole?: UserRole | null;
+  validationStatus?: ValidationStatus;
+  validatedBy?: number | null;
+  validatedByName?: string | null;
+  validationComment?: string | null;
+  updatedAt?: string;
+}
+
+export type CrossDimension =
+  | 'circonscription'
+  | 'commune'
+  | 'epic'
+  | 'domaine'
+  | 'type';
+
+export type CrossMetric = 'reported' | 'treated' | 'untreated' | 'rate';
+
+export type ReportExportFormat = 'csv' | 'html' | 'json';
+
+export type CircEpicChartType =
+  | 'horizontal_bar'
+  | 'vertical_bar'
+  | 'grouped_bar'
+  | 'rate_bar';
+
+export type TypeChartType =
+  | 'donut'
+  | 'pie'
+  | 'horizontal_bar'
+  | 'vertical_bar'
+  | 'rate_bar';
+
+export type TableSortMode =
+  | 'reported_desc'
+  | 'reported_asc'
+  | 'treated_desc'
+  | 'rate_desc'
+  | 'rate_asc'
+  | 'alpha_asc';
+
+export type ReportSectionKey =
+  | 'circonscriptions'
+  | 'communes'
+  | 'types'
+  | 'epics'
+  | 'socialAndPhotos';
+
+export type DateRangeMode = 'week' | 'custom_dates';
+
+export interface ChartSelectionConfig {
+  circonscriptions: CircEpicChartType;
+  types: TypeChartType;
+  epics: CircEpicChartType;
+}
+
+export interface ReportAppearanceConfig {
+  accentColor: string;
+  treatedColor: string;
+  untreatedColor: string;
+  sheetBgColor: string;
+  cardBgColor: string;
+  textColor: string;
+  borderColor: string;
+  eyebrowText: string;
+  reportTitle: string;
+  subtitleText: string;
+  footerLeftText: string;
+  density: 'comfortable' | 'compact';
+  cornerStyle: 'rounded' | 'sharp';
+  showSectionNumbers: boolean;
+  showDeltas: boolean;
+  showTauxColumn: boolean;
+  showCharts: boolean;
+  showHeaderBanner: boolean;
+  showFooter: boolean;
+}
+
+export interface WeeklyAiSummaryResponse {
+  headline: string;
+  overview: string;
+  achievements: string[];
+  persistentHotspots: string[];
+  recommendation: string;
+  generatedAt: string;
+}
+
+export interface StatsConfigState {
+  enabled: boolean;
+  rowDimension: CrossDimension;
+  colDimension: CrossDimension;
+  metric: CrossMetric;
+  maxRows: number;
+  maxCols: number;
+  showCrossTable: boolean;
+  showCrossChart: boolean;
+}
+
+export interface SynthesisCustomConfig {
+  enabled: boolean;
+  customTitle: string;
+  dateRangeMode: DateRangeMode;
+  dateFrom: string;
+  dateTo: string;
+  weeks: WeekId[];
+  circonscriptions: CirconscriptionId[];
+  communes: string[];
+  groupes: number[];
+  epics: EpicCode[];
+  priorities: AnomalyPriority[];
+  statuses: AnomalyStatus[];
+  socialFilter: 'all' | 'social_only' | 'direct_only';
+  sourcePageIds: string[];
+  tableSort: TableSortMode;
+  sectionOrder: ReportSectionKey[];
+  charts: ChartSelectionConfig;
+  appearance: ReportAppearanceConfig;
+  showSections: {
+    kpis: boolean;
+    circonscriptions: boolean;
+    communes: boolean;
+    types: boolean;
+    epics: boolean;
+    socialAndPhotos: boolean;
+  };
+  statsConfig: StatsConfigState;
+}
+
+export interface BreakdownRow<T extends string = string> {
+  key: T;
+  label: string;
+  shortLabel?: string;
+  subLabel?: string;
+  color?: string;
+  reported: number;
+  treated: number;
+  inProgress?: number;
+  untreated: number;
+  rate: number;
+  share: number;
+}
+
+export type FilterDimension =
+  | { kind: 'circonscription'; value: CirconscriptionId; title: string }
+  | { kind: 'type'; value: AnomalyTypeId; title: string }
+  | { kind: 'epic'; value: EpicCode; title: string }
+  | { kind: 'status'; value: AnomalyStatus; title: string };

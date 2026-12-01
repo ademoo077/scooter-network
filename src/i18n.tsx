@@ -1,0 +1,245 @@
+import React, { createContext, useContext, useEffect, useState } from 'react';
+import { AnomalyStatus, ValidationStatus } from './types/anomaly';
+
+export type AppLang = 'fr' | 'ar';
+
+const STORAGE_KEY = 'wilaya_lang_v1';
+
+const DICTIONARY = {
+  fr: {
+    appTitle: "Wilaya d'Alger · Voirie & Propreté",
+    appSubtitle: 'Cellule Technique de Numérisation · Contrôle & Synthèse',
+    logout: 'Déconnexion',
+    themeLight: 'Passer en mode clair',
+    themeDark: 'Passer en mode sombre',
+    online: 'En ligne',
+    offline: 'Hors ligne',
+    installApp: "Installer l'app",
+    syncPending: 'En attente de sync',
+    syncNow: 'Synchroniser',
+    loginTitle: 'Accès Sécurisé · Wilaya 16',
+    loginSubtitle: 'Inspecteurs Scooters, Chefs de Section & Administration',
+    username: 'Identifiant',
+    password: 'Mot de passe',
+    signIn: 'Se connecter',
+    firstSetupTitle: 'Initialisation Administrateur (1er démarrage)',
+    firstSetupSubtitle:
+      'Aucun compte administrateur actif. Définissez le compte initial pour sécuriser la plateforme.',
+    fullName: 'Nom complet',
+    seedDemoLabel:
+      'Initialiser les 2 sections, 2 chefs de section et 6 scooters (14 CA / 57 communes)',
+    createAdminBtn: 'Créer le compte administrateur',
+    mustChangePwdTitle: 'Changement de mot de passe obligatoire',
+    mustChangePwdDesc:
+      'Pour votre sécurité, veuillez remplacer votre mot de passe temporaire avant d’accéder à la plateforme.',
+    currentPassword: 'Mot de passe actuel',
+    newPassword: 'Nouveau mot de passe',
+    confirmPassword: 'Confirmer le nouveau mot de passe',
+    savePassword: 'Valider le nouveau mot de passe',
+    tabReport: 'Synthèse A4/A5',
+    tabSatellite: 'Carte satellite',
+    tabRegistry: 'Registre',
+    tabSocial: 'Réseaux Sociaux',
+    tabEpic: 'Suivi EPIC',
+    tabChef: 'Validation Section',
+    tabExpert: 'Nav Expert',
+    tabAdmin: 'Administration',
+    tabPerimeter: 'Mon périmètre',
+    tabTodo: 'À traiter',
+    tabMyDone: 'Mes traitements',
+    tabMap: 'Carte',
+    reportNew: '+ Signaler',
+    statusUntreated: 'Non traitée',
+    statusInProgress: 'En cours',
+    statusTreated: 'Traitée',
+    valNa: 'N/A',
+    valPending: 'En attente',
+    valValid: 'Validée',
+    valRejected: 'Rejetée',
+    originTerrain: 'Terrain',
+    originSocial: 'Réseaux sociaux',
+    today: "Aujourd'hui",
+    reportNature: 'Nature',
+    natureAll: 'Toutes',
+    natureSignalement: 'Signalement',
+    natureInterception: 'Interception',
+    anomalyDomain: 'Domaine d’anomalie',
+    anomalyType: 'Type',
+    role: 'Rôle',
+    roleAdmin: 'Administrateur',
+    roleScooter: 'Inspecteur Scooter',
+    roleChef: 'Chef de Section',
+    roleSystem: 'Système',
+    treatmentRecorded: 'Traitement enregistré',
+    treatedBy: 'Traité par',
+    treatedAt: 'Date et heure',
+    photoBefore: 'Photo AVANT',
+    photoAfter: 'Photo APRÈS',
+    myPosition: 'Ma position GPS',
+    validate: 'Valider',
+    reject: 'Rejeter',
+    rejectionReason: 'Motif du rejet',
+    close: 'Fermer',
+    save: 'Enregistrer',
+    cancel: 'Annuler',
+    loading: 'Chargement des données…',
+    noAnomalies: 'Aucune anomalie dans votre périmètre pour ce filtre.',
+  },
+  ar: {
+    appTitle: 'ولاية الجزائر · الطرقات والنظافة',
+    appSubtitle: 'الخلية التقنية للرقمنة · المراقبة والحوصلة',
+    logout: 'تسجيل الخروج',
+    themeLight: 'التبديل إلى الوضع الفاتح',
+    themeDark: 'التبديل إلى الوضع الداكن',
+    online: 'متصل',
+    offline: 'غير متصل',
+    installApp: 'تثبيت التطبيق',
+    syncPending: 'قيد المزامنة',
+    syncNow: 'مزامنة الآن',
+    loginTitle: 'ولوج مؤمّن · ولاية الجزائر 16',
+    loginSubtitle: 'مفتشو الدراجات، رؤساء الأقسام والإدارة',
+    username: 'اسم المستخدم',
+    password: 'كلمة المرور',
+    signIn: 'تسجيل الدخول',
+    firstSetupTitle: 'إعداد حساب المدير الأول (التشغيل الأول)',
+    firstSetupSubtitle:
+      'لا يوجد حساب مدير نشط حالياً. يرجى إنشاء الحساب الرئيسي لتأمين المنصة.',
+    fullName: 'الاسم الكامل',
+    seedDemoLabel:
+      'تهيئة قسمين، رئيسي قسمين و6 مفتشين بالدراجات (14 مقاطعة / 57 بلدية)',
+    createAdminBtn: 'إنشاء حساب المدير',
+    mustChangePwdTitle: 'تغيير كلمة المرور إلزامي',
+    mustChangePwdDesc:
+      'لأغراض أمنية، يرجى تغيير كلمة المرور المؤقتة قبل استخدام المنصة.',
+    currentPassword: 'كلمة المرور الحالية',
+    newPassword: 'كلمة المرور الجديدة',
+    confirmPassword: 'تأكيد كلمة المرور الجديدة',
+    savePassword: 'حفظ كلمة المرور',
+    tabReport: 'الحوصلة A4/A5',
+    tabSatellite: 'خريطة الأقمار الصناعية',
+    tabRegistry: 'السجل',
+    tabSocial: 'الشبكات الاجتماعية',
+    tabEpic: 'متابعة المؤسسات',
+    tabChef: 'مصادقة القسم',
+    tabExpert: 'شريط الخبراء',
+    tabAdmin: 'الإدارة',
+    tabPerimeter: 'نطاقي',
+    tabTodo: 'قيد المعالجة',
+    tabMyDone: 'تدخلاتي',
+    tabMap: 'الخريطة',
+    reportNew: '+ تبليغ جديد',
+    statusUntreated: 'غير معالجة',
+    statusInProgress: 'قيد المعالجة',
+    statusTreated: 'معالجة',
+    valNa: 'غير معني',
+    valPending: 'في انتظار المصادقة',
+    valValid: 'مصادق عليها',
+    valRejected: 'مرفوضة',
+    originTerrain: 'معاينة ميدانية',
+    originSocial: 'شبكات التواصل',
+    today: 'اليوم',
+    reportNature: 'الطبيعة',
+    natureAll: 'الكل',
+    natureSignalement: 'بلاغ',
+    natureInterception: 'اعتراض',
+    anomalyDomain: 'مجال المخالفة',
+    anomalyType: 'النوع',
+    role: 'الدور',
+    roleAdmin: 'مدير',
+    roleScooter: 'مفتش سكوتر',
+    roleChef: 'رئيس القسم',
+    roleSystem: 'النظام',
+    treatmentRecorded: 'تم تسجيل المعالجة',
+    treatedBy: 'عالجها',
+    treatedAt: 'التاريخ والوقت',
+    photoBefore: 'صورة قبل',
+    photoAfter: 'صورة بعد',
+    myPosition: 'موقعي GPS',
+    validate: 'مصادقة',
+    reject: 'رفض',
+    rejectionReason: 'سبب الرفض',
+    close: 'إغلاق',
+    save: 'حفظ',
+    cancel: 'إلغاء',
+    loading: 'جاري تحميل البيانات…',
+    noAnomalies: 'لا توجد أي اختلالات في نطاقك حسب هذا الفلتر.',
+  },
+} as const;
+
+export type I18nKey = keyof typeof DICTIONARY.fr;
+
+interface I18nContextValue {
+  lang: AppLang;
+  dir: 'ltr' | 'rtl';
+  setLang: (next: AppLang) => void;
+  toggleLang: () => void;
+  t: (key: I18nKey) => string;
+  formatStatus: (status: AnomalyStatus) => string;
+  formatValidation: (status?: string) => string;
+}
+
+const I18nContext = createContext<I18nContextValue | null>(null);
+
+export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({
+  children,
+}) => {
+  const [lang, setLangState] = useState<AppLang>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      return saved === 'ar' ? 'ar' : 'fr';
+    } catch {
+      return 'fr';
+    }
+  });
+
+  const dir: 'ltr' | 'rtl' = lang === 'ar' ? 'rtl' : 'ltr';
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = dir;
+    try {
+      localStorage.setItem(STORAGE_KEY, lang);
+    } catch {
+      // ignore storage failure
+    }
+  }, [lang, dir]);
+
+  const setLang = (next: AppLang) => setLangState(next);
+  const toggleLang = () => setLangState((prev) => (prev === 'fr' ? 'ar' : 'fr'));
+  const t = (key: I18nKey) => DICTIONARY[lang][key] ?? DICTIONARY.fr[key];
+
+  const formatStatus = (status: AnomalyStatus) => {
+    if (status === 'treated') return t('statusTreated');
+    if (status === 'in_progress') return t('statusInProgress');
+    return t('statusUntreated');
+  };
+
+  const formatValidation = (status?: string) => {
+    switch (status as ValidationStatus) {
+      case 'valide':
+        return t('valValid');
+      case 'rejete':
+        return t('valRejected');
+      case 'en_attente':
+        return t('valPending');
+      default:
+        return t('valNa');
+    }
+  };
+
+  return (
+    <I18nContext.Provider
+      value={{ lang, dir, setLang, toggleLang, t, formatStatus, formatValidation }}
+    >
+      {children}
+    </I18nContext.Provider>
+  );
+};
+
+export function useI18n(): I18nContextValue {
+  const ctx = useContext(I18nContext);
+  if (!ctx) {
+    throw new Error('useI18n must be used inside I18nProvider');
+  }
+  return ctx;
+}

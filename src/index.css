@@ -1,0 +1,328 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  /* Institutional palette — light */
+  --color-canvas: #f6f8fb;
+  --color-canvas-soft: #eef3fa;
+  --color-surface: #ffffff;
+  --color-ink: #0b1b33;
+  --color-muted: #5b6b82;
+  --color-line: #e3e9f2;
+
+  --color-primary: #0b3a8f;
+  --color-primary-bright: #1d4ed8;
+  /* Fixed ink-on-blue surfaces: kept dark even in dark mode for white text. */
+  --color-primary-solid: #0b3a8f;
+  --color-primary-solid-bright: #1d4ed8;
+  --color-emerald: #0f766e;
+  --color-amber: #d97706;
+  --color-ruby: #be123c;
+
+  /* Remap the generic slate scale to the institutional scale (light mode). */
+  --color-slate-50: #f6f8fb;
+  --color-slate-100: #eef3fa;
+  --color-slate-200: #e3e9f2;
+  --color-slate-300: #cbd5e5;
+  --color-slate-400: #8494a9;
+  --color-slate-500: #5b6b82;
+  --color-slate-600: #42536b;
+  --color-slate-700: #22344f;
+  --color-slate-800: #14243d;
+  --color-slate-900: #0b1b33;
+  --color-slate-950: #061225;
+
+  /* One coherent radius scale */
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 16px;
+  --radius-2xl: 18px;
+  --radius-card: 16px;
+  --radius-control: 10px;
+  --radius-pill: 999px;
+
+  /* Blue-tinted elevation, never pure black */
+  --shadow-1: 0 1px 2px rgba(11, 58, 143, 0.06), 0 0 0 1px rgba(227, 233, 242, 0.7);
+  --shadow-2: 0 4px 14px rgba(11, 58, 143, 0.08), 0 1px 2px rgba(11, 58, 143, 0.06);
+  --shadow-3: 0 12px 30px rgba(11, 58, 143, 0.12), 0 2px 6px rgba(11, 58, 143, 0.06);
+  --shadow-4: 0 24px 60px rgba(11, 58, 143, 0.18), 0 6px 16px rgba(11, 58, 143, 0.08);
+  --shadow-2xs: 0 1px 2px rgba(11, 58, 143, 0.05);
+  --shadow-xs: var(--shadow-1);
+  --shadow-sm: var(--shadow-1);
+  --shadow-md: var(--shadow-2);
+  --shadow-lg: var(--shadow-3);
+  --shadow-xl: var(--shadow-4);
+  --shadow-2xl: var(--shadow-4);
+
+  --ease-command: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-sans: 'Public Sans', 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-arabic: 'Cairo', 'Public Sans', sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    color-scheme: light;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    color: var(--color-ink);
+    background-color: var(--color-canvas);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'%3E%3Cg fill='none' stroke='%230b3a8f' stroke-opacity='0.035' stroke-width='1'%3E%3Cpath d='M0 12h48M0 24h48M0 36h48M12 0v48M24 0v48M36 0v48'/%3E%3C/g%3E%3C/svg%3E");
+    -webkit-font-smoothing: antialiased;
+    line-height: 1.55;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-primary-bright);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: rgba(29, 78, 216, 0.16);
+    color: var(--color-ink);
+  }
+}
+
+/* Manual dark mode — token-based overrides, no duplicated component classes. */
+@media screen {
+  :root.dark {
+    color-scheme: dark;
+    --color-canvas: #07111f;
+    --color-canvas-soft: #0c1a2c;
+    --color-surface: #0f2036;
+    --color-ink: #eaf2ff;
+    --color-muted: #9badc5;
+    --color-line: #203451;
+    --color-primary: #7aa7ff;
+    --color-primary-bright: #8bb4ff;
+    --color-emerald: #5eead4;
+    --color-amber: #fbbf24;
+    --color-ruby: #fb7185;
+  }
+
+  .dark body {
+    background-color: var(--color-canvas);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'%3E%3Cg fill='none' stroke='%237aa7ff' stroke-opacity='0.045' stroke-width='1'%3E%3Cpath d='M0 12h48M0 24h48M0 36h48M12 0v48M24 0v48M36 0v48'/%3E%3C/g%3E%3C/svg%3E");
+    color: var(--color-ink);
+  }
+
+  .dark .bg-white { background-color: var(--color-surface) !important; }
+  .dark .bg-slate-50 { background-color: var(--color-canvas-soft) !important; }
+  .dark .bg-slate-100 { background-color: var(--color-canvas) !important; }
+  .dark .bg-slate-200 { background-color: var(--color-line) !important; }
+  .dark .bg-slate-900 { background-color: var(--color-surface) !important; }
+  .dark .border-slate-100,
+  .dark .border-slate-200,
+  .dark .border-slate-300 { border-color: var(--color-line) !important; }
+  .dark .text-slate-900,
+  .dark .text-slate-800 { color: var(--color-ink) !important; }
+  .dark .text-slate-700,
+  .dark .text-slate-600,
+  .dark .text-slate-500,
+  .dark .text-slate-400 { color: var(--color-muted) !important; }
+  .dark .hover\:bg-slate-50:hover { background-color: #162b45 !important; }
+  .dark .hover\:bg-slate-100:hover { background-color: #162b45 !important; }
+  .dark .shadow-sm,
+  .dark .shadow-md,
+  .dark .shadow-lg,
+  .dark .shadow-xl { box-shadow: var(--shadow-2) !important; }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-arabic {
+  font-family: var(--font-arabic);
+  line-height: 1.75;
+}
+
+.font-mono-tabular,
+.tabular-nums {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Reusable shell primitives */
+.ui-card {
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-1), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.dark .ui-card {
+  box-shadow: var(--shadow-2), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.ui-hero {
+  background:
+    radial-gradient(circle at 88% 12%, rgba(94, 234, 212, 0.18), transparent 42%),
+    linear-gradient(115deg, #061c46 0%, #0b3a8f 55%, #1d4ed8 100%);
+}
+
+.ui-glass {
+  background: color-mix(in srgb, var(--color-surface) 82%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid color-mix(in srgb, var(--color-line) 80%, transparent);
+}
+
+.ui-sparkline {
+  overflow: visible;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@page {
+  size: A4 portrait;
+  margin: 8mm;
+}
+
+/* OpenStreetMap / Leaflet shared styling */
+.osm-map {
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
+  width: 100%;
+  height: 100%;
+  background: #e2e8f0;
+}
+
+.osm-map .leaflet-container {
+  font-family: var(--font-sans);
+}
+
+.osm-map .leaflet-control-attribution {
+  font-size: 9px;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.osm-pin-wrapper {
+  background: transparent;
+  border: none;
+}
+
+.osm-pin {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  margin-left: 2px;
+  margin-top: 4px;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  border: 2px solid #ffffff;
+  box-shadow: 0 3px 8px rgba(15, 23, 42, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.osm-pin span {
+  transform: rotate(45deg);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.osm-pin--red { background: #e11d48; }
+.osm-pin--teal { background: #0d9488; }
+.osm-pin--blue { background: #1d4ed8; }
+.osm-pin--amber { background: #d97706; }
+
+.osm-pin--selected {
+  transform: rotate(-45deg) scale(1.28);
+  box-shadow: 0 0 0 4px rgba(29, 78, 216, 0.22), 0 4px 10px rgba(15, 23, 42, 0.4);
+}
+
+@media print {
+  :root, :root.dark {
+    color-scheme: light;
+    --color-canvas: #ffffff;
+    --color-canvas-soft: #ffffff;
+    --color-surface: #ffffff;
+    --color-ink: #0b1b33;
+    --color-muted: #5b6b82;
+    --color-line: #e3e9f2;
+    --color-slate-50: #f8fafc;
+    --color-slate-100: #f1f5f9;
+    --color-slate-200: #e2e8f0;
+    --color-slate-300: #cbd5e1;
+    --color-slate-400: #94a3b8;
+    --color-slate-500: #64748b;
+    --color-slate-600: #475569;
+    --color-slate-700: #334155;
+    --color-slate-800: #1e293b;
+    --color-slate-900: #0f172a;
+  }
+
+  html,
+  body {
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    background-image: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  *, *::before, *::after {
+    box-shadow: none !important;
+    animation: none !important;
+    transition: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 auto !important;
+    min-height: auto !important;
+    max-width: 100% !important;
+  }
+
+  .print-only-sheet header,
+  .print-only-sheet footer,
+  .print-only-sheet article,
+  .print-only-sheet tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-only-sheet thead {
+    display: table-header-group;
+  }
+
+  .print-only-sheet tfoot {
+    display: table-footer-group;
+  }
+}

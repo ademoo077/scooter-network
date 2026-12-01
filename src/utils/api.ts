@@ -1,0 +1,672 @@
+import {
+  AnomalyEventRecord,
+  AnomalyOrigin,
+  AnomalyPriority,
+  AnomalyRecord,
+  AnomalyStatus,
+  AnomalyTypeId,
+  AppSettings,
+  AssignmentProposalRecord,
+  AssignmentRecord,
+  AuditLogRecord,
+  CirconscriptionId,
+  EpicCode,
+  PhotoRecord,
+  ReportNature,
+  SectionRecord,
+  SocialPageRecord,
+  SocialPlatform,
+  UserRecord,
+  UserRole,
+  WeekId,
+} from '../types/anomaly';
+
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  details?: unknown;
+
+  constructor(status: number, code: string, message: string, details?: unknown) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export async function apiFetch<T>(
+  url: string,
+  options: RequestInit & { json?: unknown } = {}
+): Promise<T> {
+  const headers = new Headers(options.headers || {});
+  headers.set('X-Requested-With', 'XMLHttpRequest');
+
+  let body = options.body;
+  if (options.json !== undefined) {
+    headers.set('Content-Type', 'application/json');
+    body = JSON.stringify(options.json);
+  }
+
+  const res = await fetch(url, {
+    ...options,
+    headers,
+    body,
+    credentials: 'include',
+  });
+
+  const contentType = res.headers.get('content-type') || '';
+  if (!res.ok) {
+    if (contentType.includes('application/json')) {
+      const payload = (await res.json()) as {
+        error?: string;
+        code?: string;
+        duplicates?: unknown;
+      };
+      throw new ApiError(
+        res.status,
+        payload.code || `HTTP_${res.status}`,
+        payload.error || `Erreur HTTP ${res.status}`,
+        payload
+      );
+    }
+    throw new ApiError(res.status, `HTTP_${res.status}`, `Erreur HTTP ${res.status}`);
+  }
+
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
+
+export interface EffectiveScopePayload {
+  all: boolean;
+  circonscriptions: CirconscriptionId[];
+  communes: string[];
+}
+
+export interface AuthMeResponse {
+  user: UserRecord;
+  scope: EffectiveScopePayload;
+  settings: AppSettings;
+}
+
+export interface BootstrapStatusResponse {
+  needsSetup: boolean;
+  hasEnvAdminPassword: boolean;
+}
+
+export interface SeededAccountInfo {
+  username: string;
+  fullName: string;
+  role: UserRole;
+  temporaryPassword?: string;
+}
+
+export interface AnomalyPayload {
+  week: WeekId;
+  circonscription: CirconscriptionId;
+  commune: string;
+  type: AnomalyTypeId;
+  groupeOrdre?: number;
+  domaineOrdre?: number;
+  domaineAr?: string;
+  subTypeOrdre?: number;
+  subTypeAr?: string;
+  priority: AnomalyPriority;
+  epic: EpicCode;
+  status: AnomalyStatus;
+  reportedAt?: string;
+  location: string;
+  notes?: string;
+  coordinates?: { lat: number; lng: number };
+  placeId?: string;
+  origin: AnomalyOrigin;
+  reportNature?: ReportNature;
+  sourcePageId?: string;
+  sourcePlatform?: SocialPlatform;
+  sourceUrl?: string;
+  photoBefore?: string;
+  photoAfter?: string;
+  confirmDuplicate?: boolean;
+}
+
+export interface TaxonomyGroupPayload {
+  ordre?: number;
+  labelFr: string;
+  labelAr: string;
+  active?: boolean;
+}
+
+export interface TaxonomySubTypePayload {
+  ordre?: number;
+  labelFr?: string;
+  labelAr: string;
+  active?: boolean;
+}
+
+export interface TaxonomyDomainPayload {
+  ordre?: number;
+  groupeOrdre: number;
+  labelFr?: string;
+  domaineAr: string;
+  macroType: string;
+  suggestedEpic: string;
+  priority?: AnomalyPriority;
+  active?: boolean;
+}
+
+export interface TaxonomyTypePayload {
+  id?: string;
+  labelFr: string;
+  labelAr: string;
+  shortLabelAr?: string;
+  color?: string;
+  active?: boolean;
+}
+
+export interface TaxonomyEpicPayload {
+  code?: string;
+  displayCode: string;
+  label: string;
+  fullName?: string;
+  missionsAr?: string[];
+  missionsFr?: string[];
+  scopeAr?: string;
+  scopeFr?: string;
+  allowedCirconscriptions?: CirconscriptionId[] | 'all';
+  noteScope?: string;
+  active?: boolean;
+}
+
+export interface TaxonomyGroup {
+  ordre: number;
+  labelFr: string;
+  labelAr: string;
+  active?: boolean;
+}
+
+export interface TaxonomySubType {
+  ordre: number;
+  labelFr?: string;
+  labelAr: string;
+  active?: boolean;
+}
+
+export interface TaxonomyDomain {
+  ordre: number;
+  groupeOrdre: number;
+  labelFr?: string;
+  domaineAr: string;
+  macroType: string;
+  suggestedEpic: string;
+  priority?: AnomalyPriority;
+  active?: boolean;
+  types: TaxonomySubType[];
+}
+
+export interface TaxonomyType {
+  id: string;
+  labelFr: string;
+  labelAr: string;
+  shortLabelAr: string;
+  color: string;
+  active?: boolean;
+}
+
+export interface TaxonomyEpic {
+  code: string;
+  displayCode: string;
+  label: string;
+  fullName: string;
+  missionsAr: string[];
+  missionsFr: string[];
+  scopeAr: string;
+  scopeFr: string;
+  allowedCirconscriptions: CirconscriptionId[] | 'all';
+  noteScope?: string;
+  active?: boolean;
+}
+
+export interface TaxonomyData {
+  groups: TaxonomyGroup[];
+  domains: TaxonomyDomain[];
+  anomalyTypes: TaxonomyType[];
+  epics: TaxonomyEpic[];
+}
+
+export interface ReferentielResponse extends TaxonomyData {
+  circonscriptions: unknown[];
+  weeks: { id: WeekId; label: string; startDate: string; endDate: string }[];
+  socialPlatforms: { id: SocialPlatform; label: string }[];
+}
+
+export interface ScooterLeaderboardItem {
+  userId: number;
+  username: string;
+  fullName: string;
+  sectionId: number | null;
+  active: boolean;
+  assignedCount: number;
+  treatedCount: number;
+  openCount: number;
+  avgDelayDays: number | null;
+  rejectionRate: number;
+}
+
+export const api = {
+  getBootstrapStatus: () =>
+    apiFetch<BootstrapStatusResponse>('/api/auth/bootstrap-status'),
+  bootstrapAdmin: (payload: {
+    username: string;
+    fullName: string;
+    password: string;
+    seedDemoTeam: boolean;
+  }) =>
+    apiFetch<{ user: UserRecord; seededAccounts: SeededAccountInfo[] }>(
+      '/api/auth/bootstrap',
+      { method: 'POST', json: payload }
+    ),
+  login: (username: string, password: string) =>
+    apiFetch<{ user: UserRecord; scope: EffectiveScopePayload }>(
+      '/api/auth/login',
+      { method: 'POST', json: { username, password } }
+    ),
+  logout: () => apiFetch<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+  me: () => apiFetch<AuthMeResponse>('/api/auth/me'),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    apiFetch<{ ok: boolean }>('/api/auth/change-password', {
+      method: 'POST',
+      json: { currentPassword, newPassword },
+    }),
+
+  getReferentiel: () => apiFetch<ReferentielResponse>('/api/referentiel'),
+  getTaxonomy: () =>
+    apiFetch<{ taxonomy: TaxonomyData }>('/api/admin/taxonomy'),
+
+  createTaxonomyGroup: (payload: TaxonomyGroupPayload) =>
+    apiFetch<{ ok: boolean; taxonomy: TaxonomyData }>('/api/admin/taxonomy/groups', {
+      method: 'POST',
+      json: payload,
+    }),
+  updateTaxonomyGroup: (ordre: number, payload: Partial<TaxonomyGroupPayload>) =>
+    apiFetch<{ ok: boolean; taxonomy: TaxonomyData }>(
+      `/api/admin/taxonomy/groups/${ordre}`,
+      { method: 'PATCH', json: payload }
+    ),
+  deleteTaxonomyGroup: (ordre: number) =>
+    apiFetch<{ ok: boolean; taxonomy: TaxonomyData }>(
+      `/api/admin/taxonomy/groups/${ordre}`,
+      { method: 'DELETE' }
+    ),
+
+  createTaxonomyDomain: (payload: TaxonomyDomainPayload) =>
+    apiFetch<{ ok: boolean; taxonomy: TaxonomyData }>('/api/admin/taxonomy/domains', {
+      method: 'POST',
+      json: payload,
+    }),
+  updateTaxonomyDomain: (ordre: number, payload: Partial<TaxonomyDomainPayload>) =>
+    apiFetch<{ ok: boolean; taxonomy: TaxonomyData }>(
+      `/api/admin/taxonomy/domains/${ordre}`,
+      { method: 'PATCH', json: payload }
+    ),
+  deleteTaxonomyDomain: (ordre: number) =>
+    apiFetch<{ ok: boolean; taxonomy: TaxonomyData }>(
+      `/api/admin/taxonomy/domains/${ordre}`,
+      { method: 'DELETE' }
+    ),
+
+  createTaxonomySubtype: (domainOrdre: number, payload: TaxonomySubTypePayload) =>
+    apiFetch<{ ok: boolean; taxonomy: TaxonomyData }>(
+      `/api/admin/taxonomy/domains/${domainOrdre}/subtypes`,
+      { method: 'POST', json: payload }
+    ),
+  updateTaxonomySubtype: (
+    domainOrdre: number,
+    ordre: number,
+    payload: Partial<TaxonomySubTypePayload>
+  ) =>
+    apiFetch<{ ok: boolean; taxonomy: TaxonomyData }>(
+      `/api/admin/taxonomy/domains/${domainOrdre}/subtypes/${ordre}`,
+      { method: 'PATCH', json: payload }
+    ),
+  deleteTaxonomySubtype: (domainOrdre: number, ordre: number) =>
+    apiFetch<{ ok: boolean; taxonomy: TaxonomyData }>(
+      `/api/admin/taxonomy/domains/${domainOrdre}/subtypes/${ordre}`,
+      { method: 'DELETE' }
+    ),
+
+  createTaxonomyType: (payload: TaxonomyTypePayload & { id: string }) =>
+    apiFetch<{ ok: boolean; taxonomy: TaxonomyData }>('/api/admin/taxonomy/types', {
+      method: 'POST',
+      json: payload,
+    }),
+  updateTaxonomyType: (id: string, payload: Partial<TaxonomyTypePayload>) =>
+    apiFetch<{ ok: boolean; taxonomy: TaxonomyData }>(
+      `/api/admin/taxonomy/types/${encodeURIComponent(id)}`,
+      { method: 'PATCH', json: payload }
+    ),
+  deleteTaxonomyType: (id: string) =>
+    apiFetch<{ ok: boolean; taxonomy: TaxonomyData }>(
+      `/api/admin/taxonomy/types/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    ),
+
+  createTaxonomyEpic: (payload: TaxonomyEpicPayload & { code: string }) =>
+    apiFetch<{ ok: boolean; taxonomy: TaxonomyData }>('/api/admin/taxonomy/epics', {
+      method: 'POST',
+      json: payload,
+    }),
+  updateTaxonomyEpic: (code: string, payload: Partial<TaxonomyEpicPayload>) =>
+    apiFetch<{ ok: boolean; taxonomy: TaxonomyData }>(
+      `/api/admin/taxonomy/epics/${encodeURIComponent(code)}`,
+      { method: 'PATCH', json: payload }
+    ),
+  deleteTaxonomyEpic: (code: string) =>
+    apiFetch<{ ok: boolean; taxonomy: TaxonomyData }>(
+      `/api/admin/taxonomy/epics/${encodeURIComponent(code)}`,
+      { method: 'DELETE' }
+    ),
+
+  listAnomalies: (params?: {
+    week?: string;
+    status?: string;
+    circonscription?: string;
+    commune?: string;
+    validationStatus?: string;
+    mine?: boolean;
+    q?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params) {
+      Object.entries(params).forEach(([k, v]) => {
+        if (v !== undefined && v !== '' && v !== false) {
+          qs.set(k, String(v));
+        }
+      });
+    }
+    const query = qs.toString();
+    return apiFetch<{ anomalies: AnomalyRecord[] }>(
+      `/api/anomalies${query ? `?${query}` : ''}`
+    );
+  },
+
+  createAnomaly: (payload: AnomalyPayload) =>
+    apiFetch<{ anomaly: AnomalyRecord }>('/api/anomalies', {
+      method: 'POST',
+      json: payload,
+    }),
+
+  patchAnomaly: (id: string, payload: Partial<AnomalyPayload> & { assignedTo?: number | null }) =>
+    apiFetch<{ anomaly: AnomalyRecord }>(`/api/anomalies/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      json: payload,
+    }),
+
+  updateAnomalyStatus: (
+    id: string,
+    status: AnomalyStatus,
+    comment?: string,
+    force?: boolean
+  ) =>
+    apiFetch<{ anomaly: AnomalyRecord }>(
+      `/api/anomalies/${encodeURIComponent(id)}/status`,
+      { method: 'POST', json: { status, comment, force } }
+    ),
+
+  uploadAnomalyPhoto: (
+    id: string,
+    kind: 'avant' | 'apres',
+    file: File | Blob
+  ) => {
+    const fd = new FormData();
+    fd.append('kind', kind);
+    fd.append('photo', file);
+    return apiFetch<{ photoId: number; url: string; anomaly: AnomalyRecord }>(
+      `/api/anomalies/${encodeURIComponent(id)}/photos`,
+      { method: 'POST', body: fd }
+    );
+  },
+
+  validateAnomaly: (
+    id: string,
+    decision: 'valide' | 'rejete',
+    comment?: string
+  ) =>
+    apiFetch<{ anomaly: AnomalyRecord }>(
+      `/api/anomalies/${encodeURIComponent(id)}/validate`,
+      { method: 'POST', json: { decision, comment } }
+    ),
+
+  getAnomalyEvents: (id: string) =>
+    apiFetch<{ events: AnomalyEventRecord[] }>(
+      `/api/anomalies/${encodeURIComponent(id)}/events`
+    ),
+
+  deleteAnomaly: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/anomalies/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  getStatsSummary: (week?: WeekId) =>
+    apiFetch<{
+      overdueCount: number;
+      pendingValidationCount: number;
+      scooterLeaderboard: ScooterLeaderboardItem[];
+    }>(`/api/stats/summary${week ? `?week=${encodeURIComponent(week)}` : ''}`),
+
+  listSocialPages: () =>
+    apiFetch<{ pages: SocialPageRecord[] }>('/api/social-pages'),
+  createSocialPage: (payload: Omit<SocialPageRecord, 'id' | 'createdAt'>) =>
+    apiFetch<{ page: SocialPageRecord }>('/api/social-pages', {
+      method: 'POST',
+      json: payload,
+    }),
+  updateSocialPage: (
+    id: string,
+    payload: Partial<Omit<SocialPageRecord, 'id' | 'createdAt'>>
+  ) =>
+    apiFetch<{ page: SocialPageRecord }>(
+      `/api/social-pages/${encodeURIComponent(id)}`,
+      { method: 'PATCH', json: payload }
+    ),
+  deleteSocialPage: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/social-pages/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  // Admin & Chef endpoints
+  listUsers: () =>
+    apiFetch<{ users: (UserRecord & { activeAssignments: AssignmentRecord[] })[] }>(
+      '/api/users'
+    ),
+  createUser: (payload: {
+    username: string;
+    fullName: string;
+    role: UserRole;
+    sectionId?: number | null;
+    phone?: string | null;
+    temporaryPassword?: string;
+  }) =>
+    apiFetch<{ user: UserRecord; temporaryPassword: string }>('/api/users', {
+      method: 'POST',
+      json: payload,
+    }),
+  patchUser: (
+    id: number,
+    payload: {
+      fullName?: string;
+      role?: UserRole;
+      sectionId?: number | null;
+      phone?: string | null;
+      active?: boolean;
+    }
+  ) =>
+    apiFetch<{ user: UserRecord }>(`/api/users/${id}`, {
+      method: 'PATCH',
+      json: payload,
+    }),
+  resetUserPassword: (id: number, newPassword?: string) =>
+    apiFetch<{ temporaryPassword: string }>(`/api/users/${id}/reset-password`, {
+      method: 'POST',
+      json: newPassword ? { newPassword } : {},
+    }),
+  deleteUser: (id: number) =>
+    apiFetch<{ ok: boolean }>(`/api/users/${id}`, { method: 'DELETE' }),
+
+  getUserAssignmentsHistory: (id: number) =>
+    apiFetch<{ history: AssignmentRecord[] }>(`/api/users/${id}/assignments/history`),
+
+  replaceUserAssignments: (
+    id: number,
+    items: { circonscriptionId: CirconscriptionId; commune: string; isPrimary?: boolean }[],
+    reason: string
+  ) =>
+    apiFetch<{ assignments: AssignmentRecord[] }>(`/api/users/${id}/assignments`, {
+      method: 'PUT',
+      json: { items, reason },
+    }),
+
+  transferAssignments: (fromUserId: number, toUserId: number, reason: string) =>
+    apiFetch<{ transferredCount: number }>(
+      `/api/users/${fromUserId}/transfer-assignments`,
+      { method: 'POST', json: { toUserId, reason } }
+    ),
+
+  getCoverage: async () => {
+    const raw = await apiFetch<{
+      coverage: {
+        circonscriptionId: CirconscriptionId;
+        label: string;
+        labelAr: string;
+        communes: {
+          commune: string;
+          communeAr: string;
+          scooters: {
+            userId: number;
+            username: string;
+            fullName: string;
+            isPrimary: boolean;
+          }[];
+          status: 'covered' | 'uncovered' | 'overcovered';
+        }[];
+      }[];
+    }>('/api/assignments/coverage');
+
+    const flat: {
+      circonscriptionId: CirconscriptionId;
+      circonscriptionName: string;
+      circonscriptionNameAr: string;
+      commune: string;
+      assignedScooters: {
+        userId: number;
+        username: string;
+        fullName: string;
+        isPrimary: boolean;
+      }[];
+    }[] = [];
+
+    for (const ca of raw.coverage) {
+      for (const com of ca.communes) {
+        flat.push({
+          circonscriptionId: ca.circonscriptionId,
+          circonscriptionName: ca.label,
+          circonscriptionNameAr: ca.labelAr,
+          commune: com.commune,
+          assignedScooters: com.scooters,
+        });
+      }
+    }
+
+    const totalCommunes = flat.length;
+    const coveredCommunes = flat.filter(
+      (r) => r.assignedScooters.length > 0
+    ).length;
+
+    return {
+      totalCommunes,
+      coveredCommunes,
+      uncoveredCount: totalCommunes - coveredCommunes,
+      coverage: flat,
+    };
+  },
+
+  listSections: () => apiFetch<{ sections: SectionRecord[] }>('/api/sections'),
+  createSection: (payload: {
+    name: string;
+    nameAr?: string;
+    chefUserId?: number | null;
+  }) =>
+    apiFetch<{ section: SectionRecord }>('/api/sections', {
+      method: 'POST',
+      json: payload,
+    }),
+  patchSection: (
+    id: number,
+    payload: { name?: string; nameAr?: string; chefUserId?: number | null }
+  ) =>
+    apiFetch<{ section: SectionRecord }>(`/api/sections/${id}`, {
+      method: 'PATCH',
+      json: payload,
+    }),
+  deleteSection: (id: number) =>
+    apiFetch<{ ok: boolean }>(`/api/sections/${id}`, { method: 'DELETE' }),
+
+  listProposals: () =>
+    apiFetch<{ proposals: AssignmentProposalRecord[] }>(
+      '/api/assignment-proposals'
+    ),
+  createProposal: (payload: {
+    targetUserId: number;
+    proposedCirconscriptionId: CirconscriptionId;
+    proposedCommune: string;
+    reason: string;
+  }) =>
+    apiFetch<{ id: number }>('/api/assignment-proposals', {
+      method: 'POST',
+      json: {
+        userId: payload.targetUserId,
+        communes: [
+          {
+            circonscriptionId: payload.proposedCirconscriptionId,
+            commune: payload.proposedCommune,
+          },
+        ],
+        reason: payload.reason,
+      },
+    }),
+  decideProposal: (
+    id: number,
+    decision: 'approved' | 'rejected',
+    comment?: string
+  ) =>
+    apiFetch<{ ok: boolean }>(`/api/assignment-proposals/${id}`, {
+      method: 'PATCH',
+      json: { decision, adminNote: comment },
+    }),
+
+  listAuditLogs: (params?: {
+    userId?: number;
+    action?: string;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.userId) qs.set('userId', String(params.userId));
+    if (params?.action) qs.set('action', params.action);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const q = qs.toString();
+    return apiFetch<{ logs: AuditLogRecord[] }>(
+      `/api/audit${q ? `?${q}` : ''}`
+    );
+  },
+
+  getSettings: () => apiFetch<{ settings: AppSettings }>('/api/settings'),
+  updateSettings: (settings: AppSettings) =>
+    apiFetch<{ settings: AppSettings }>('/api/settings', {
+      method: 'PATCH',
+      json: settings,
+    }),
+
+  importLegacyData: (anomalies: unknown[], socialPages: unknown[]) =>
+    apiFetch<{ importedAnomalies: number; importedPages: number }>(
+      '/api/admin/import-legacy',
+      { method: 'POST', json: { anomalies, socialPages } }
+    ),
+};

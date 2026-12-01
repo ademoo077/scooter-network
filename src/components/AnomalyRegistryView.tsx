@@ -1,0 +1,1236 @@
+import React, { useMemo, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Camera,
+  CheckCircle2,
+  ChevronDown,
+  Clock,
+  Download,
+  ExternalLink,
+  Filter,
+  MapPin,
+  Plus,
+  RotateCcw,
+  Satellite,
+  Search,
+  Share2,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  CIRCONSCRIPTIONS,
+  getEpicDisplayCode,
+} from '../data/anomaliesData';
+import {
+  getDefaultTaxonomyForMacro,
+  resolveAnomalyPriority,
+} from '../data/anomalyTaxonomy';
+import { useTaxonomy } from '../context/TaxonomyContext';
+import { getSocialPlatformLabel } from '../data/socialPagesData';
+import { useI18n } from '../i18n';
+import {
+  AnomalyPriority,
+  AnomalyRecord,
+  AnomalyStatus,
+  AnomalyTypeId,
+  CirconscriptionId,
+  EpicCode,
+  SocialPageRecord,
+} from '../types/anomaly';
+import { parseFrDateToIso } from '../utils/aggregateReport';
+import {
+  formatTreatmentDateTime,
+  formatTreatmentRole,
+} from '../utils/treatmentFormat';
+
+export interface RegistryFilters {
+  search: string;
+  status: 'all' | AnomalyStatus;
+  priority: 'all' | AnomalyPriority;
+  circonscription: 'all' | CirconscriptionId;
+  commune: 'all' | string;
+  groupe: 'all' | number;
+  domaine: 'all' | number;
+  type: 'all' | AnomalyTypeId;
+  epic: 'all' | EpicCode;
+  origin: 'all' | 'social' | 'direct';
+  sourcePageId: 'all' | string;
+}
+
+const PRIORITY_VISUAL: Record<
+  AnomalyPriority,
+  {
+    label: string;
+    dotClass: string;
+    badgeClass: string;
+    title: string;
+  }
+> = {
+  critique: {
+    label: 'Urgent',
+    dotClass: 'bg-red-600 ring-2 ring-red-200',
+    badgeClass: 'bg-red-50 text-red-700 border-red-200 font-semibold',
+    title: 'Criticité Urgent (Rouge) · Sécurité, assainissement, réseau ou risque naturel',
+  },
+  haute: {
+    label: 'Modéré',
+    dotClass: 'bg-orange-500 ring-2 ring-orange-200',
+    badgeClass: 'bg-orange-50 text-orange-700 border-orange-200 font-semibold',
+    title: 'Criticité Modéré (Orange) · Intervention prioritaire recommandée',
+  },
+  normale: {
+    label: 'Faible',
+    dotClass: 'bg-emerald-600 ring-2 ring-emerald-200',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200 font-medium',
+    title: 'Criticité Faible (Vert) · Entretien courant planifié',
+  },
+};
+
+interface AnomalyRegistryViewProps {
+  weekLabel: string;
+  anomalies: AnomalyRecord[];
+  socialPages: SocialPageRecord[];
+  filters: RegistryFilters;
+  onChangeFilters: (next: RegistryFilters) => void;
+  onToggleStatus: (id: string) => void;
+  onDeleteRecord: (id: string) => void;
+  onOpenNewModal: () => void;
+  onOpenEvidence: (record: AnomalyRecord) => void;
+  onExportCsv: () => void;
+  onLocateOnSatellite?: (id: string) => void;
+  canDelete?: boolean;
+}
+
+export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
+  weekLabel,
+  anomalies,
+  socialPages,
+  filters,
+  onChangeFilters,
+  onToggleStatus,
+  onDeleteRecord,
+  onOpenNewModal,
+  onOpenEvidence,
+  onExportCsv,
+  onLocateOnSatellite,
+  canDelete = false,
+}) => {
+  const { lang, t } = useI18n();
+  const {
+    groups,
+    domains: taxonomyDomains,
+    anomalyTypes,
+    epics,
+  } = useTaxonomy();
+  const [page, setPage] = useState(1);
+  const [sortKey, setSortKey] = useState<'reported' | 'priority' | 'reference'>(
+    'reported'
+  );
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [filtersOpen, setFiltersOpen] = useState(true);
+  const reduce = useReducedMotion();
+  const todayFr = useMemo(() => {
+    const now = new Date();
+    const pad = (value: number) => String(value).padStart(2, '0');
+    return `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()}`;
+  }, []);
+  const pageSize = 20;
+
+  const circMap = useMemo(
+    () => new Map(CIRCONSCRIPTIONS.map((c) => [c.id, c])),
+    []
+  );
+  const typeMap = useMemo(
+    () => new Map(anomalyTypes.map((t) => [t.id, t])),
+    [anomalyTypes]
+  );
+  const groupMap = useMemo(
+    () => new Map(groups.map((g) => [g.ordre, g])),
+    [groups]
+  );
+  const domainMap = useMemo(
+    () => new Map(taxonomyDomains.map((d) => [d.ordre, d])),
+    [taxonomyDomains]
+  );
+  const socialPageMap = useMemo(
+    () => new Map(socialPages.map((p) => [p.id, p])),
+    [socialPages]
+  );
+  const communeArMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of CIRCONSCRIPTIONS) {
+      for (const com of c.communeDetails) {
+        map.set(com.nameFr, com.nameAr);
+      }
+    }
+    return map;
+  }, []);
+
+  const selectedCircMeta =
+    filters.circonscription === 'all'
+      ? null
+      : circMap.get(filters.circonscription) ?? null;
+
+  const availableDomains = useMemo(() => {
+    if (filters.groupe === 'all') return taxonomyDomains;
+    return taxonomyDomains.filter((d) => d.groupeOrdre === filters.groupe);
+  }, [filters.groupe, taxonomyDomains]);
+
+  const normalizeSearchText = (value: string) =>
+    value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+
+  const filtered = useMemo(() => {
+    const tokens = normalizeSearchText(filters.search.trim())
+      .split(/\s+/)
+      .filter(Boolean);
+    return anomalies.filter((item) => {
+      const fallbackTax = getDefaultTaxonomyForMacro(item.type);
+      const itemGroupe = item.groupeOrdre ?? fallbackTax.groupeOrdre;
+      const itemDomaine = item.domaineOrdre ?? fallbackTax.domaineOrdre;
+      const itemDomaineAr = item.domaineAr ?? fallbackTax.domaineAr;
+      const itemSubTypeAr = item.subTypeAr ?? '';
+      const isSocial = Boolean(item.sourcePageId || item.sourceUrl);
+      const sourcePage = item.sourcePageId
+        ? socialPageMap.get(item.sourcePageId)
+        : undefined;
+
+      if (filters.status !== 'all' && item.status !== filters.status) {
+        return false;
+      }
+      if (
+        filters.priority !== 'all' &&
+        resolveAnomalyPriority(item) !== filters.priority
+      ) {
+        return false;
+      }
+      if (
+        filters.circonscription !== 'all' &&
+        item.circonscription !== filters.circonscription
+      ) {
+        return false;
+      }
+      if (filters.commune !== 'all' && item.commune !== filters.commune) {
+        return false;
+      }
+      if (filters.groupe !== 'all' && itemGroupe !== filters.groupe) {
+        return false;
+      }
+      if (filters.domaine !== 'all' && itemDomaine !== filters.domaine) {
+        return false;
+      }
+      if (filters.type !== 'all' && item.type !== filters.type) {
+        return false;
+      }
+      if (filters.epic !== 'all' && item.epic !== filters.epic) {
+        return false;
+      }
+      if (filters.origin === 'social' && !isSocial) {
+        return false;
+      }
+      if (filters.origin === 'direct' && isSocial) {
+        return false;
+      }
+      if (
+        filters.sourcePageId !== 'all' &&
+        item.sourcePageId !== filters.sourcePageId
+      ) {
+        return false;
+      }
+      if (tokens.length > 0) {
+        const tMeta = typeMap.get(item.type);
+        const circMeta = circMap.get(item.circonscription);
+        const gMeta = groupMap.get(itemGroupe);
+        const communeAr = communeArMap.get(item.commune) ?? '';
+        const epicDisplay = getEpicDisplayCode(item.epic);
+        const searchableText = normalizeSearchText(
+          [
+            item.reference,
+            item.notes,
+            item.location,
+            item.commune,
+            communeAr,
+            item.epic,
+            epicDisplay,
+            sourcePage?.name ?? '',
+            sourcePage?.handle ?? '',
+            circMeta?.label ?? '',
+            circMeta?.labelAr ?? '',
+            gMeta?.labelFr ?? '',
+            gMeta?.labelAr ?? '',
+            itemDomaineAr,
+            itemSubTypeAr,
+            tMeta?.labelFr ?? '',
+            tMeta?.labelAr ?? '',
+          ].join(' ')
+        );
+        if (!tokens.every((token) => searchableText.includes(token))) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [anomalies, filters, circMap, typeMap, groupMap, communeArMap, socialPageMap]);
+
+  const sortedFiltered = useMemo(() => {
+    const priorityRank: Record<AnomalyPriority, number> = {
+      critique: 3,
+      haute: 2,
+      normale: 1,
+    };
+    const copy = [...filtered];
+    copy.sort((a, b) => {
+      if (sortKey === 'reported') {
+        const aToday = a.reportedAt === todayFr;
+        const bToday = b.reportedAt === todayFr;
+        if (aToday !== bToday) return aToday ? -1 : 1;
+
+        const aIso = parseFrDateToIso(a.reportedAt) ?? '';
+        const bIso = parseFrDateToIso(b.reportedAt) ?? '';
+        if (aIso !== bIso) {
+          return sortDir === 'asc'
+            ? aIso.localeCompare(bIso)
+            : bIso.localeCompare(aIso);
+        }
+        return (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '');
+      }
+
+      let diff = 0;
+      if (sortKey === 'priority') {
+        diff =
+          priorityRank[resolveAnomalyPriority(a)] -
+          priorityRank[resolveAnomalyPriority(b)];
+      } else {
+        diff = a.reference.localeCompare(b.reference);
+      }
+      return sortDir === 'asc' ? diff : -diff;
+    });
+    return copy;
+  }, [filtered, sortKey, sortDir, todayFr]);
+
+  const toggleSort = (key: typeof sortKey) => {
+    if (sortKey === key) {
+      setSortDir((dir) => (dir === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir('desc');
+    }
+    setPage(1);
+  };
+
+  const totalPages = Math.max(1, Math.ceil(sortedFiltered.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paginated = sortedFiltered.slice(
+    (safePage - 1) * pageSize,
+    safePage * pageSize
+  );
+
+  const treatedCount = filtered.filter((a) => a.status === 'treated').length;
+  const inProgressCount = filtered.filter(
+    (a) => a.status === 'in_progress'
+  ).length;
+  const untreatedCount = filtered.length - treatedCount;
+  const treatedRate = filtered.length
+    ? Math.round((treatedCount / filtered.length) * 100)
+    : 0;
+
+  const priorityCounts = useMemo(() => {
+    const counts: Record<AnomalyPriority, number> = {
+      critique: 0,
+      haute: 0,
+      normale: 0,
+    };
+    for (const item of filtered) {
+      counts[resolveAnomalyPriority(item)]++;
+    }
+    return counts;
+  }, [filtered]);
+
+  const resetFilters = () => {
+    setPage(1);
+    onChangeFilters({
+      search: '',
+      status: 'all',
+      priority: 'all',
+      circonscription: 'all',
+      commune: 'all',
+      groupe: 'all',
+      domaine: 'all',
+      type: 'all',
+      epic: 'all',
+      origin: 'all',
+      sourcePageId: 'all',
+    });
+  };
+
+  const activeFilterCount = [
+    filters.search,
+    filters.status,
+    filters.priority,
+    filters.circonscription,
+    filters.commune,
+    filters.groupe === 'all' ? 'all' : String(filters.groupe),
+    filters.domaine === 'all' ? 'all' : String(filters.domaine),
+    filters.type,
+    filters.epic,
+    filters.origin,
+    filters.sourcePageId,
+  ].filter((value) => value !== '' && value !== 'all').length;
+
+  const hasActiveFilter =
+    filters.search !== '' ||
+    filters.status !== 'all' ||
+    filters.priority !== 'all' ||
+    filters.circonscription !== 'all' ||
+    filters.commune !== 'all' ||
+    filters.groupe !== 'all' ||
+    filters.domaine !== 'all' ||
+    filters.type !== 'all' ||
+    filters.epic !== 'all' ||
+    filters.origin !== 'all' ||
+    filters.sourcePageId !== 'all';
+
+  return (
+    <div className="max-w-[1280px] mx-auto space-y-5 pb-10">
+      {/* Operational KPIs */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {[
+          {
+            label: 'Signalements',
+            value: filtered.length,
+            hint: `${anomalies.length} au total cette semaine`,
+            accent: 'from-primary-solid to-primary-bright',
+            icon: Filter,
+          },
+          {
+            label: 'Taux de traitement',
+            value: `${treatedRate}%`,
+            hint: `${treatedCount} clôturé${treatedCount > 1 ? 's' : ''}`,
+            accent: 'from-teal-700 to-emerald-600',
+            icon: CheckCircle2,
+          },
+          {
+            label: 'En intervention',
+            value: inProgressCount,
+            hint: 'Suivi terrain en cours',
+            accent: 'from-amber-600 to-orange-500',
+            icon: Clock,
+          },
+          {
+            label: 'Urgents',
+            value: priorityCounts.critique,
+            hint: 'Rouge · sécurité / assainissement',
+            accent: 'from-rose-800 to-red-600',
+            icon: MapPin,
+          },
+        ].map((kpi) => (
+          <div
+            key={kpi.label}
+            className="relative overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface p-3.5 shadow-sm"
+          >
+            <div
+              className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${kpi.accent}`}
+            />
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted truncate">
+                  {kpi.label}
+                </p>
+                <p className="font-display text-2xl font-extrabold text-ink tabular-nums leading-tight mt-1">
+                  {kpi.value}
+                </p>
+                <p className="text-[11px] text-muted truncate mt-0.5">{kpi.hint}</p>
+              </div>
+              <span className="p-2 rounded-[var(--radius-control)] bg-canvas-soft text-muted shrink-0">
+                <kpi.icon className="w-4 h-4" />
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Toolbar */}
+      <div className="bg-surface border border-line rounded-[var(--radius-card)] p-4 space-y-3.5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="h-6 w-1 rounded-full bg-gradient-to-b from-emerald-600 to-teal-700" />
+              <h2 className="font-display text-lg font-bold text-ink">
+                Registre opérationnel des anomalies · {weekLabel}
+              </h2>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted mt-0.5 tabular-nums">
+              <span>
+                {filtered.length} anomalie{filtered.length > 1 ? 's' : ''}{' '}
+                affichée{filtered.length > 1 ? 's' : ''}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="text-emerald font-medium">
+                {treatedCount} traitées
+              </span>
+              {inProgressCount > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-amber-700 font-medium">
+                    {inProgressCount} en cours
+                  </span>
+                </>
+              )}
+              <span aria-hidden="true">·</span>
+              <span className="text-ruby font-medium">
+                {untreatedCount} non traitées
+              </span>
+              <span aria-hidden="true" className="hidden sm:inline">
+                |
+              </span>
+              {(['critique', 'haute', 'normale'] as const).map((prio) => {
+                const visual = PRIORITY_VISUAL[prio];
+                const active = filters.priority === prio;
+                return (
+                  <button
+                    key={prio}
+                    type="button"
+                    onClick={() => {
+                      setPage(1);
+                      onChangeFilters({
+                        ...filters,
+                        priority: active ? 'all' : prio,
+                      });
+                    }}
+                    title={`Filtrer : ${visual.label}`}
+                    className={`inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-canvas-soft text-ink font-semibold'
+                        : 'hover:bg-canvas-soft'
+                    }`}
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${visual.dotClass.split(' ')[0]}`}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {priorityCounts[prio]} {visual.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-2 flex items-center gap-2">
+              <div className="h-1.5 w-48 max-w-full rounded-full bg-canvas-soft overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-teal-600 to-emerald-500 transition-all"
+                  style={{ width: `${treatedRate}%` }}
+                />
+              </div>
+              <span className="text-[10px] font-medium text-muted tabular-nums">
+                {treatedRate}% traitées
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setFiltersOpen((open) => !open)}
+              aria-expanded={filtersOpen}
+              aria-label={filtersOpen ? 'Replier les filtres' : 'Déplier les filtres'}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-surface px-3 text-xs font-semibold text-ink hover:bg-canvas-soft cursor-pointer"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 text-primary" strokeWidth={1.75} />
+              Filtres
+              {activeFilterCount > 0 && (
+                <span className="font-mono-tabular inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-white tabular-nums">
+                  {activeFilterCount}
+                </span>
+              )}
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform ${filtersOpen ? 'rotate-180' : ''}`}
+                strokeWidth={1.75}
+              />
+            </button>
+            <button
+              type="button"
+              onClick={onExportCsv}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-ink bg-surface border border-line hover:bg-canvas-soft rounded-[var(--radius-control)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Exporter CSV
+            </button>
+            <button
+              type="button"
+              onClick={onOpenNewModal}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-gradient-to-br from-primary-solid to-primary-solid-bright hover:brightness-110 rounded-[var(--radius-control)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Signaler une anomalie
+            </button>
+          </div>
+        </div>
+
+        <AnimatePresence initial={false}>
+          {filtersOpen && (
+            <motion.div
+              key="registry-filters"
+              initial={reduce ? false : { height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
+              className="overflow-hidden"
+            >
+        {/* Row 1: Search + Status + Circonscription + Commune */}
+        <div className="flex flex-wrap items-center gap-2.5 border-t border-line pt-3">
+          <div className="relative flex-1 min-w-[240px]">
+            <Search className="w-4 h-4 text-muted absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={filters.search}
+              onChange={(e) => {
+                setPage(1);
+                onChangeFilters({ ...filters, search: e.target.value });
+              }}
+              aria-label="Rechercher par numéro de référence, description ou commune"
+              placeholder="Rechercher par n° de référence, description ou commune..."
+              className="w-full pl-9 pr-8 py-2 text-xs bg-canvas-soft border border-line rounded-[var(--radius-control)] focus:bg-surface focus:outline-none focus:ring-2 focus:ring-primary-bright/25"
+            />
+            {filters.search !== '' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPage(1);
+                  onChangeFilters({ ...filters, search: '' });
+                }}
+                aria-label="Effacer la recherche"
+                className="absolute end-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-muted hover:text-ink hover:bg-line/70 transition-colors cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          {/* Segmented status */}
+          <div className="inline-flex items-center gap-1 p-1 bg-canvas-soft rounded-[var(--radius-control)] shrink-0">
+            {(
+              [
+                { id: 'all', label: 'Toutes' },
+                { id: 'untreated', label: 'Non traité' },
+                { id: 'in_progress', label: 'En cours' },
+                { id: 'treated', label: 'Traité' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setPage(1);
+                  onChangeFilters({ ...filters, status: tab.id });
+                }}
+                className={`px-3 py-1.5 text-xs font-medium rounded-[var(--radius-control)] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  filters.status === tab.id
+                    ? 'bg-surface text-ink shadow-sm'
+                    : 'text-muted hover:text-ink'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Circonscription */}
+          <select
+            value={filters.circonscription}
+            onChange={(e) => {
+              const nextCirc = e.target.value as 'all' | CirconscriptionId;
+              const nextCircMeta =
+                nextCirc === 'all' ? null : circMap.get(nextCirc) ?? null;
+              const keepCommune =
+                nextCirc === 'all' ||
+                filters.commune === 'all' ||
+                (nextCircMeta?.communes.includes(filters.commune) ?? false);
+              setPage(1);
+              onChangeFilters({
+                ...filters,
+                circonscription: nextCirc,
+                commune: keepCommune ? filters.commune : 'all',
+              });
+            }}
+            aria-label="Filtrer par circonscription"
+            className="px-3 py-2 text-xs bg-surface border border-line rounded-[var(--radius-control)] focus:outline-none focus:ring-2 focus:ring-primary-bright/25"
+          >
+            <option value="all">Toutes circonscriptions (14)</option>
+            {CIRCONSCRIPTIONS.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label} — {c.labelAr}
+              </option>
+            ))}
+          </select>
+
+          {/* Commune (dynamique selon circonscription) */}
+          <select
+            value={filters.commune}
+            onChange={(e) => {
+              setPage(1);
+              onChangeFilters({
+                ...filters,
+                commune: e.target.value,
+              });
+            }}
+            aria-label="Filtrer par commune"
+            className="px-3 py-2 text-xs bg-surface border border-line rounded-[var(--radius-control)] focus:outline-none focus:ring-2 focus:ring-primary-bright/25"
+          >
+            <option value="all">
+              {selectedCircMeta
+                ? `Toutes communes (${selectedCircMeta.communeDetails.length})`
+                : 'Toutes communes (57)'}
+            </option>
+            {selectedCircMeta
+              ? selectedCircMeta.communeDetails.map((com) => (
+                  <option key={com.nameFr} value={com.nameFr}>
+                    {com.nameFr} — {com.nameAr}
+                  </option>
+                ))
+              : CIRCONSCRIPTIONS.map((c) => (
+                  <optgroup key={c.id} label={`${c.label} — ${c.labelAr}`}>
+                    {c.communeDetails.map((com) => (
+                      <option key={`${c.id}-${com.nameFr}`} value={com.nameFr}>
+                        {com.nameFr} — {com.nameAr}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+          </select>
+        </div>
+
+        {/* Row 2: Groupe + Domaine + Catégorie A4 + EPIC + Reset */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Groupe (9) */}
+          <select
+            value={filters.groupe === 'all' ? 'all' : String(filters.groupe)}
+            onChange={(e) => {
+              const nextGroup =
+                e.target.value === 'all' ? 'all' : Number(e.target.value);
+              const keepDomaine =
+                nextGroup === 'all' ||
+                filters.domaine === 'all' ||
+                domainMap.get(filters.domaine)?.groupeOrdre === nextGroup;
+              setPage(1);
+              onChangeFilters({
+                ...filters,
+                groupe: nextGroup,
+                domaine: keepDomaine ? filters.domaine : 'all',
+              });
+            }}
+            aria-label="Filtrer par groupe"
+            className="px-3 py-2 text-xs bg-surface border border-line rounded-[var(--radius-control)] focus:outline-none focus:ring-2 focus:ring-primary-bright/25"
+          >
+            <option value="all">Tous groupes ({groups.length})</option>
+            {groups.map((g) => (
+              <option key={g.ordre} value={String(g.ordre)}>
+                {g.ordre}. {g.labelFr} — {g.labelAr}
+              </option>
+            ))}
+          </select>
+
+          {/* Domaine (dynamique selon groupe, 70 domaines) */}
+          <select
+            value={filters.domaine === 'all' ? 'all' : String(filters.domaine)}
+            onChange={(e) => {
+              const nextDom =
+                e.target.value === 'all' ? 'all' : Number(e.target.value);
+              setPage(1);
+              onChangeFilters({
+                ...filters,
+                domaine: nextDom,
+              });
+            }}
+            aria-label="Filtrer par domaine"
+            className="px-3 py-2 text-xs bg-surface border border-line rounded-[var(--radius-control)] focus:outline-none focus:ring-2 focus:ring-primary-bright/25"
+          >
+            <option value="all">
+              {filters.groupe === 'all'
+                ? `Tous domaines (${taxonomyDomains.length})`
+                : `Tous domaines du groupe (${availableDomains.length})`}
+            </option>
+            {availableDomains.map((d) => (
+              <option key={d.ordre} value={String(d.ordre)}>
+                {d.domaineAr}
+              </option>
+            ))}
+          </select>
+
+          {/* Macro Type (Synthèse A4) */}
+          <select
+            value={filters.type}
+            onChange={(e) => {
+              setPage(1);
+              onChangeFilters({
+                ...filters,
+                type: e.target.value as 'all' | AnomalyTypeId,
+              });
+            }}
+            aria-label="Filtrer par catégorie de synthèse"
+            className="px-3 py-2 text-xs bg-surface border border-line rounded-[var(--radius-control)] focus:outline-none focus:ring-2 focus:ring-primary-bright/25"
+          >
+            <option value="all">Toutes catégories A4</option>
+            {anomalyTypes.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.labelFr}
+              </option>
+            ))}
+          </select>
+
+          {/* EPIC */}
+          <select
+            value={filters.epic}
+            onChange={(e) => {
+              setPage(1);
+              onChangeFilters({
+                ...filters,
+                epic: e.target.value as 'all' | EpicCode,
+              });
+            }}
+            aria-label="Filtrer par EPIC"
+            className="px-3 py-2 text-xs bg-surface border border-line rounded-[var(--radius-control)] focus:outline-none focus:ring-2 focus:ring-primary-bright/25"
+          >
+            <option value="all">Tous les EPIC</option>
+            {epics.map((ep) => (
+              <option key={ep.code} value={ep.code}>
+                {ep.displayCode} · {ep.label}
+              </option>
+            ))}
+          </select>
+
+          {/* Criticité / Priorité */}
+          <select
+            value={filters.priority}
+            onChange={(e) => {
+              setPage(1);
+              onChangeFilters({
+                ...filters,
+                priority: e.target.value as 'all' | AnomalyPriority,
+              });
+            }}
+            aria-label="Filtrer par criticité"
+            className="px-3 py-2 text-xs bg-surface border border-line rounded-[var(--radius-control)] focus:outline-none focus:ring-2 focus:ring-primary-bright/25"
+          >
+            <option value="all">Toutes criticités</option>
+            <option value="critique">Urgent (Rouge)</option>
+            <option value="haute">Modéré (Orange)</option>
+            <option value="normale">Faible (Vert)</option>
+          </select>
+
+          {/* Origine (Réseaux sociaux / Direct) */}
+          <select
+            value={filters.origin}
+            onChange={(e) => {
+              setPage(1);
+              onChangeFilters({
+                ...filters,
+                origin: e.target.value as 'all' | 'social' | 'direct',
+              });
+            }}
+            aria-label="Filtrer par origine"
+            className="px-3 py-2 text-xs bg-surface border border-line rounded-[var(--radius-control)] focus:outline-none focus:ring-2 focus:ring-primary-bright/25"
+          >
+            <option value="all">Toutes origines</option>
+            <option value="social">Réseaux sociaux</option>
+            <option value="direct">Signalement direct</option>
+          </select>
+
+          {/* Page source */}
+          <select
+            value={filters.sourcePageId}
+            onChange={(e) => {
+              setPage(1);
+              onChangeFilters({
+                ...filters,
+                sourcePageId: e.target.value,
+              });
+            }}
+            aria-label="Filtrer par page réseau social"
+            className="px-3 py-2 text-xs bg-surface border border-line rounded-[var(--radius-control)] focus:outline-none focus:ring-2 focus:ring-primary-bright/25 max-w-[210px]"
+          >
+            <option value="all">Toutes pages ({socialPages.length})</option>
+            {socialPages.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} ({getSocialPlatformLabel(p.platform)})
+              </option>
+            ))}
+          </select>
+
+          {hasActiveFilter && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="inline-flex min-h-9 items-center gap-1 px-2.5 text-xs font-medium text-muted hover:text-primary cursor-pointer whitespace-nowrap"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Réinitialiser
+            </button>
+          )}
+        </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {/* Data Grid */}
+      <div className="bg-surface border border-line rounded-[var(--radius-card)] overflow-hidden">
+        {filtered.length === 0 ? (
+          <div className="py-14 px-6 text-center space-y-3">
+            <p className="text-sm font-medium text-ink">
+              Aucune anomalie ne correspond aux critères sélectionnés.
+            </p>
+            <p className="text-xs text-muted">
+              Modifiez votre recherche ou réinitialisez les filtres pour afficher l&apos;ensemble du registre.
+            </p>
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-gradient-to-br from-primary-solid to-primary-solid-bright hover:brightness-110 rounded-[var(--radius-control)] transition-colors cursor-pointer"
+            >
+              Réinitialiser les filtres
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="overflow-auto max-h-[600px]">
+              <table className="w-full border-collapse text-xs min-w-[1120px]">
+                <thead className="sticky top-0 z-10">
+                  <tr className="bg-canvas-soft border-b border-line text-start text-[11px] font-semibold uppercase tracking-[0.04em] text-muted shadow-sm">
+                    <th className="py-2.5 px-4">
+                      <button
+                        type="button"
+                        onClick={() => toggleSort('reference')}
+                        className="inline-flex items-center gap-1 hover:text-ink cursor-pointer"
+                      >
+                        Référence
+                        {sortKey === 'reference' &&
+                          (sortDir === 'asc' ? (
+                            <ArrowUp className="w-3 h-3" />
+                          ) : (
+                            <ArrowDown className="w-3 h-3" />
+                          ))}
+                      </button>
+                    </th>
+                    <th className="py-2.5 px-4">
+                      <button
+                        type="button"
+                        onClick={() => toggleSort('priority')}
+                        className="inline-flex items-center gap-1 hover:text-ink cursor-pointer"
+                      >
+                        Criticité
+                        {sortKey === 'priority' &&
+                          (sortDir === 'asc' ? (
+                            <ArrowUp className="w-3 h-3" />
+                          ) : (
+                            <ArrowDown className="w-3 h-3" />
+                          ))}
+                      </button>
+                    </th>
+                    <th className="py-2.5 px-4">Circonscription &amp; Localisation</th>
+                    <th className="py-2.5 px-4">Domaine &amp; Type d&apos;anomalie</th>
+                    <th className="py-2.5 px-4">Source &amp; Preuves</th>
+                    <th className="py-2.5 px-4">EPIC</th>
+                    <th className="py-2.5 px-4">
+                      <button
+                        type="button"
+                        onClick={() => toggleSort('reported')}
+                        className="inline-flex items-center gap-1 hover:text-ink cursor-pointer"
+                      >
+                        Signalée le
+                        {sortKey === 'reported' &&
+                          (sortDir === 'asc' ? (
+                            <ArrowUp className="w-3 h-3" />
+                          ) : (
+                            <ArrowDown className="w-3 h-3" />
+                          ))}
+                      </button>
+                    </th>
+                    <th className="py-2.5 px-4 text-right">Statut</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {paginated.map((item) => {
+                    const tMeta = typeMap.get(item.type);
+                    const fallbackTax = getDefaultTaxonomyForMacro(item.type);
+                    const gMeta = groupMap.get(
+                      item.groupeOrdre ?? fallbackTax.groupeOrdre
+                    );
+                    const domaineAr = item.domaineAr ?? fallbackTax.domaineAr;
+                    const subTypeAr = item.subTypeAr ?? fallbackTax.subTypeAr;
+                    const priority = resolveAnomalyPriority(item);
+                    const priorityVisual = PRIORITY_VISUAL[priority];
+                    const isTreated = item.status === 'treated';
+                    const isInProgress = item.status === 'in_progress';
+                    const sourcePage = item.sourcePageId
+                      ? socialPageMap.get(item.sourcePageId)
+                      : undefined;
+                    const hasBefore = Boolean(item.photoBefore);
+                    const hasAfter = Boolean(item.photoAfter);
+                    return (
+                      <tr
+                        key={item.id}
+                        className="odd:bg-surface even:bg-canvas-soft/40 hover:bg-primary/10/60 transition-colors"
+                      >
+                        <td className="py-2.5 px-4 font-mono-tabular font-semibold text-ink whitespace-nowrap">
+                          <span
+                            className="inline-flex items-center gap-2"
+                            title={`${priorityVisual.label} · Domaine : ${domaineAr}`}
+                          >
+                            <span
+                              className={`w-2.5 h-2.5 rounded-full shrink-0 ${priorityVisual.dotClass}`}
+                              aria-label={`Pastille criticité ${priorityVisual.label}`}
+                            />
+                            {item.reference}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4 whitespace-nowrap">
+                          <span
+                            title={`${priorityVisual.title} · Domaine : ${domaineAr}`}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] ${priorityVisual.badgeClass}`}
+                          >
+                            <span
+                              className={`w-2 h-2 rounded-full shrink-0 ${priorityVisual.dotClass.split(' ')[0]}`}
+                              aria-hidden="true"
+                            />
+                            {priorityVisual.label}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <div className="font-medium text-ink flex items-center gap-1.5">
+                            {item.coordinates && (
+                              <MapPin
+                                className="w-3 h-3 text-emerald-600 shrink-0"
+                                aria-label="Position géolocalisée"
+                              />
+                            )}
+                            <span className="truncate max-w-[260px]">{item.location}</span>
+                          </div>
+                          <div className="text-[11px] text-muted">
+                            {circMap.get(item.circonscription)?.label} ({item.commune}) ·{' '}
+                            {item.notes}
+                          </div>
+                          {isTreated && item.treatedByName && (
+                            <div className="mt-0.5 text-[11px] font-medium text-emerald-700">
+                              {t('treatedBy')} : {item.treatedByName} ·{' '}
+                              {formatTreatmentRole(item.treatedByRole, t)} ·{' '}
+                              {formatTreatmentDateTime(
+                                item.updatedAt,
+                                lang === 'ar' ? 'ar-DZ' : 'fr-FR'
+                              )}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-4 whitespace-nowrap">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`w-2 h-2 rounded-full shrink-0 ${priorityVisual.dotClass.split(' ')[0]}`}
+                              title={`Criticité du domaine : ${priorityVisual.label}`}
+                              aria-hidden="true"
+                            />
+                            <div
+                              dir="rtl"
+                              style={{ textAlign: 'left' }}
+                              className="font-arabic font-semibold text-ink"
+                            >
+                              {domaineAr}
+                              {subTypeAr ? ` · ${subTypeAr}` : ''}
+                            </div>
+                          </div>
+                          <div className="text-[11px] text-muted pl-4">
+                            {gMeta?.labelFr ?? tMeta?.labelFr}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-4 whitespace-nowrap">
+                          <div className="space-y-1">
+                            {sourcePage || item.sourceUrl ? (
+                              <div className="flex items-center gap-1.5 text-[11px]">
+                                <Share2 className="w-3 h-3 text-primary shrink-0" />
+                                <span className="font-medium text-ink max-w-[140px] truncate">
+                                  {sourcePage?.name ?? 'Lien social'}
+                                </span>
+                                {item.sourceUrl && (
+                                  <a
+                                    href={item.sourceUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title="Ouvrir le lien du signalement"
+                                    aria-label={`Ouvrir le lien du signalement ${item.reference}`}
+                                    className="text-primary hover:text-primary-bright"
+                                  >
+                                    <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-[11px] text-muted">
+                                Direct terrain
+                              </span>
+                            )}
+                            <div className="flex items-center gap-1.5 text-[10px] font-medium">
+                              <span
+                                className={`px-1.5 py-0.5 rounded font-bold ${
+                                  item.reportNature === 'interception'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-emerald-100 text-emerald-800'
+                                }`}
+                              >
+                                {item.reportNature === 'interception'
+                                  ? t('natureInterception')
+                                  : t('natureSignalement')}
+                              </span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded ${
+                                  hasBefore
+                                    ? 'bg-rose-50 text-ruby'
+                                    : 'bg-canvas-soft text-muted'
+                                }`}
+                              >
+                                Avant {hasBefore ? '✓' : '—'}
+                              </span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded ${
+                                  hasAfter
+                                    ? 'bg-teal-50 text-emerald'
+                                    : 'bg-canvas-soft text-muted'
+                                }`}
+                              >
+                                Après {hasAfter ? '✓' : '—'}
+                              </span>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-4 whitespace-nowrap">
+                          <span
+                            dir={item.epic === 'COMMUNES' ? 'rtl' : undefined}
+                            className={`${
+                              item.epic === 'COMMUNES'
+                                ? 'font-arabic'
+                                : 'font-mono-tabular'
+                            } text-[11px] font-semibold text-primary bg-primary/10 px-1.5 py-0.5 rounded`}
+                          >
+                            {getEpicDisplayCode(item.epic)}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4 font-mono-tabular text-muted whitespace-nowrap">
+                          {item.reportedAt}
+                          {item.reportedAt === todayFr && (
+                            <span className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                              {t('today')}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => onOpenEvidence(item)}
+                              title="Gérer lien & photos Avant / Après"
+                              aria-label={`Photos Avant / Après ${item.reference}`}
+                              className={`p-1.5 rounded transition-colors cursor-pointer ${
+                                hasBefore || hasAfter
+                                  ? 'text-emerald bg-teal-50 hover:bg-teal-100'
+                                  : 'text-muted hover:text-primary hover:bg-primary/10'
+                              }`}
+                            >
+                              <Camera className="w-3.5 h-3.5" />
+                            </button>
+                            {onLocateOnSatellite && (
+                              <button
+                                type="button"
+                                onClick={() => onLocateOnSatellite(item.id)}
+                                title="Voir sur la carte OpenStreetMap"
+                                aria-label="Voir sur la carte OpenStreetMap"
+                                className="p-1.5 text-muted hover:text-primary hover:bg-primary/10 rounded transition-colors cursor-pointer"
+                              >
+                                <Satellite className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => onToggleStatus(item.id)}
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-control)] text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                isTreated
+                                  ? 'bg-teal-50 border-teal-200 text-emerald hover:bg-teal-100'
+                                  : isInProgress
+                                    ? 'bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100'
+                                    : 'bg-rose-50 border-rose-200 text-ruby hover:bg-rose-100'
+                              }`}
+                            >
+                              {isTreated ? (
+                                <>
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  Traité
+                                </>
+                              ) : isInProgress ? (
+                                <>
+                                  <Clock className="w-3.5 h-3.5" />
+                                  En cours
+                                </>
+                              ) : (
+                                <>
+                                  <Clock className="w-3.5 h-3.5" />
+                                  Non traité
+                                </>
+                              )}
+                            </button>
+                            {canDelete && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteRecord(item.id)}
+                                title="Supprimer ce signalement"
+                                aria-label="Supprimer ce signalement"
+                                className="p-1.5 text-muted hover:text-ruby hover:bg-rose-50 rounded transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Pagination */}
+            <div className="px-4 py-3 border-t border-line bg-canvas-soft flex items-center justify-between text-xs text-muted">
+              <span className="tabular-nums">
+                Affichage {(safePage - 1) * pageSize + 1}–
+                {Math.min(safePage * pageSize, filtered.length)} sur{' '}
+                {filtered.length}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="px-3 py-1.5 bg-surface border border-line rounded-[var(--radius-control)] font-medium disabled:opacity-40 hover:bg-canvas-soft transition-colors cursor-pointer disabled:cursor-default"
+                >
+                  Précédent
+                </button>
+                <span className="px-2 font-mono-tabular">
+                  {safePage} / {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="px-3 py-1.5 bg-surface border border-line rounded-[var(--radius-control)] font-medium disabled:opacity-40 hover:bg-canvas-soft transition-colors cursor-pointer disabled:cursor-default"
+                >
+                  Suivant
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};

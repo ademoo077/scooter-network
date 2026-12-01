@@ -1,0 +1,1554 @@
+import crypto from 'crypto';
+import { Router } from 'express';
+import { z } from 'zod';
+import { writeAuditLog } from '../audit';
+import {
+  AuthenticatedRequest,
+  createAuthMiddleware,
+  getClientIp,
+  hashPassword,
+  requireRole,
+  revokeUserSessions,
+  validatePasswordStrength,
+} from '../auth';
+import { createBackupZipBuffer } from '../backup';
+import { getServerConfig } from '../config';
+import {
+  asyncHandler,
+  getAppSettings,
+  saveAppSettings,
+  toIso,
+  toIsoNullable,
+  type AppDatabase,
+} from '../db';
+import { saveDataUrlAsPhotoFile } from '../photos';
+import {
+  ALL_CIRCONSCRIPTION_IDS,
+  CIRCONSCRIPTIONS,
+  isValidCommuneInCirc,
+  LEGACY_COMMUNE_MAP,
+  normalizeEpicCode,
+} from '../referentiel';
+import { CirconscriptionId } from '../../src/types/anomaly';
+
+const createUserSchema = z.object({
+  username: z
+    .string()
+    .trim()
+    .min(3)
+    .max(48)
+    .regex(/^[a-zA-Z0-9._-]+$/, 'Identifiant alphanumérique (. _ - autorisés)'),
+  fullName: z.string().trim().min(2).max(100),
+  role: z.enum(['admin', 'chef_section', 'scooter']),
+  sectionId: z.number().int().positive().nullable().optional(),
+  phone: z.string().trim().max(32).nullable().optional(),
+  temporaryPassword: z.string().min(6).max(200).optional(),
+});
+
+const patchUserSchema = z.object({
+  fullName: z.string().trim().min(2).max(100).optional(),
+  role: z.enum(['admin', 'chef_section', 'scooter']).optional(),
+  sectionId: z.number().int().positive().nullable().optional(),
+  phone: z.string().trim().max(32).nullable().optional(),
+  active: z.boolean().optional(),
+});
+
+const assignmentsSchema = z.object({
+  items: z.array(
+    z.object({
+      circonscriptionId: z
+        .string()
+        .refine((c) => ALL_CIRCONSCRIPTION_IDS.has(c as CirconscriptionId)),
+      commune: z.string().trim().min(1).max(80),
+      isPrimary: z.boolean().optional(),
+    })
+  ),
+  reason: z.string().trim().min(3).max(300),
+  activeFrom: z.string().trim().optional(),
+  tempUntil: z.string().trim().nullable().optional(),
+  openAnomalyAction: z.enum(['keep', 'reassign', 'unassign']).default('unassign'),
+  reassignToUserId: z.number().int().positive().nullable().optional(),
+});
+
+const transferAssignmentsSchema = z.object({
+  toUserId: z.number().int().positive(),
+  reason: z.string().trim().min(3).max(300),
+  tempUntil: z.string().trim().nullable().optional(),
+  includeOpenAnomalies: z.boolean().default(true),
+});
+
+const sectionSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  nameAr: z.string().trim().max(120).default(''),
+  chefUserId: z.number().int().positive().nullable().optional(),
+});
+
+const proposalCreateSchema = z.object({
+  userId: z.number().int().positive(),
+  communes: z
+    .array(
+      z.object({
+        circonscriptionId: z.string(),
+        commune: z.string().trim().min(1),
+      })
+    )
+    .min(1),
+  reason: z.string().trim().min(3).max(300),
+});
+
+const proposalResolveSchema = z.object({
+  decision: z.enum(['approved', 'rejected']),
+  adminNote: z.string().trim().max(300).optional(),
+});
+
+const settingsSchema = z.object({
+  validationRequired: z.boolean(),
+  overdueDaysCritique: z.number().int().min(1).max(60),
+  overdueDaysHaute: z.number().int().min(1).max(60),
+  overdueDaysNormale: z.number().int().min(1).max(90),
+  maxPhotoMb: z.number().int().min(1).max(25),
+  minPasswordLength: z.number().int().min(6).max(32),
+  sessionHours: z.number().int().min(1).max(24),
+});
+
+export function createAdminRouter(db: AppDatabase): Router {
+  const router = Router();
+  const requireAuth = createAuthMiddleware(db);
+
+  // List users: admin sees all; chef_section sees scooters in their section
+  router.get(
+    '/users',
+    requireAuth,
+    requireRole('admin', 'chef_section'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const user = req.authUser!;
+      let rows = await db.all<{
+        id: number;
+        username: string;
+        full_name: string;
+        role: 'admin' | 'chef_section' | 'scooter';
+        section_id: number | null;
+        phone: string | null;
+        must_change_password: number;
+        active: number;
+        last_login_at: Date | string | null;
+        created_at: Date | string;
+        updated_at: Date | string;
+        section_name: string | null;
+        section_name_ar: string | null;
+      }>(
+        `SELECT u.id, u.username, u.full_name, u.role, u.section_id, u.phone,
+                u.must_change_password, u.active, u.last_login_at, u.created_at, u.updated_at,
+                s.name AS section_name, s.name_ar AS section_name_ar
+         FROM users u
+         LEFT JOIN sections s ON s.id = u.section_id
+         ORDER BY u.role ASC, u.full_name ASC`
+      );
+
+      if (user.role === 'chef_section') {
+        rows = rows.filter(
+          (r) => r.role === 'scooter' && r.section_id === user.sectionId
+        );
+      }
+
+      const activeAssignments = await db.all<{
+        id: number;
+        user_id: number;
+        circonscription_id: CirconscriptionId;
+        commune: string;
+        is_primary: number;
+        active_from: Date | string;
+        active_to: Date | string | null;
+        reason: string | null;
+      }>(
+        `SELECT id, user_id, circonscription_id, commune, is_primary, active_from, active_to, reason
+         FROM assignments WHERE active_to IS NULL ORDER BY circonscription_id, commune`
+      );
+
+      const assignByUser = new Map<number, typeof activeAssignments>();
+      for (const a of activeAssignments) {
+        const list = assignByUser.get(a.user_id) ?? [];
+        list.push(a);
+        assignByUser.set(a.user_id, list);
+      }
+
+      const openCounts = new Map<number, number>();
+      const treatedCounts = new Map<number, number>();
+      const statsRows = await db.all<{
+        assigned_to: number;
+        status: string;
+        cnt: number;
+      }>(
+        `SELECT assigned_to, status, COUNT(*)::int AS cnt
+         FROM anomalies
+         WHERE deleted_at IS NULL AND assigned_to IS NOT NULL
+         GROUP BY assigned_to, status`
+      );
+      for (const sr of statsRows) {
+        if (sr.status === 'treated') {
+          treatedCounts.set(sr.assigned_to, sr.cnt);
+        } else {
+          openCounts.set(
+            sr.assigned_to,
+            (openCounts.get(sr.assigned_to) ?? 0) + sr.cnt
+          );
+        }
+      }
+
+      res.json({
+        users: rows.map((r) => ({
+          id: r.id,
+          username: r.username,
+          fullName: r.full_name,
+          role: r.role,
+          sectionId: r.section_id,
+          sectionName: r.section_name,
+          sectionNameAr: r.section_name_ar,
+          phone: r.phone,
+          mustChangePassword: r.must_change_password === 1,
+          active: r.active === 1,
+          lastLoginAt: toIsoNullable(r.last_login_at),
+          createdAt: toIso(r.created_at),
+          updatedAt: toIso(r.updated_at),
+          openAssignedCount: openCounts.get(r.id) ?? 0,
+          treatedCount: treatedCounts.get(r.id) ?? 0,
+          activeAssignments: (assignByUser.get(r.id) ?? []).map((a) => ({
+            id: a.id,
+            userId: a.user_id,
+            circonscriptionId: a.circonscription_id,
+            commune: a.commune,
+            isPrimary: a.is_primary === 1,
+            activeFrom: toIso(a.active_from),
+            activeTo: toIsoNullable(a.active_to),
+            reason: a.reason,
+          })),
+        })),
+      });
+    })
+  );
+
+  // Create user (admin only)
+  router.post(
+    '/users',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const parsed = createUserSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          code: 'VALIDATION_ERROR',
+          error: parsed.error.issues[0]?.message || 'Données utilisateur invalides.',
+        });
+        return;
+      }
+
+      const d = parsed.data;
+      const username = d.username.toLowerCase();
+      const exists = await db.get<{ id: number }>(
+        'SELECT id FROM users WHERE lower(username) = $1',
+        [username]
+      );
+      if (exists) {
+        res.status(409).json({
+          code: 'USERNAME_TAKEN',
+          error: 'Cet identifiant existe déjà.',
+        });
+        return;
+      }
+
+      const settings = await getAppSettings(db);
+      const rawPassword =
+        d.temporaryPassword?.trim() ||
+        `Alg16!${crypto.randomBytes(4).toString('hex')}`;
+      const pwdErr = validatePasswordStrength(
+        rawPassword,
+        settings.minPasswordLength
+      );
+      if (pwdErr) {
+        res.status(400).json({ code: 'WEAK_PASSWORD', error: pwdErr });
+        return;
+      }
+
+      const hash = await hashPassword(rawPassword);
+      const inserted = await db.get<{ id: number }>(
+        `INSERT INTO users (username, full_name, role, section_id, phone, password_hash, must_change_password, active)
+         VALUES ($1, $2, $3, $4, $5, $6, 1, 1)
+         RETURNING id`,
+        [
+          username,
+          d.fullName,
+          d.role,
+          d.sectionId ?? null,
+          d.phone ?? null,
+          hash,
+        ]
+      );
+
+      const newId = inserted!.id;
+      if (d.role === 'chef_section' && d.sectionId) {
+        await db.run('UPDATE sections SET chef_user_id = $1 WHERE id = $2', [
+          newId,
+          d.sectionId,
+        ]);
+      }
+
+      await writeAuditLog(db, {
+        userId: req.authUser!.id,
+        action: 'CREATE_USER',
+        entity: 'user',
+        entityId: newId,
+        details: { username, role: d.role, sectionId: d.sectionId ?? null },
+        ip: getClientIp(req),
+      });
+
+      res.status(201).json({
+        user: {
+          id: newId,
+          username,
+          fullName: d.fullName,
+          role: d.role,
+          sectionId: d.sectionId ?? null,
+          phone: d.phone ?? null,
+          mustChangePassword: true,
+          active: true,
+        },
+        temporaryPassword: rawPassword,
+      });
+    })
+  );
+
+  // Update user / soft deactivate (admin only)
+  router.patch(
+    '/users/:id',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const targetId = Number(req.params.id);
+      const existing = await db.get<{
+        id: number;
+        username: string;
+        full_name: string;
+        role: string;
+        section_id: number | null;
+        phone: string | null;
+        active: number;
+      }>('SELECT * FROM users WHERE id = $1', [targetId]);
+      if (!existing) {
+        res.status(404).json({ code: 'NOT_FOUND', error: 'Compte introuvable.' });
+        return;
+      }
+
+      const parsed = patchUserSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ code: 'VALIDATION_ERROR', error: 'Données invalides.' });
+        return;
+      }
+
+      const d = parsed.data;
+      if (targetId === req.authUser!.id && d.active === false) {
+        res.status(400).json({
+          code: 'SELF_DEACTIVATE',
+          error: 'Vous ne pouvez pas désactiver votre propre compte administrateur.',
+        });
+        return;
+      }
+
+      const nextActive =
+        d.active !== undefined ? (d.active ? 1 : 0) : existing.active;
+
+      await db.run(
+        `UPDATE users
+         SET full_name = $1, role = $2, section_id = $3, phone = $4, active = $5, updated_at = now()
+         WHERE id = $6`,
+        [
+          d.fullName ?? existing.full_name,
+          d.role ?? existing.role,
+          d.sectionId !== undefined ? d.sectionId : existing.section_id,
+          d.phone !== undefined ? d.phone : existing.phone,
+          nextActive,
+          targetId,
+        ]
+      );
+
+      if (nextActive === 0) {
+        await revokeUserSessions(db, targetId);
+      }
+
+      await writeAuditLog(db, {
+        userId: req.authUser!.id,
+        action:
+          nextActive === 0 && existing.active === 1
+            ? 'DEACTIVATE_USER'
+            : 'UPDATE_USER',
+        entity: 'user',
+        entityId: targetId,
+        details: d,
+        ip: getClientIp(req),
+      });
+
+      res.json({ ok: true });
+    })
+  );
+
+  // Hard-delete a user account (admin only, with safety guards)
+  router.delete(
+    '/users/:id',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const targetId = Number(req.params.id);
+      if (!Number.isInteger(targetId) || targetId <= 0) {
+        res.status(400).json({ code: 'INVALID_ID', error: 'Identifiant invalide.' });
+        return;
+      }
+      if (targetId === req.authUser!.id) {
+        res.status(400).json({
+          code: 'SELF_DELETE',
+          error: 'Vous ne pouvez pas supprimer votre propre compte administrateur.',
+        });
+        return;
+      }
+
+      const target = await db.get<{
+        id: number;
+        username: string;
+        role: string;
+      }>('SELECT id, username, role FROM users WHERE id = $1', [targetId]);
+      if (!target) {
+        res.status(404).json({ code: 'NOT_FOUND', error: 'Compte introuvable.' });
+        return;
+      }
+
+      if (target.role === 'admin') {
+        const activeAdmins = await db.get<{ cnt: number }>(
+          "SELECT COUNT(*)::int AS cnt FROM users WHERE role = 'admin' AND active = 1"
+        );
+        if ((activeAdmins?.cnt ?? 0) <= 1) {
+          res.status(400).json({
+            code: 'LAST_ADMIN',
+            error: 'Impossible de supprimer le dernier administrateur actif.',
+          });
+          return;
+        }
+      }
+
+      await revokeUserSessions(db, targetId);
+      await db.transaction(async (tx) => {
+        await tx.run('UPDATE sections SET chef_user_id = NULL WHERE chef_user_id = $1', [
+          targetId,
+        ]);
+        await tx.run('DELETE FROM users WHERE id = $1', [targetId]);
+      });
+
+      await writeAuditLog(db, {
+        userId: req.authUser!.id,
+        action: 'DELETE_USER',
+        entity: 'user',
+        entityId: targetId,
+        details: { username: target.username, role: target.role },
+        ip: getClientIp(req),
+      });
+
+      res.json({ ok: true });
+    })
+  );
+
+  // Reset user password -> returns temporary password ONCE and revokes sessions
+  router.post(
+    '/users/:id/reset-password',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const targetId = Number(req.params.id);
+      const user = await db.get<{ id: number; username: string }>(
+        'SELECT id, username FROM users WHERE id = $1',
+        [targetId]
+      );
+      if (!user) {
+        res.status(404).json({ code: 'NOT_FOUND', error: 'Compte introuvable.' });
+        return;
+      }
+
+      const tempPwd = `Alg16!${crypto.randomBytes(4).toString('hex')}`;
+      const hash = await hashPassword(tempPwd);
+      await db.run(
+        'UPDATE users SET password_hash = $1, must_change_password = 1, updated_at = now() WHERE id = $2',
+        [hash, targetId]
+      );
+
+      await revokeUserSessions(db, targetId);
+
+      await writeAuditLog(db, {
+        userId: req.authUser!.id,
+        action: 'RESET_PASSWORD',
+        entity: 'user',
+        entityId: targetId,
+        details: { username: user.username },
+        ip: getClientIp(req),
+      });
+
+      res.json({ temporaryPassword: tempPwd });
+    })
+  );
+
+  // Active assignments for a user
+  router.get(
+    '/users/:id/assignments',
+    requireAuth,
+    requireRole('admin', 'chef_section'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const targetId = Number(req.params.id);
+      const rows = await db.all<{
+        id: number;
+        user_id: number;
+        circonscription_id: CirconscriptionId;
+        commune: string;
+        is_primary: number;
+        active_from: Date | string;
+        active_to: Date | string | null;
+        assigned_by: number | null;
+        assigned_by_name: string | null;
+        reason: string | null;
+      }>(
+        `SELECT a.*, u.full_name AS assigned_by_name
+         FROM assignments a
+         LEFT JOIN users u ON u.id = a.assigned_by
+         WHERE a.user_id = $1 AND a.active_to IS NULL
+         ORDER BY a.circonscription_id, a.commune`,
+        [targetId]
+      );
+
+      res.json({
+        assignments: rows.map((r) => ({
+          id: r.id,
+          userId: r.user_id,
+          circonscriptionId: r.circonscription_id,
+          commune: r.commune,
+          isPrimary: r.is_primary === 1,
+          activeFrom: toIso(r.active_from),
+          activeTo: toIsoNullable(r.active_to),
+          assignedBy: r.assigned_by,
+          assignedByName: r.assigned_by_name,
+          reason: r.reason,
+        })),
+      });
+    })
+  );
+
+  // Replace active assignments for a scooter (archives old ones with active_to = now)
+  router.put(
+    '/users/:id/assignments',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const targetId = Number(req.params.id);
+      const targetUser = await db.get<{
+        id: number;
+        username: string;
+        role: string;
+      }>('SELECT id, username, role FROM users WHERE id = $1', [targetId]);
+      if (!targetUser) {
+        res.status(404).json({ code: 'NOT_FOUND', error: 'Utilisateur introuvable.' });
+        return;
+      }
+
+      const parsed = assignmentsSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          code: 'VALIDATION_ERROR',
+          error: parsed.error.issues[0]?.message || 'Affectation invalide.',
+        });
+        return;
+      }
+
+      const d = parsed.data;
+      const seen = new Set<string>();
+      const validItems: {
+        circonscriptionId: CirconscriptionId;
+        commune: string;
+        isPrimary: boolean;
+      }[] = [];
+
+      for (const item of d.items) {
+        const circ = item.circonscriptionId as CirconscriptionId;
+        if (!isValidCommuneInCirc(circ, item.commune)) {
+          res.status(400).json({
+            code: 'INVALID_TERRITORY',
+            error: `Commune "${item.commune}" invalide pour ${circ}.`,
+          });
+          return;
+        }
+        const key = `${circ}::${item.commune}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        validItems.push({
+          circonscriptionId: circ,
+          commune: item.commune,
+          isPrimary: item.isPrimary ?? true,
+        });
+      }
+
+      const previousRows = await db.all<{
+        circonscription_id: string;
+        commune: string;
+      }>(
+        'SELECT circonscription_id, commune FROM assignments WHERE user_id = $1 AND active_to IS NULL',
+        [targetId]
+      );
+
+      const newKeys = new Set(
+        validItems.map((i) => `${i.circonscriptionId}::${i.commune}`)
+      );
+      const removedCommunes = previousRows.filter(
+        (p) => !newKeys.has(`${p.circonscription_id}::${p.commune}`)
+      );
+
+      const nowIso = d.activeFrom?.trim() || new Date().toISOString();
+      await db.transaction(async (tx) => {
+        await tx.run(
+          'UPDATE assignments SET active_to = $1 WHERE user_id = $2 AND active_to IS NULL',
+          [nowIso, targetId]
+        );
+
+        for (const item of validItems) {
+          await tx.run(
+            `INSERT INTO assignments (user_id, circonscription_id, commune, is_primary, active_from, active_to, assigned_by, reason)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+            [
+              targetId,
+              item.circonscriptionId,
+              item.commune,
+              item.isPrimary ? 1 : 0,
+              nowIso,
+              d.tempUntil ?? null,
+              req.authUser!.id,
+              d.reason,
+            ]
+          );
+        }
+
+        if (removedCommunes.length > 0 && d.openAnomalyAction !== 'keep') {
+          const nextAssignee =
+            d.openAnomalyAction === 'reassign' && d.reassignToUserId
+              ? d.reassignToUserId
+              : null;
+          for (const rem of removedCommunes) {
+            await tx.run(
+              `UPDATE anomalies
+               SET assigned_to = $1, updated_at = now()
+               WHERE assigned_to = $2 AND circonscription = $3 AND commune = $4 AND status != 'treated' AND deleted_at IS NULL`,
+              [nextAssignee, targetId, rem.circonscription_id, rem.commune]
+            );
+          }
+        }
+      });
+
+      await writeAuditLog(db, {
+        userId: req.authUser!.id,
+        action: 'UPDATE_ASSIGNMENTS',
+        entity: 'user',
+        entityId: targetId,
+        details: {
+          username: targetUser.username,
+          previousCount: previousRows.length,
+          nextCount: validItems.length,
+          reason: d.reason,
+          openAnomalyAction: d.openAnomalyAction,
+        },
+        ip: getClientIp(req),
+      });
+
+      res.json({
+        ok: true,
+        count: validItems.length,
+        removedCount: removedCommunes.length,
+      });
+    })
+  );
+
+  // Assignment history for a scooter
+  router.get(
+    '/users/:id/assignments/history',
+    requireAuth,
+    requireRole('admin', 'chef_section'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const targetId = Number(req.params.id);
+      const rows = await db.all<{
+        id: number;
+        user_id: number;
+        circonscription_id: CirconscriptionId;
+        commune: string;
+        is_primary: number;
+        active_from: Date | string;
+        active_to: Date | string | null;
+        assigned_by: number | null;
+        assigned_by_name: string | null;
+        reason: string | null;
+      }>(
+        `SELECT a.*, u.full_name AS assigned_by_name
+         FROM assignments a
+         LEFT JOIN users u ON u.id = a.assigned_by
+         WHERE a.user_id = $1
+         ORDER BY a.active_from DESC, a.id DESC`,
+        [targetId]
+      );
+
+      res.json({
+        history: rows.map((r) => ({
+          id: r.id,
+          userId: r.user_id,
+          circonscriptionId: r.circonscription_id,
+          commune: r.commune,
+          isPrimary: r.is_primary === 1,
+          activeFrom: toIso(r.active_from),
+          activeTo: toIsoNullable(r.active_to),
+          assignedBy: r.assigned_by,
+          assignedByName: r.assigned_by_name,
+          reason: r.reason,
+        })),
+      });
+    })
+  );
+
+  // Bulk transfer perimeter from scooter A to scooter B (leave / replacement)
+  router.post(
+    '/users/:id/transfer-assignments',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const fromUserId = Number(req.params.id);
+      const parsed = transferAssignmentsSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ code: 'VALIDATION_ERROR', error: 'Paramètres de transfert invalides.' });
+        return;
+      }
+
+      const { toUserId, reason, tempUntil, includeOpenAnomalies } = parsed.data;
+      if (fromUserId === toUserId) {
+        res.status(400).json({ code: 'SAME_USER', error: 'Sélectionnez un scooter destinataire différent.' });
+        return;
+      }
+
+      const sourceAssignments = await db.all<{
+        circonscription_id: string;
+        commune: string;
+        is_primary: number;
+      }>(
+        'SELECT circonscription_id, commune, is_primary FROM assignments WHERE user_id = $1 AND active_to IS NULL',
+        [fromUserId]
+      );
+
+      if (sourceAssignments.length === 0) {
+        res.status(400).json({
+          code: 'NO_ASSIGNMENTS',
+          error: 'Ce scooter n’a aucune affectation active à transférer.',
+        });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      await db.transaction(async (tx) => {
+        if (!tempUntil) {
+          await tx.run(
+            'UPDATE assignments SET active_to = $1 WHERE user_id = $2 AND active_to IS NULL',
+            [nowIso, fromUserId]
+          );
+        }
+
+        const existingTargetRows = await tx.all<{
+          circonscription_id: string;
+          commune: string;
+        }>(
+          'SELECT circonscription_id, commune FROM assignments WHERE user_id = $1 AND active_to IS NULL',
+          [toUserId]
+        );
+        const existingTarget = new Set(
+          existingTargetRows.map((r) => `${r.circonscription_id}::${r.commune}`)
+        );
+
+        for (const a of sourceAssignments) {
+          if (existingTarget.has(`${a.circonscription_id}::${a.commune}`)) continue;
+          await tx.run(
+            `INSERT INTO assignments (user_id, circonscription_id, commune, is_primary, active_from, active_to, assigned_by, reason)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+            [
+              toUserId,
+              a.circonscription_id,
+              a.commune,
+              tempUntil ? 0 : a.is_primary,
+              nowIso,
+              tempUntil ?? null,
+              req.authUser!.id,
+              `Transfert depuis #${fromUserId} : ${reason}`,
+            ]
+          );
+        }
+
+        if (includeOpenAnomalies) {
+          await tx.run(
+            `UPDATE anomalies
+             SET assigned_to = $1, updated_at = now()
+             WHERE assigned_to = $2 AND status != 'treated' AND deleted_at IS NULL`,
+            [toUserId, fromUserId]
+          );
+        }
+      });
+
+      await writeAuditLog(db, {
+        userId: req.authUser!.id,
+        action: 'TRANSFER_ASSIGNMENTS',
+        entity: 'user',
+        entityId: fromUserId,
+        details: {
+          fromUserId,
+          toUserId,
+          transferredCommunes: sourceAssignments.length,
+          tempUntil: tempUntil ?? null,
+          reason,
+        },
+        ip: getClientIp(req),
+      });
+
+      res.json({ ok: true, transferredCount: sourceAssignments.length });
+    })
+  );
+
+  // Inverse territorial coverage view: 14 CA -> 57 communes -> covering scooters + alerts
+  router.get(
+    '/assignments/coverage',
+    requireAuth,
+    requireRole('admin', 'chef_section'),
+    asyncHandler(async (_req, res) => {
+      const rows = await db.all<{
+        circonscription_id: CirconscriptionId;
+        commune: string;
+        is_primary: number;
+        user_id: number;
+        username: string;
+        full_name: string;
+        section_id: number | null;
+      }>(
+        `SELECT a.circonscription_id, a.commune, a.is_primary, u.id AS user_id, u.username, u.full_name, u.section_id
+         FROM assignments a
+         JOIN users u ON u.id = a.user_id
+         WHERE a.active_to IS NULL AND u.active = 1 AND u.role = 'scooter'
+         ORDER BY u.full_name ASC`
+      );
+
+      const map = new Map<
+        string,
+        {
+          userId: number;
+          username: string;
+          fullName: string;
+          sectionId: number | null;
+          isPrimary: boolean;
+        }[]
+      >();
+      for (const r of rows) {
+        const key = `${r.circonscription_id}::${r.commune}`;
+        const list = map.get(key) ?? [];
+        list.push({
+          userId: r.user_id,
+          username: r.username,
+          fullName: r.full_name,
+          sectionId: r.section_id,
+          isPrimary: r.is_primary === 1,
+        });
+        map.set(key, list);
+      }
+
+      const coverage = CIRCONSCRIPTIONS.map((circ) => ({
+        circonscriptionId: circ.id,
+        label: circ.label,
+        labelAr: circ.labelAr,
+        communes: circ.communeDetails.map((com) => {
+          const scooters = map.get(`${circ.id}::${com.nameFr}`) ?? [];
+          return {
+            commune: com.nameFr,
+            communeAr: com.nameAr,
+            scooters,
+            status:
+              scooters.length === 0
+                ? 'uncovered'
+                : scooters.length > 1
+                ? 'overcovered'
+                : 'covered',
+          };
+        }),
+      }));
+
+      res.json({ coverage });
+    })
+  );
+
+  // Sections CRUD
+  router.get(
+    '/sections',
+    requireAuth,
+    requireRole('admin', 'chef_section'),
+    asyncHandler(async (_req, res) => {
+      const rows = await db.all<{
+        id: number;
+        name: string;
+        name_ar: string;
+        chef_user_id: number | null;
+        chef_name: string | null;
+        chef_username: string | null;
+        created_at: Date | string;
+        scooter_count: number;
+      }>(
+        `SELECT s.*, u.full_name AS chef_name, u.username AS chef_username,
+                (SELECT COUNT(*)::int FROM users sc WHERE sc.section_id = s.id AND sc.role = 'scooter' AND sc.active = 1) AS scooter_count
+         FROM sections s
+         LEFT JOIN users u ON u.id = s.chef_user_id
+         ORDER BY s.id ASC`
+      );
+
+      res.json({
+        sections: rows.map((r) => ({
+          id: r.id,
+          name: r.name,
+          nameAr: r.name_ar,
+          chefUserId: r.chef_user_id,
+          chefName: r.chef_name,
+          chefUsername: r.chef_username,
+          createdAt: toIso(r.created_at),
+          scooterCount: r.scooter_count,
+        })),
+      });
+    })
+  );
+
+  router.post(
+    '/sections',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const parsed = sectionSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ code: 'VALIDATION_ERROR', error: 'Données section invalides.' });
+        return;
+      }
+
+      const d = parsed.data;
+      const inserted = await db.get<{ id: number }>(
+        'INSERT INTO sections (name, name_ar, chef_user_id) VALUES ($1, $2, $3) RETURNING id',
+        [d.name, d.nameAr, d.chefUserId ?? null]
+      );
+
+      const sectionId = inserted!.id;
+      if (d.chefUserId) {
+        await db.run('UPDATE users SET section_id = $1 WHERE id = $2', [
+          sectionId,
+          d.chefUserId,
+        ]);
+      }
+
+      await writeAuditLog(db, {
+        userId: req.authUser!.id,
+        action: 'CREATE_SECTION',
+        entity: 'section',
+        entityId: sectionId,
+        details: d,
+        ip: getClientIp(req),
+      });
+
+      res.status(201).json({ id: sectionId });
+    })
+  );
+
+  router.patch(
+    '/sections/:id',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const sectionId = Number(req.params.id);
+      const existing = await db.get<{
+        id: number;
+        name: string;
+        name_ar: string;
+        chef_user_id: number | null;
+      }>('SELECT * FROM sections WHERE id = $1', [sectionId]);
+      if (!existing) {
+        res.status(404).json({ code: 'NOT_FOUND', error: 'Section introuvable.' });
+        return;
+      }
+
+      const parsed = sectionSchema.partial().safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ code: 'VALIDATION_ERROR', error: 'Données invalides.' });
+        return;
+      }
+
+      const d = parsed.data;
+      const nextChef =
+        d.chefUserId !== undefined ? d.chefUserId : existing.chef_user_id;
+      await db.run(
+        'UPDATE sections SET name = $1, name_ar = $2, chef_user_id = $3 WHERE id = $4',
+        [
+          d.name ?? existing.name,
+          d.nameAr !== undefined ? d.nameAr : existing.name_ar,
+          nextChef,
+          sectionId,
+        ]
+      );
+
+      if (nextChef) {
+        await db.run('UPDATE users SET section_id = $1 WHERE id = $2', [
+          sectionId,
+          nextChef,
+        ]);
+      }
+
+      await writeAuditLog(db, {
+        userId: req.authUser!.id,
+        action: 'UPDATE_SECTION',
+        entity: 'section',
+        entityId: sectionId,
+        details: d,
+        ip: getClientIp(req),
+      });
+
+      res.json({ ok: true });
+    })
+  );
+
+  // Assignment proposals (chef_section proposes, admin approves/rejects)
+  router.get(
+    '/assignment-proposals',
+    requireAuth,
+    requireRole('admin', 'chef_section'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const user = req.authUser!;
+      let rows = await db.all<{
+        id: number;
+        section_id: number;
+        section_name: string;
+        user_id: number;
+        user_name: string;
+        proposed_by: number;
+        proposed_by_name: string;
+        status: 'pending' | 'approved' | 'rejected';
+        communes_json: string;
+        reason: string;
+        admin_note: string | null;
+        created_at: Date | string;
+        resolved_at: Date | string | null;
+      }>(
+        `SELECT p.*, s.name AS section_name, u.full_name AS user_name, pb.full_name AS proposed_by_name
+         FROM assignment_proposals p
+         JOIN sections s ON s.id = p.section_id
+         JOIN users u ON u.id = p.user_id
+         JOIN users pb ON pb.id = p.proposed_by
+         ORDER BY p.created_at DESC`
+      );
+
+      if (user.role === 'chef_section') {
+        rows = rows.filter((r) => r.section_id === user.sectionId);
+      }
+
+      res.json({
+        proposals: rows.map((r) => ({
+          id: r.id,
+          sectionId: r.section_id,
+          sectionName: r.section_name,
+          userId: r.user_id,
+          userName: r.user_name,
+          proposedBy: r.proposed_by,
+          proposedByName: r.proposed_by_name,
+          status: r.status,
+          communes: JSON.parse(r.communes_json),
+          reason: r.reason,
+          adminNote: r.admin_note,
+          createdAt: toIso(r.created_at),
+          resolvedAt: toIsoNullable(r.resolved_at),
+        })),
+      });
+    })
+  );
+
+  router.post(
+    '/assignment-proposals',
+    requireAuth,
+    requireRole('chef_section'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const parsed = proposalCreateSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ code: 'VALIDATION_ERROR', error: 'Proposition invalide.' });
+        return;
+      }
+
+      const chef = req.authUser!;
+      if (
+        !chef.sectionId ||
+        !req.authScope!.sectionScooterIds.has(parsed.data.userId)
+      ) {
+        res.status(403).json({
+          code: 'OUT_OF_SECTION',
+          error: 'Ce scooter ne relève pas de votre section.',
+        });
+        return;
+      }
+
+      const inserted = await db.get<{ id: number }>(
+        `INSERT INTO assignment_proposals (section_id, user_id, proposed_by, communes_json, reason)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id`,
+        [
+          chef.sectionId,
+          parsed.data.userId,
+          chef.id,
+          JSON.stringify(parsed.data.communes),
+          parsed.data.reason,
+        ]
+      );
+
+      await writeAuditLog(db, {
+        userId: chef.id,
+        action: 'PROPOSE_ASSIGNMENT',
+        entity: 'assignment_proposal',
+        entityId: inserted!.id,
+        details: parsed.data,
+        ip: getClientIp(req),
+      });
+
+      res.status(201).json({ id: inserted!.id });
+    })
+  );
+
+  router.patch(
+    '/assignment-proposals/:id',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const proposalId = Number(req.params.id);
+      const parsed = proposalResolveSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ code: 'VALIDATION_ERROR', error: 'Décision invalide.' });
+        return;
+      }
+
+      const proposal = await db.get<{
+        id: number;
+        user_id: number;
+        status: string;
+        communes_json: string;
+        reason: string;
+      }>('SELECT * FROM assignment_proposals WHERE id = $1', [proposalId]);
+      if (!proposal || proposal.status !== 'pending') {
+        res.status(404).json({
+          code: 'NOT_FOUND',
+          error: 'Proposition introuvable ou déjà traitée.',
+        });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      await db.transaction(async (tx) => {
+        await tx.run(
+          `UPDATE assignment_proposals SET status = $1, admin_note = $2, resolved_at = $3 WHERE id = $4`,
+          [
+            parsed.data.decision,
+            parsed.data.adminNote ?? null,
+            nowIso,
+            proposalId,
+          ]
+        );
+
+        if (parsed.data.decision === 'approved') {
+          const communes = JSON.parse(proposal.communes_json) as {
+            circonscriptionId: CirconscriptionId;
+            commune: string;
+          }[];
+          await tx.run(
+            'UPDATE assignments SET active_to = $1 WHERE user_id = $2 AND active_to IS NULL',
+            [nowIso, proposal.user_id]
+          );
+
+          for (const item of communes) {
+            if (!isValidCommuneInCirc(item.circonscriptionId, item.commune)) continue;
+            await tx.run(
+              `INSERT INTO assignments (user_id, circonscription_id, commune, is_primary, active_from, assigned_by, reason)
+               VALUES ($1, $2, $3, 1, $4, $5, $6)`,
+              [
+                proposal.user_id,
+                item.circonscriptionId,
+                item.commune,
+                nowIso,
+                req.authUser!.id,
+                `Proposition chef validée : ${proposal.reason}`,
+              ]
+            );
+          }
+        }
+      });
+
+      await writeAuditLog(db, {
+        userId: req.authUser!.id,
+        action: `PROPOSAL_${parsed.data.decision.toUpperCase()}`,
+        entity: 'assignment_proposal',
+        entityId: proposalId,
+        ip: getClientIp(req),
+      });
+
+      res.json({ ok: true });
+    })
+  );
+
+  // Audit log (admin only) + CSV export
+  router.get(
+    '/audit',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      const userIdFilter = req.query.userId ? Number(req.query.userId) : null;
+      const actionFilter =
+        typeof req.query.action === 'string' && req.query.action.trim()
+          ? req.query.action.trim()
+          : null;
+      const dateFrom =
+        typeof req.query.dateFrom === 'string' && req.query.dateFrom.trim()
+          ? req.query.dateFrom.trim()
+          : null;
+      const dateTo =
+        typeof req.query.dateTo === 'string' && req.query.dateTo.trim()
+          ? req.query.dateTo.trim()
+          : null;
+
+      const conditions: string[] = [];
+      const params: unknown[] = [];
+
+      if (userIdFilter && Number.isInteger(userIdFilter)) {
+        params.push(userIdFilter);
+        conditions.push(`a.user_id = $${params.length}`);
+      }
+      if (actionFilter) {
+        params.push(actionFilter);
+        conditions.push(`a.action = $${params.length}`);
+      }
+      if (dateFrom) {
+        params.push(dateFrom);
+        conditions.push(`a.created_at::date >= $${params.length}::date`);
+      }
+      if (dateTo) {
+        params.push(dateTo);
+        conditions.push(`a.created_at::date <= $${params.length}::date`);
+      }
+
+      const whereSql =
+        conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+      const rows = await db.all<{
+        id: number;
+        user_id: number | null;
+        username: string | null;
+        full_name: string | null;
+        action: string;
+        entity: string;
+        entity_id: string | null;
+        details_json: string;
+        ip: string | null;
+        created_at: Date | string;
+      }>(
+        `SELECT a.*, u.username, u.full_name
+         FROM audit_log a
+         LEFT JOIN users u ON u.id = a.user_id
+         ${whereSql}
+         ORDER BY a.id DESC
+         LIMIT 500`,
+        params
+      );
+
+      if (req.query.format === 'csv') {
+        const escape = (v: string) => `"${v.replace(/"/g, '""')}"`;
+        const header = [
+          'ID',
+          'Date',
+          'Utilisateur',
+          'Action',
+          'Entité',
+          'ID Entité',
+          'IP',
+          'Détails',
+        ]
+          .map(escape)
+          .join(';');
+        const lines = rows.map((r) =>
+          [
+            String(r.id),
+            toIso(r.created_at),
+            r.username || 'système',
+            r.action,
+            r.entity,
+            r.entity_id || '',
+            r.ip || '',
+            r.details_json,
+          ]
+            .map(escape)
+            .join(';')
+        );
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader(
+          'Content-Disposition',
+          'attachment; filename="audit_wilaya_alger.csv"'
+        );
+        res.send('\uFEFF' + [header, ...lines].join('\n'));
+        return;
+      }
+
+      res.json({
+        logs: rows.map((r) => ({
+          id: r.id,
+          userId: r.user_id,
+          username: r.username,
+          fullName: r.full_name,
+          action: r.action,
+          entity: r.entity,
+          entityId: r.entity_id,
+          details: JSON.parse(r.details_json || '{}'),
+          ip: r.ip,
+          createdAt: toIso(r.created_at),
+        })),
+      });
+    })
+  );
+
+  // Settings
+  router.get(
+    '/settings',
+    requireAuth,
+    asyncHandler(async (_req, res) => {
+      res.json({ settings: await getAppSettings(db) });
+    })
+  );
+
+  router.patch(
+    '/settings',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const parsed = settingsSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ code: 'VALIDATION_ERROR', error: 'Paramètres invalides.' });
+        return;
+      }
+      const saved = await saveAppSettings(db, parsed.data);
+      await writeAuditLog(db, {
+        userId: req.authUser!.id,
+        action: 'UPDATE_SETTINGS',
+        entity: 'settings',
+        details: saved as unknown as Record<string, unknown>,
+        ip: getClientIp(req),
+      });
+      res.json({ settings: saved });
+    })
+  );
+
+  // Full backup ZIP download (PostgreSQL JSON dump + uploads/)
+  router.post(
+    '/admin/backup',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const buffer = await createBackupZipBuffer(db, getServerConfig().uploadDir);
+      await writeAuditLog(db, {
+        userId: req.authUser!.id,
+        action: 'EXPORT_BACKUP',
+        entity: 'backup',
+        details: { sizeBytes: buffer.length },
+        ip: getClientIp(req),
+      });
+      const stamp = new Date().toISOString().slice(0, 10);
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="wilaya-backup-${stamp}.zip"`
+      );
+      res.send(buffer);
+    })
+  );
+
+  // Import legacy localStorage / JSON anomalies & social pages without data loss
+  router.post(
+    '/admin/import-legacy',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const anomaliesRaw = Array.isArray(req.body?.anomalies)
+        ? req.body.anomalies
+        : [];
+      const pagesRaw = Array.isArray(req.body?.socialPages)
+        ? req.body.socialPages
+        : [];
+
+      const cfg = getServerConfig();
+      let importedPages = 0;
+      let importedAnomalies = 0;
+
+      for (const rawPage of pagesRaw) {
+        if (!rawPage || typeof rawPage !== 'object') continue;
+        const p = rawPage as Record<string, unknown>;
+        if (!p.id || !p.name || !p.pageUrl) continue;
+        const rawCommune = String(p.commune || '');
+        const commune = LEGACY_COMMUNE_MAP[rawCommune] ?? rawCommune;
+        const circ =
+          commune === 'Mahelma' || commune === 'Rahmania'
+            ? 'sidi_abdallah'
+            : String(p.circonscription || 'sidi_mhamed');
+
+        const info = await db.run(
+          `INSERT INTO social_pages (id, name, handle, platform, page_url, circonscription, commune, focus, active, created_at, source_project)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'scooter')
+           ON CONFLICT (id) DO NOTHING`,
+          [
+            String(p.id),
+            String(p.name),
+            p.handle ? String(p.handle) : null,
+            String(p.platform || 'autre'),
+            String(p.pageUrl),
+            circ,
+            commune,
+            p.focus ? String(p.focus) : null,
+            p.active !== false,
+            String(p.createdAt || '01/11/2026'),
+          ]
+        );
+        if (info.rowCount > 0) importedPages++;
+      }
+
+      for (const rawItem of anomaliesRaw) {
+        if (!rawItem || typeof rawItem !== 'object') continue;
+        const item = rawItem as Record<string, unknown>;
+        if (!item.id || !item.reference) continue;
+
+        const rawCommune = String(item.commune || '');
+        const commune = LEGACY_COMMUNE_MAP[rawCommune] ?? rawCommune;
+        const circonscription =
+          commune === 'Mahelma' || commune === 'Rahmania'
+            ? 'sidi_abdallah'
+            : String(item.circonscription || 'sidi_mhamed');
+        const epic = normalizeEpicCode(String(item.epic || 'ASROUT'));
+        const coords =
+          item.coordinates && typeof item.coordinates === 'object'
+            ? (item.coordinates as { lat?: number; lng?: number })
+            : undefined;
+        const isSocial = Boolean(item.sourcePageId || item.sourceUrl);
+        const rawBefore =
+          typeof item.photoBefore === 'string' ? item.photoBefore : '';
+        const rawAfter =
+          typeof item.photoAfter === 'string' ? item.photoAfter : '';
+
+        const storedBefore = rawBefore.startsWith('data:')
+          ? await saveDataUrlAsPhotoFile(rawBefore, cfg.uploadDir).catch(() => null)
+          : null;
+        const storedAfter = rawAfter.startsWith('data:')
+          ? await saveDataUrlAsPhotoFile(rawAfter, cfg.uploadDir).catch(() => null)
+          : null;
+        const hasBeforePhoto =
+          Boolean(storedBefore) || /^https?:\/\//i.test(rawBefore);
+        const reportNature =
+          item.reportNature === 'interception' ||
+          (Boolean(item.sourceUrl) && !hasBeforePhoto)
+            ? 'interception'
+            : 'signalement';
+
+        const info = await db.run(
+          `INSERT INTO anomalies (
+            id, reference, week, circonscription, commune, type,
+            groupe_ordre, domaine_ordre, domaine_ar, sub_type_ordre, sub_type_ar,
+            priority, epic, status, reported_at, resolved_at, location, notes,
+            lat, lng, place_id, origin, report_nature, source_page_id, source_platform, source_url,
+            photo_before_legacy, photo_after_legacy, created_by, validation_status, source_project
+          ) VALUES (
+            $1, $2, $3, $4, $5, $6,
+            $7, $8, $9, $10, $11,
+            $12, $13, $14, $15, $16, $17, $18,
+            $19, $20, $21, $22, $23, $24, $25, $26,
+            $27, $28, $29, $30, 'scooter'
+          )
+          ON CONFLICT (id) DO NOTHING`,
+          [
+            String(item.id),
+            String(item.reference),
+            String(item.week || 'S48'),
+            circonscription,
+            commune,
+            String(item.type || 'dechets_menagers'),
+            typeof item.groupeOrdre === 'number' ? item.groupeOrdre : null,
+            typeof item.domaineOrdre === 'number' ? item.domaineOrdre : null,
+            item.domaineAr ? String(item.domaineAr) : null,
+            typeof item.subTypeOrdre === 'number' ? item.subTypeOrdre : null,
+            item.subTypeAr ? String(item.subTypeAr) : null,
+            String(item.priority || 'normale'),
+            epic,
+            item.status === 'treated' || item.status === 'in_progress'
+              ? item.status
+              : 'untreated',
+            String(item.reportedAt || '28/11/2026'),
+            item.resolvedAt ? String(item.resolvedAt) : null,
+            String(item.location || commune),
+            String(item.notes || ''),
+            typeof coords?.lat === 'number' ? coords.lat : null,
+            typeof coords?.lng === 'number' ? coords.lng : null,
+            item.placeId ? String(item.placeId) : null,
+            isSocial ? 'reseaux_sociaux' : 'terrain',
+            reportNature,
+            item.sourcePageId ? String(item.sourcePageId) : null,
+            item.sourcePlatform ? String(item.sourcePlatform) : null,
+            item.sourceUrl ? String(item.sourceUrl) : null,
+            !storedBefore && rawBefore && /^https?:\/\//i.test(rawBefore)
+              ? rawBefore
+              : null,
+            !storedAfter && rawAfter && /^https?:\/\//i.test(rawAfter)
+              ? rawAfter
+              : null,
+            req.authUser!.id,
+            item.status === 'treated' ? 'valide' : 'na',
+          ]
+        );
+
+        if (info.rowCount > 0) {
+          importedAnomalies++;
+          if (storedBefore) {
+            await db.run(
+              `INSERT INTO photos (anomaly_id, kind, file_path, mime, size, uploaded_by)
+               VALUES ($1, 'avant', $2, $3, $4, $5)`,
+              [
+                String(item.id),
+                storedBefore.relativeFilePath,
+                storedBefore.mime,
+                storedBefore.size,
+                req.authUser!.id,
+              ]
+            );
+          }
+          if (storedAfter) {
+            await db.run(
+              `INSERT INTO photos (anomaly_id, kind, file_path, mime, size, uploaded_by)
+               VALUES ($1, 'apres', $2, $3, $4, $5)`,
+              [
+                String(item.id),
+                storedAfter.relativeFilePath,
+                storedAfter.mime,
+                storedAfter.size,
+                req.authUser!.id,
+              ]
+            );
+          }
+        }
+      }
+
+      await writeAuditLog(db, {
+        userId: req.authUser!.id,
+        action: 'IMPORT_LEGACY_DATA',
+        entity: 'system',
+        details: { importedAnomalies, importedPages },
+        ip: getClientIp(req),
+      });
+
+      res.json({ importedAnomalies, importedPages });
+    })
+  );
+
+  return router;
+}
