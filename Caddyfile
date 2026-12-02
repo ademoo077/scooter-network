@@ -1,0 +1,30 @@
+{
+	email {$ADMIN_EMAIL}
+	# Pour tester sans risquer le quota Let's Encrypt, décommentez la ligne suivante :
+	# acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+
+	# API + WebSocket (télémétrie) directement vers le backend
+	handle /api/* {
+		reverse_proxy backend:3000
+	}
+
+	# Anciennes photos servies statiquement par le backend
+	handle /uploads/* {
+		reverse_proxy backend:3000
+	}
+
+	# Application React (fichiers statiques servis par Nginx)
+	handle {
+		reverse_proxy frontend:80
+	}
+}

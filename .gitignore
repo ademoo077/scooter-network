@@ -12,6 +12,11 @@ backups/
 .env*
 !.env.example
 
+# secrets de déploiement production
+deploy.env
+deploy.env.local
+!deploy.env.example
+
 # ───────────── artefacts IA Studio / cache local ─────────────
 .aistudio/
 .gmp_cache/
