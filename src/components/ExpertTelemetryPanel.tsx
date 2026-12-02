@@ -24,6 +24,7 @@ import {
   TelemetrySamplePoint,
 } from '../types/anomaly';
 import { api, getFallbackSessionToken } from '../utils/api';
+import { ScooterLogo } from './ScooterLogo';
 import { Button, Card, StatCard } from './ui';
 
 interface ExpertTelemetryPanelProps {
@@ -545,26 +546,28 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span
-                              className={`h-2.5 w-2.5 shrink-0 rounded-full ${meta.dotClass}`}
-                            />
-                            <span className="truncate text-sm font-bold text-ink">
-                              {unit.fullName}
-                            </span>
-                            <span className="font-mono text-[11px] text-muted">
-                              @{unit.username}
-                            </span>
-                            <span className="text-[11px] font-semibold text-muted">
-                              · {meta.label}
-                            </span>
-                            {unit.wsConnected && (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald">
-                                <Smartphone className="h-3 w-3" /> Direct
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <ScooterLogo size="sm" shape="circle" />
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`h-2.5 w-2.5 shrink-0 rounded-full ${meta.dotClass}`}
+                              />
+                              <span className="truncate text-sm font-bold text-ink">
+                                {unit.fullName}
                               </span>
-                            )}
-                          </div>
+                              <span className="font-mono text-[11px] text-muted">
+                                @{unit.username}
+                              </span>
+                              <span className="text-[11px] font-semibold text-muted">
+                                · {meta.label}
+                              </span>
+                              {unit.wsConnected && (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald">
+                                  <Smartphone className="h-3 w-3" /> Direct
+                                </span>
+                              )}
+                            </div>
                           <p className="mt-1 truncate text-[11px] text-muted">
                             {unit.circonscriptions.length > 0
                               ? unit.circonscriptions
@@ -588,6 +591,7 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
                                   : 'GPS en attente'}
                             </span>
                           </p>
+                          </div>
                         </div>
 
                         <div className="flex items-center gap-4">
@@ -650,16 +654,19 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
             {selectedUnit ? (
               <div className="space-y-4">
                 <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-muted">
-                      Unité sélectionnée
-                    </div>
-                    <h4 className="mt-0.5 text-sm font-extrabold text-ink">
-                      {selectedUnit.fullName}
-                    </h4>
-                    <div className="text-[11px] text-muted">
-                      {selectedUnit.sectionName || 'Wilaya d’Alger'} ·{' '}
-                      {selectedUnit.phone || 'Sans téléphone'}
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <ScooterLogo size="md" shape="circle" />
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-muted">
+                        Unité sélectionnée
+                      </div>
+                      <h4 className="mt-0.5 truncate text-sm font-extrabold text-ink">
+                        {selectedUnit.fullName}
+                      </h4>
+                      <div className="truncate text-[11px] text-muted">
+                        {selectedUnit.sectionName || 'Wilaya d’Alger'} ·{' '}
+                        {selectedUnit.phone || 'Sans téléphone'}
+                      </div>
                     </div>
                   </div>
                   <span className="inline-flex items-center gap-1.5 text-xs font-bold text-ink">

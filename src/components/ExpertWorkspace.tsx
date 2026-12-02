@@ -18,6 +18,7 @@ import { FieldTreatmentModal } from './FieldTreatmentModal';
 import { OsMapMarker } from './OsMap';
 import { SatellitePointsNoirsView } from './SatellitePointsNoirsView';
 import { Button, Card, StatCard } from './ui';
+import { SCOOTER_LOGO_SRC } from './ScooterLogo';
 import { WilayaLogo } from './WilayaLogo';
 
 interface ExpertWorkspaceProps {
@@ -77,6 +78,7 @@ export const ExpertWorkspace: React.FC<ExpertWorkspaceProps> = ({
         }`,
         color: u.connectionState === 'offline' ? 'amber' : 'blue',
         badge: 'S',
+        iconUrl: SCOOTER_LOGO_SRC,
       }));
   }, [fleetSnapshot]);
 

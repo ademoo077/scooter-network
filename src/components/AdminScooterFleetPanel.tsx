@@ -31,6 +31,7 @@ import {
   UserRole,
 } from '../types/anomaly';
 import { api, ApiError, ScooterLeaderboardItem } from '../utils/api';
+import { ScooterLogo } from './ScooterLogo';
 
 interface AdminScooterFleetPanelProps {
   users: (UserRecord & { activeAssignments: AssignmentRecord[] })[];
@@ -445,16 +446,18 @@ export const AdminScooterFleetPanel: React.FC<AdminScooterFleetPanelProps> = ({
               >
                 {/* Header */}
                 <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="font-display text-sm font-extrabold text-ink">
-                        {u.fullName}
-                      </span>
-                      <span className="text-muted">·</span>
-                      <span className="font-mono-tabular text-muted">
-                        @{u.username}
-                      </span>
-                    </div>
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <ScooterLogo size="md" shape="circle" />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-display text-sm font-extrabold text-ink">
+                          {u.fullName}
+                        </span>
+                        <span className="text-muted">·</span>
+                        <span className="font-mono-tabular text-muted">
+                          @{u.username}
+                        </span>
+                      </div>
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted">
                       <span>{u.sectionName || 'Sans section'}</span>
                       {u.phone && (
@@ -473,6 +476,7 @@ export const AdminScooterFleetPanel: React.FC<AdminScooterFleetPanelProps> = ({
                       >
                         {u.active ? 'Compte actif' : 'Suspendu'}
                       </span>
+                    </div>
                     </div>
                   </div>
 
