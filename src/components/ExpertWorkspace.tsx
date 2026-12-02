@@ -1,18 +1,25 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   Crosshair,
   Layers3,
   MapPin,
   Radio,
-  ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import { AnomalyRecord } from '../types/anomaly';
+import {
+  AnomalyRecord,
+  ScooterTelemetrySnapshot,
+  ScooterTelemetryUnit,
+} from '../types/anomaly';
+import { ExpertTelemetryPanel } from './ExpertTelemetryPanel';
 import { AnomalyModalPrefill } from './NewAnomalyModal';
 import { FieldTreatmentModal } from './FieldTreatmentModal';
+import { OsMapMarker } from './OsMap';
 import { SatellitePointsNoirsView } from './SatellitePointsNoirsView';
-import { Badge, Button, Card, StatCard } from './ui';
+import { Button, Card, StatCard } from './ui';
+import { SCOOTER_LOGO_SRC } from './ScooterLogo';
+import { WilayaLogo } from './WilayaLogo';
 
 interface ExpertWorkspaceProps {
   weekLabel: string;
@@ -37,6 +44,43 @@ export const ExpertWorkspace: React.FC<ExpertWorkspaceProps> = ({
 }) => {
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [treatmentId, setTreatmentId] = useState<string | null>(null);
+  const [fleetSnapshot, setFleetSnapshot] =
+    useState<ScooterTelemetrySnapshot | null>(null);
+  const [focusedPoint, setFocusedPoint] = useState<{
+    lat: number;
+    lng: number;
+    zoom?: number;
+    seq: number;
+  } | null>(null);
+  const mapCardRef = useRef<HTMLDivElement | null>(null);
+
+  const handleFocusScooter = useCallback((unit: ScooterTelemetryUnit) => {
+    if (!unit.coordinates) return;
+    setFocusedPoint((prev) => ({
+      lat: unit.coordinates!.lat,
+      lng: unit.coordinates!.lng,
+      zoom: 15,
+      seq: (prev?.seq ?? 0) + 1,
+    }));
+    mapCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, []);
+
+  const scooterMapMarkers = useMemo<OsMapMarker[]>(() => {
+    if (!fleetSnapshot) return [];
+    return fleetSnapshot.units
+      .filter((u) => u.coordinates !== null)
+      .map((u) => ({
+        id: `scooter-${u.userId}`,
+        lat: u.coordinates!.lat,
+        lng: u.coordinates!.lng,
+        label: `Scooter ${u.fullName} · ${u.batteryLevel}% · ${u.avgSpeedKmh.toFixed(1)} km/h${
+          u.gpsAccuracyM ? ` · GPS ±${u.gpsAccuracyM} m` : ''
+        }`,
+        color: u.connectionState === 'offline' ? 'amber' : 'blue',
+        badge: 'S',
+        iconUrl: SCOOTER_LOGO_SRC,
+      }));
+  }, [fleetSnapshot]);
 
   const stats = useMemo(() => {
     const withGps = anomalies.filter((a) => a.coordinates).length;
@@ -74,25 +118,25 @@ export const ExpertWorkspace: React.FC<ExpertWorkspaceProps> = ({
       <section className="ui-hero relative overflow-hidden p-5 sm:p-6">
         <div className="pointer-events-none absolute -end-16 -top-20 h-56 w-56 rounded-full bg-primary/20 blur-3xl" />
         <div className="relative flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <Badge tone="primary">
-              <Sparkles className="h-3 w-3" /> Mode expert
-            </Badge>
-            <h2 className="mt-2 text-xl font-extrabold tracking-tight text-ink sm:text-2xl">
-              Localisation &amp; preuves renforcées
-            </h2>
-            <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted">
-              Complétez la position sur carte (détection automatique de la rue),
-              ajoutez la photo APRÈS et enregistrez directement dans la base.
-              Période : {weekLabel}.
-            </p>
+          <div className="flex items-start gap-3">
+            <WilayaLogo size="md" className="hidden sm:inline-flex mt-0.5" />
+            <div>
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-primary">
+                <Sparkles className="h-3.5 w-3.5" /> Supervision terrain &amp; télémétrie
+              </div>
+              <h2 className="mt-1 text-xl font-extrabold tracking-tight text-ink sm:text-2xl">
+                Localisation &amp; preuves renforcées
+              </h2>
+              <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted">
+                Complétez la position sur carte (détection automatique de la rue),
+                ajoutez la photo APRÈS et suivez la flotte scooter en direct.
+                Période : {weekLabel}.
+              </p>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-muted">
-            <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] border border-line bg-surface px-2.5 py-1">
-              <Layers3 className="h-3.5 w-3.5 text-primary" /> CARTO + Esri
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] border border-line bg-surface px-2.5 py-1">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald" /> Sans clé API
+            <span className="inline-flex items-center gap-1.5">
+              <Layers3 className="h-3.5 w-3.5 text-primary" /> CARTO + Esri · OpenStreetMap
             </span>
           </div>
         </div>
@@ -102,7 +146,7 @@ export const ExpertWorkspace: React.FC<ExpertWorkspaceProps> = ({
         <StatCard
           label="Dossiers de la semaine"
           value={stats.total}
-          hint="Toutes lokalités confondues"
+          hint="Toutes localités confondues"
           icon={<Radio className="h-4 w-4" />}
           tone="primary"
           delay={0.02}
@@ -133,13 +177,20 @@ export const ExpertWorkspace: React.FC<ExpertWorkspaceProps> = ({
         />
       </section>
 
-      <div className="grid gap-5 xl:grid-cols-[1.55fr_.85fr]">
+      <ExpertTelemetryPanel
+        onSnapshotChange={setFleetSnapshot}
+        onFocusScooter={handleFocusScooter}
+      />
+
+      <div ref={mapCardRef} className="grid gap-5 xl:grid-cols-[1.55fr_.85fr]">
         <Card className="p-0 overflow-hidden">
           <SatellitePointsNoirsView
             weekLabel={weekLabel}
             anomalies={anomalies}
             focusedAnomalyId={focusedId}
             onClearFocusedAnomaly={() => setFocusedId(null)}
+            extraMarkers={scooterMapMarkers}
+            focusedPoint={focusedPoint}
             onToggleStatus={onToggleStatus}
             onAssignCoordinates={onAssignCoordinates}
             onOpenNewWithLocation={onOpenNewWithLocation}
@@ -157,9 +208,13 @@ export const ExpertWorkspace: React.FC<ExpertWorkspaceProps> = ({
                 {queue.length} dossier(s) nécessitent une position ou une photo.
               </p>
             </div>
-            <Badge tone={queue.length > 0 ? 'amber' : 'emerald'}>
-              {queue.length > 0 ? 'Action requise' : 'À jour'}
-            </Badge>
+            <span
+              className={`text-xs font-bold tabular-nums ${
+                queue.length > 0 ? 'text-amber' : 'text-emerald'
+              }`}
+            >
+              {queue.length > 0 ? `${queue.length} à compléter` : 'À jour'}
+            </span>
           </div>
 
           {queue.length === 0 ? (
@@ -177,12 +232,12 @@ export const ExpertWorkspace: React.FC<ExpertWorkspaceProps> = ({
                     <span className="text-xs font-bold tabular-nums text-ink">
                       {item.reference}
                     </span>
-                    <span className="flex gap-1">
+                    <span className="flex items-center gap-2 text-[11px] font-semibold">
                       {!item.coordinates && (
-                        <Badge tone="amber">GPS manquant</Badge>
+                        <span className="text-amber">GPS manquant</span>
                       )}
                       {!item.photoAfter && (
-                        <Badge tone="ruby">Photo APRÈS</Badge>
+                        <span className="text-ruby">Photo APRÈS</span>
                       )}
                     </span>
                   </div>

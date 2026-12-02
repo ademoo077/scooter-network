@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider } from './context/AuthContext';
 import { TaxonomyProvider } from './context/TaxonomyContext';
 import { I18nProvider } from './i18n';
@@ -14,11 +15,13 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 }
 
 createRoot(document.getElementById('root')!).render(
-  <I18nProvider>
-    <AuthProvider>
-      <TaxonomyProvider>
-        <App />
-      </TaxonomyProvider>
-    </AuthProvider>
-  </I18nProvider>
+  <ErrorBoundary>
+    <I18nProvider>
+      <AuthProvider>
+        <TaxonomyProvider>
+          <App />
+        </TaxonomyProvider>
+      </AuthProvider>
+    </I18nProvider>
+  </ErrorBoundary>
 );

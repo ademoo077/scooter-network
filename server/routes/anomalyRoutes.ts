@@ -133,6 +133,17 @@ const validateSchema = z.object({
   comment: z.string().trim().max(500).optional(),
 });
 
+const qualifyInterceptionSchema = z.object({
+  coordinates: z.object({
+    lat: z.number().min(-90).max(90),
+    lng: z.number().min(-180).max(180),
+  }),
+  placeId: z.string().trim().max(200).optional(),
+  location: z.string().trim().min(2).max(240).optional(),
+  notes: z.string().trim().max(1000).optional(),
+  photoBefore: z.string().optional(),
+});
+
 interface TaxonomyRefInput {
   type: string;
   epic: string;
@@ -454,6 +465,15 @@ export function createAnomalyRouter(db: QueryableDb): Router {
 
       const user = req.authUser!;
       const scope = req.authScope!;
+      const policySettings = await getAppSettings(db);
+      if (user.role === 'scooter' && !policySettings.scooterCanCreateAnomaly) {
+        res.status(403).json({
+          code: 'SCOOTER_CREATE_DISABLED',
+          error:
+            'La création de nouveaux signalements par les scooters est désactivée par l’administrateur.',
+        });
+        return;
+      }
       if (!isLocationInScope(d.circonscription, d.commune, scope)) {
         res.status(403).json({
           code: 'OUT_OF_PERIMETER',
@@ -549,26 +569,56 @@ export function createAnomalyRouter(db: QueryableDb): Router {
       let storedBefore: Awaited<ReturnType<typeof saveDataUrlAsPhotoFile>> = null;
       let storedAfter: Awaited<ReturnType<typeof saveDataUrlAsPhotoFile>> = null;
 
-      if (d.photoBefore) {
-        if (d.photoBefore.startsWith('data:')) {
-          storedBefore = await saveDataUrlAsPhotoFile(d.photoBefore, cfg.uploadDir);
-        } else if (/^https?:\/\//i.test(d.photoBefore)) {
-          legacyBeforeUrl = d.photoBefore;
+      try {
+        if (d.photoBefore) {
+          if (d.photoBefore.startsWith('data:')) {
+            storedBefore = await saveDataUrlAsPhotoFile(d.photoBefore, cfg.uploadDir);
+          } else if (/^https?:\/\//i.test(d.photoBefore)) {
+            legacyBeforeUrl = d.photoBefore;
+          }
         }
-      }
-      if (d.photoAfter) {
-        if (d.photoAfter.startsWith('data:')) {
-          storedAfter = await saveDataUrlAsPhotoFile(d.photoAfter, cfg.uploadDir);
-        } else if (/^https?:\/\//i.test(d.photoAfter)) {
-          legacyAfterUrl = d.photoAfter;
+        if (d.photoAfter) {
+          if (d.photoAfter.startsWith('data:')) {
+            storedAfter = await saveDataUrlAsPhotoFile(d.photoAfter, cfg.uploadDir);
+          } else if (/^https?:\/\//i.test(d.photoAfter)) {
+            legacyAfterUrl = d.photoAfter;
+          }
         }
+      } catch (err) {
+        res.status(400).json({
+          code: 'INVALID_IMAGE',
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Impossible de traiter la photo envoyée.',
+        });
+        return;
       }
 
       const hasBeforePhoto = Boolean(storedBefore || legacyBeforeUrl);
-      const hasSourceLink = Boolean(d.sourceUrl?.trim());
-      const reportNature: ReportNature =
-        d.reportNature ??
-        (hasSourceLink && !hasBeforePhoto ? 'interception' : 'signalement');
+      const effectiveLat = d.coordinates?.lat ?? storedBefore?.exifLat ?? null;
+      const effectiveLng = d.coordinates?.lng ?? storedBefore?.exifLng ?? null;
+      const hasGps = effectiveLat !== null && effectiveLng !== null;
+      const isSocialOrigin =
+        d.origin === 'reseaux_sociaux' ||
+        Boolean(d.sourceUrl?.trim()) ||
+        Boolean(d.sourcePageId);
+      const effectiveOrigin: 'terrain' | 'reseaux_sociaux' = isSocialOrigin
+        ? 'reseaux_sociaux'
+        : 'terrain';
+
+      // Règle métier :
+      // - Anomalie réseaux sociaux sans GPS ou sans photo AVANT (non clôturée) => 'interception' (statut 'untreated')
+      // - Anomalie réseaux sociaux avec GPS + photo AVANT => 'signalement' prêt pour traitement direct
+      const reportNature: ReportNature = isTreated
+        ? 'signalement'
+        : isSocialOrigin
+          ? hasBeforePhoto && hasGps
+            ? 'signalement'
+            : 'interception'
+          : d.reportNature ?? 'signalement';
+      const initialStatus =
+        reportNature === 'interception' && !isTreated ? 'untreated' : d.status;
 
       if (
         user.role !== 'admin' &&
@@ -614,15 +664,15 @@ export function createAnomalyRouter(db: QueryableDb): Router {
           d.subTypeAr ?? null,
           d.priority,
           d.epic,
-          d.status,
+          initialStatus,
           reportedAt,
           isTreated ? reportedAt : null,
           d.location.includes(d.commune) ? d.location : `${d.location}, ${d.commune}`,
           d.notes || 'Signalement enregistré sur la plateforme Wilaya.',
-          d.coordinates?.lat ?? storedBefore?.exifLat ?? null,
-          d.coordinates?.lng ?? storedBefore?.exifLng ?? null,
+          effectiveLat,
+          effectiveLng,
           d.placeId ?? null,
-          d.origin,
+          effectiveOrigin,
           reportNature,
           d.sourcePageId ?? null,
           d.sourcePlatform ?? null,
@@ -673,12 +723,12 @@ export function createAnomalyRouter(db: QueryableDb): Router {
         anomalyId: id,
         userId: user.id,
         event: 'created',
-        toValue: d.status,
+        toValue: initialStatus,
         comment:
           reportNature === 'interception'
-            ? 'Interception via lien sans photo AVANT'
-            : d.origin === 'reseaux_sociaux'
-              ? 'Signalement via réseaux sociaux'
+            ? 'Interception réseaux sociaux (en attente photo AVANT + GPS par le scooter)'
+            : effectiveOrigin === 'reseaux_sociaux'
+              ? 'Signalement réseaux sociaux prêt (photo AVANT + GPS)'
               : 'Signalement terrain',
       });
 
@@ -898,6 +948,8 @@ export function createAnomalyRouter(db: QueryableDb): Router {
         return;
       }
 
+      const settings = await getAppSettings(db);
+
       if (nextStatus === 'treated' && !(user.role === 'admin' && force)) {
         const photoCounts = await db.all<{ kind: 'avant' | 'apres'; cnt: number }>(
           `SELECT kind, COUNT(*)::int AS cnt FROM photos WHERE anomaly_id = $1 GROUP BY kind`,
@@ -910,7 +962,16 @@ export function createAnomalyRouter(db: QueryableDb): Router {
           photoCounts.some((p) => p.kind === 'apres' && p.cnt > 0) ||
           Boolean(row.photo_after_legacy || row.photo_after);
 
-        if (!hasApres) {
+        if (user.role === 'scooter' && row.report_nature === 'interception') {
+          res.status(400).json({
+            code: 'INTERCEPTION_QUALIFICATION_REQUIRED',
+            error:
+              'Veuillez d’abord capter cette interception (photo AVANT + position GPS) pour la transformer en signalement non traité.',
+          });
+          return;
+        }
+
+        if (settings.requireAfterPhoto && !hasApres) {
           res.status(400).json({
             code: 'AFTER_PHOTO_REQUIRED',
             error:
@@ -918,7 +979,7 @@ export function createAnomalyRouter(db: QueryableDb): Router {
           });
           return;
         }
-        if (!hasAvant && user.role === 'scooter') {
+        if (settings.requireBeforePhoto && !hasAvant && user.role === 'scooter') {
           res.status(400).json({
             code: 'BEFORE_PHOTO_REQUIRED',
             error:
@@ -926,9 +987,19 @@ export function createAnomalyRouter(db: QueryableDb): Router {
           });
           return;
         }
+        if (
+          settings.requireGpsOnTreatment &&
+          user.role === 'scooter' &&
+          (row.lat === null || row.lng === null)
+        ) {
+          res.status(400).json({
+            code: 'GPS_REQUIRED_FOR_TREATMENT',
+            error:
+              'Une position GPS valide est exigée par l’administrateur pour clôturer ce traitement.',
+          });
+          return;
+        }
       }
-
-      const settings = await getAppSettings(db);
       const resolvedAt =
         nextStatus === 'treated' ? row.resolved_at || formatTodayFr() : null;
       const treatedBy = nextStatus === 'treated' ? user.id : row.treated_by;
@@ -964,6 +1035,176 @@ export function createAnomalyRouter(db: QueryableDb): Router {
         entity: 'anomaly',
         entityId: row.id,
         details: { from: row.status, to: nextStatus },
+        ip: getClientIp(req),
+      });
+
+      const updated = (await db.get<RawAnomalyRow>(
+        `${ANOMALY_SELECT} WHERE a.id = $1`,
+        [row.id]
+      ))!;
+      const hydrated = await hydrateAnomalies(db, [updated]);
+      res.json({ anomaly: hydrated[0] });
+    })
+  );
+
+  // Qualify an interception on site: capture Photo AVANT + GPS -> becomes Signalement (untreated)
+  router.post(
+    '/anomalies/:id/qualify',
+    requireAuth,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const row = await db.get<RawAnomalyRow>(
+        'SELECT * FROM anomalies WHERE id = $1 AND deleted_at IS NULL',
+        [req.params.id]
+      );
+
+      if (
+        !row ||
+        !isLocationInScope(row.circonscription, row.commune, req.authScope!)
+      ) {
+        res.status(404).json({ code: 'NOT_FOUND', error: 'Anomalie introuvable.' });
+        return;
+      }
+
+      if (!canEditAnomalyContent(req.authUser!, row, req.authScope!)) {
+        res.status(403).json({
+          code: 'LOCKED_AFTER_VALIDATION',
+          error: 'Anomalie déjà validée : qualification impossible.',
+        });
+        return;
+      }
+
+      const policySettings = await getAppSettings(db);
+      if (
+        req.authUser!.role === 'scooter' &&
+        !policySettings.scooterCanQualifyInterception
+      ) {
+        res.status(403).json({
+          code: 'SCOOTER_QUALIFY_DISABLED',
+          error:
+            'La capture d’interceptions par les scooters est désactivée par l’administrateur.',
+        });
+        return;
+      }
+
+      const parsed = qualifyInterceptionSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          code: 'VALIDATION_ERROR',
+          error:
+            parsed.error.issues[0]?.message ||
+            'Position GPS valide et photo AVANT requises.',
+        });
+        return;
+      }
+
+      const d = parsed.data;
+      const cfg = getServerConfig();
+      let storedBefore: Awaited<ReturnType<typeof saveDataUrlAsPhotoFile>> = null;
+      if (d.photoBefore && d.photoBefore.startsWith('data:')) {
+        try {
+          storedBefore = await saveDataUrlAsPhotoFile(d.photoBefore, cfg.uploadDir);
+        } catch (err) {
+          res.status(400).json({
+            code: 'INVALID_IMAGE',
+            error:
+              err instanceof Error
+                ? err.message
+                : 'Impossible de traiter la photo envoyée.',
+          });
+          return;
+        }
+      }
+
+      const existingAvant = await db.all<{ kind: 'avant' | 'apres'; cnt: number }>(
+        `SELECT kind, COUNT(*)::int AS cnt FROM photos WHERE anomaly_id = $1 GROUP BY kind`,
+        [row.id]
+      );
+      const hasAvant =
+        Boolean(storedBefore) ||
+        existingAvant.some((p) => p.kind === 'avant' && p.cnt > 0) ||
+        Boolean(row.photo_before_legacy || row.photo_before);
+
+      if (!hasAvant) {
+        res.status(400).json({
+          code: 'BEFORE_PHOTO_REQUIRED',
+          error:
+            'La photo AVANT est obligatoire pour transformer cette interception en signalement.',
+        });
+        return;
+      }
+
+      if (storedBefore) {
+        await db.run(
+          `INSERT INTO photos (anomaly_id, kind, file_path, mime, size, taken_at, exif_lat, exif_lng, uploaded_by)
+           VALUES ($1, 'avant', $2, $3, $4, $5, $6, $7, $8)`,
+          [
+            row.id,
+            storedBefore.relativeFilePath,
+            storedBefore.mime,
+            storedBefore.size,
+            storedBefore.takenAt,
+            storedBefore.exifLat,
+            storedBefore.exifLng,
+            req.authUser!.id,
+          ]
+        );
+      }
+
+      const nextStatus = row.status === 'treated' ? 'treated' : 'untreated';
+      const nextLocation = d.location?.trim() || row.location || '';
+      const nextNotes = d.notes?.trim() ? d.notes.trim() : row.notes ?? '';
+      const nextPlaceId =
+        d.placeId ??
+        row.place_id ??
+        `osm:${d.coordinates.lat.toFixed(6)},${d.coordinates.lng.toFixed(6)}`;
+      const nextAssigned =
+        row.assigned_to ??
+        (req.authUser!.role === 'scooter' ? req.authUser!.id : null);
+
+      await db.run(
+        `UPDATE anomalies
+         SET report_nature = 'signalement',
+             status = $1,
+             lat = $2,
+             lng = $3,
+             place_id = $4,
+             location = $5,
+             notes = $6,
+             assigned_to = $7,
+             updated_at = now()
+         WHERE id = $8`,
+        [
+          nextStatus,
+          d.coordinates.lat,
+          d.coordinates.lng,
+          nextPlaceId,
+          nextLocation,
+          nextNotes,
+          nextAssigned,
+          row.id,
+        ]
+      );
+
+      await recordAnomalyEvent(db, {
+        anomalyId: row.id,
+        userId: req.authUser!.id,
+        event: 'qualified_signalement',
+        fromValue: row.report_nature ?? 'interception',
+        toValue: 'signalement',
+        comment:
+          'Interception captée sur le terrain (photo AVANT + GPS) → Signalement non traité',
+      });
+
+      await writeAuditLog(db, {
+        userId: req.authUser!.id,
+        action: 'QUALIFY_INTERCEPTION',
+        entity: 'anomaly',
+        entityId: row.id,
+        details: {
+          lat: d.coordinates.lat,
+          lng: d.coordinates.lng,
+          location: nextLocation,
+        },
         ip: getClientIp(req),
       });
 
@@ -1142,6 +1383,7 @@ export function createAnomalyRouter(db: QueryableDb): Router {
       }
 
       res.setHeader('Content-Type', row.mime);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cache-Control', 'private, max-age=300');
       res.sendFile(absPath);
     })

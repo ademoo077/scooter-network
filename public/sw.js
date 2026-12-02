@@ -1,4 +1,4 @@
-const CACHE_NAME = 'wilaya-alger-shell-v1';
+const CACHE_NAME = 'wilaya-alger-shell-v3';
 const SHELL_ASSETS = [
   '/',
   '/manifest.webmanifest',
@@ -6,6 +6,8 @@ const SHELL_ASSETS = [
   '/pwa-192x192.png',
   '/pwa-512x512.png',
   '/apple-touch-icon.png',
+  '/assets/aistudio/image_183cc1f3.png',
+  '/assets/aistudio/053a8185-9356-4249-95c0-fa39a2f24c67_836ac0ca.jpg',
 ];
 
 self.addEventListener('install', (event) => {
@@ -47,8 +49,10 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((res) => {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('/', clone));
+          if (res.ok && res.type === 'basic') {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('/', clone));
+          }
           return res;
         })
         .catch(() => caches.match('/'))

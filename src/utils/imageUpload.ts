@@ -1,6 +1,31 @@
+import exifr from 'exifr';
+
+/**
+ * Extracts GPS coordinates from a camera/gallery photo's EXIF metadata when available.
+ */
+export async function extractExifGps(
+  file: File
+): Promise<{ lat: number; lng: number } | null> {
+  try {
+    const gps = await exifr.gps(file);
+    if (
+      gps &&
+      typeof gps.latitude === 'number' &&
+      typeof gps.longitude === 'number' &&
+      Number.isFinite(gps.latitude) &&
+      Number.isFinite(gps.longitude)
+    ) {
+      return { lat: gps.latitude, lng: gps.longitude };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Reads an uploaded image File and returns a compressed JPEG data URL
- * so before/after treatment photos fit comfortably in localStorage.
+ * so before/after treatment photos fit comfortably in offline storage and uploads.
  */
 export function readImageAsCompressedDataUrl(
   file: File,

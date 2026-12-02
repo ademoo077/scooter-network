@@ -20,6 +20,17 @@ export type OfflineQueuedOp =
       status: AnomalyStatus;
       comment?: string;
       afterPhotoDataUrl?: string;
+    }
+  | {
+      id: string;
+      kind: 'qualify_interception';
+      createdAt: string;
+      anomalyId: string;
+      coordinates: { lat: number; lng: number };
+      placeId?: string;
+      location?: string;
+      notes?: string;
+      beforePhotoDataUrl?: string;
     };
 
 type Listener = (items: OfflineQueuedOp[]) => void;
@@ -76,6 +87,15 @@ export async function enqueueOfflineOp(
         status: AnomalyStatus;
         comment?: string;
         afterPhotoDataUrl?: string;
+      }
+    | {
+        kind: 'qualify_interception';
+        anomalyId: string;
+        coordinates: { lat: number; lng: number };
+        placeId?: string;
+        location?: string;
+        notes?: string;
+        beforePhotoDataUrl?: string;
       }
 ): Promise<OfflineQueuedOp> {
   const entry: OfflineQueuedOp = {
@@ -136,6 +156,14 @@ export async function syncOfflineQueue(): Promise<{
     try {
       if (op.kind === 'create_anomaly') {
         await api.createAnomaly({ ...op.payload, confirmDuplicate: true });
+      } else if (op.kind === 'qualify_interception') {
+        await api.qualifyInterception(op.anomalyId, {
+          coordinates: op.coordinates,
+          placeId: op.placeId,
+          location: op.location,
+          notes: op.notes,
+          photoBefore: op.beforePhotoDataUrl,
+        });
       } else if (op.kind === 'update_status') {
         if (op.afterPhotoDataUrl) {
           const blob = dataUrlToBlob(op.afterPhotoDataUrl);
@@ -211,5 +239,6 @@ export function useOfflineQueue(onSynced?: () => void) {
     pendingCount: pendingOps.length,
     isSyncing,
     triggerSync,
+    removeOfflineOp,
   };
 }

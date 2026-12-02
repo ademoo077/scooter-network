@@ -288,7 +288,7 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
             </span>
           </div>
           <Badge tone={record.status === 'treated' ? 'emerald' : 'amber'}>
-            {record.status === 'treated' ? 'Déjà traitée' : 'En cours de traitement'}
+            {record.status === 'treated' ? 'Déjà traitée' : 'Prêt pour traitement'}
           </Badge>
         </div>
 

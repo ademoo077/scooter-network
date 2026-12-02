@@ -10,6 +10,7 @@ export function asyncHandler<T extends Request = Request>(
 }
 import { AppSettings } from '../src/types/anomaly';
 import { getServerConfig } from './config';
+import { createMemoryDatabase } from './memoryDb';
 import { MIGRATIONS } from './migrations/001_initial';
 import { INITIAL_SOCIAL_PAGES } from './referentiel';
 import { ensureTaxonomySeed } from './taxonomyStore';
@@ -22,6 +23,18 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   maxPhotoMb: 10,
   minPasswordLength: 8,
   sessionHours: 8,
+  scooterCanCreateAnomaly: true,
+  scooterCanQualifyInterception: true,
+  scooterCanEditLocation: true,
+  requireBeforePhoto: true,
+  requireAfterPhoto: true,
+  requireGpsOnTreatment: false,
+  allowOfflineQueue: true,
+  telemetryEnabled: true,
+  telemetryIntervalSec: 25,
+  lowBatteryAlertPct: 20,
+  maxSpeedAlertKmh: 75,
+  defaultScooterSort: 'priority',
 };
 
 export interface QueryableDb {
@@ -85,7 +98,10 @@ function makeQueryable(runner: Pool | PoolClient): QueryableDb {
 
 export function createPgDatabase(connectionString?: string): AppDatabase {
   const targetUrl = connectionString || getServerConfig().databaseUrl;
-  const pool = new Pool({ connectionString: targetUrl });
+  const pool = new Pool({
+    connectionString: targetUrl,
+    connectionTimeoutMillis: 2500,
+  });
   const base = makeQueryable(pool);
 
   return {
@@ -197,7 +213,29 @@ export async function ensureDefaultsAndBaseline(db: AppDatabase): Promise<void> 
 }
 
 export async function openDatabase(connectionString?: string): Promise<AppDatabase> {
-  const db = createPgDatabase(connectionString);
+  const configuredUrl = connectionString || process.env.DATABASE_URL?.trim();
+  let db: AppDatabase;
+
+  if (configuredUrl) {
+    const pgDb = createPgDatabase(configuredUrl);
+    try {
+      await pgDb.get('SELECT 1 AS ok');
+      db = pgDb;
+    } catch (err) {
+      console.warn(
+        '[AI Studio] PostgreSQL unavailable — falling back to in-memory database:',
+        err instanceof Error ? err.message : String(err)
+      );
+      await pgDb.close().catch(() => {});
+      db = createMemoryDatabase();
+    }
+  } else {
+    console.warn(
+      '[AI Studio] DATABASE_URL not configured — using in-memory database (data resets on restart).'
+    );
+    db = createMemoryDatabase();
+  }
+
   await runMigrations(db);
   await ensureDefaultsAndBaseline(db);
   return db;

@@ -11,6 +11,7 @@ export interface OsMapMarker {
   label: string;
   color?: 'red' | 'teal' | 'blue' | 'amber';
   badge?: string;
+  iconUrl?: string;
 }
 
 export interface OsMapHandle {
@@ -152,13 +153,21 @@ export const OsMap = forwardRef<OsMapHandle, OsMapProps>(function OsMap(
     layer.clearLayers();
     for (const marker of markers) {
       const isSelected = marker.id === selectedMarkerId;
-      const icon = L.divIcon({
-        className: 'osm-pin-wrapper',
-        html: `<div class="osm-pin osm-pin--${marker.color ?? 'red'}${isSelected ? ' osm-pin--selected' : ''}">${marker.badge ? `<span>${escapeHtml(String(marker.badge))}</span>` : ''}</div>`,
-        iconSize: [30, 38],
-        iconAnchor: [15, 36],
-        tooltipAnchor: [0, -26],
-      });
+      const icon = marker.iconUrl
+        ? L.divIcon({
+            className: 'osm-pin-wrapper',
+            html: `<div class="osm-pin-avatar osm-pin-avatar--${marker.color ?? 'blue'}${isSelected ? ' osm-pin-avatar--selected' : ''}"><img src="${escapeHtml(marker.iconUrl)}" alt="${escapeHtml(marker.label)}" /></div>`,
+            iconSize: [34, 34],
+            iconAnchor: [17, 17],
+            tooltipAnchor: [0, -18],
+          })
+        : L.divIcon({
+            className: 'osm-pin-wrapper',
+            html: `<div class="osm-pin osm-pin--${marker.color ?? 'red'}${isSelected ? ' osm-pin--selected' : ''}">${marker.badge ? `<span>${escapeHtml(String(marker.badge))}</span>` : ''}</div>`,
+            iconSize: [30, 38],
+            iconAnchor: [15, 36],
+            tooltipAnchor: [0, -26],
+          });
       const leafletMarker = L.marker([marker.lat, marker.lng], { icon });
       leafletMarker.bindTooltip(escapeHtml(marker.label), {
         direction: 'top',

@@ -257,6 +257,43 @@
   box-shadow: 0 0 0 4px rgba(29, 78, 216, 0.22), 0 4px 10px rgba(15, 23, 42, 0.4);
 }
 
+.osm-pin-avatar {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 2.5px solid #1d4ed8;
+  background: #0b1b33;
+  box-shadow: 0 4px 10px rgba(11, 27, 51, 0.42);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.osm-pin-avatar--amber {
+  border-color: #d97706;
+}
+
+.osm-pin-avatar--teal {
+  border-color: #0d9488;
+}
+
+.osm-pin-avatar--red {
+  border-color: #e11d48;
+}
+
+.osm-pin-avatar--selected {
+  transform: scale(1.18);
+  box-shadow: 0 0 0 4px rgba(29, 78, 216, 0.28), 0 6px 14px rgba(11, 27, 51, 0.45);
+}
+
+.osm-pin-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+  display: block;
+}
+
 @media print {
   :root, :root.dark {
     color-scheme: light;

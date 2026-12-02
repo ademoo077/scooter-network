@@ -1,6 +1,6 @@
 {
   "name": "Synthèse Hebdomadaire Environnementale — Wilaya d'Alger",
   "description": "Plateforme de suivi hebdomadaire des anomalies environnementales par circonscription administrative, typologie et EPIC pour la Wilaya d'Alger (16), avec rapport A4 imprimable.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["geolocation", "camera"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

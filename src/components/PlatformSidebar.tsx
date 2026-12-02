@@ -1,5 +1,6 @@
 import React from 'react';
-import { LucideIcon, Plus, ShieldCheck, X } from 'lucide-react';
+import { LucideIcon, Plus, X } from 'lucide-react';
+import { WilayaLogo } from './WilayaLogo';
 import { cx } from './ui';
 
 export interface SidebarNavItem {
@@ -62,10 +63,8 @@ export const PlatformSidebar: React.FC<PlatformSidebarProps> = ({
           open ? 'translate-x-0' : '-translate-x-full'
         )}
       >
-        <div className="flex items-center gap-2 border-b border-line px-4 py-3.5">
-          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] bg-gradient-to-br from-primary-solid to-primary-solid-bright text-white shadow-sm">
-            <ShieldCheck className="h-4 w-4" strokeWidth={1.75} />
-          </span>
+        <div className="flex items-center gap-2.5 border-b border-line px-4 py-3.5">
+          <WilayaLogo size="sm" />
           <div className="min-w-0 flex-1">
             <div className="truncate font-display text-xs font-extrabold text-ink">
               {title}
@@ -132,7 +131,7 @@ export const PlatformSidebar: React.FC<PlatformSidebarProps> = ({
                       <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
                       <span className="flex-1 truncate">{item.label}</span>
                       {item.badge && (
-                        <span className="rounded-[var(--radius-pill)] border border-primary/20 bg-surface px-1.5 py-0.5 text-[9px] font-bold text-primary">
+                        <span className="text-[10px] font-semibold text-muted">
                           {item.badge}
                         </span>
                       )}
