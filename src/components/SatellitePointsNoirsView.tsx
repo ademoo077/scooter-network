@@ -386,6 +386,22 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
     if (collected.length > 0) mapRef.current?.fitBounds(collected);
   };
 
+  // Auto-geocode an initial batch when the map opens with anomalies that have
+  // no GPS coordinates (e.g. imported data), so markers appear without requiring
+  // the user to click "Localiser (+6)" manually.
+  const autoGeocodedRef = useRef(false);
+  useEffect(() => {
+    if (autoGeocodedRef.current) return;
+    if (filteredAnomalies.length === 0 || isLocating) return;
+    const needsGeocoding = filteredAnomalies.some((a) => !getResolvedPoint(a));
+    if (!needsGeocoding) return;
+    autoGeocodedRef.current = true;
+    const timer = window.setTimeout(() => {
+      void handleLocateVisibleBatch();
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [filteredAnomalies, getResolvedPoint, isLocating, handleLocateVisibleBatch]);
+
   const handleFitAlgiers = () => {
     setPerimeterNotice(null);
     mapRef.current?.fitBounds([
