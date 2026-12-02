@@ -9,6 +9,7 @@ import {
   Clock,
   Download,
   ExternalLink,
+  Eye,
   Filter,
   MapPin,
   Plus,
@@ -98,6 +99,7 @@ interface AnomalyRegistryViewProps {
   onToggleStatus: (id: string) => void;
   onDeleteRecord: (id: string) => void;
   onOpenNewModal: () => void;
+  onOpenDetails?: (record: AnomalyRecord) => void;
   onOpenEvidence: (record: AnomalyRecord) => void;
   onExportCsv: () => void;
   onLocateOnSatellite?: (id: string) => void;
@@ -113,6 +115,7 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
   onToggleStatus,
   onDeleteRecord,
   onOpenNewModal,
+  onOpenDetails,
   onOpenEvidence,
   onExportCsv,
   onLocateOnSatellite,
@@ -970,16 +973,36 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
                     const sourcePage = item.sourcePageId
                       ? socialPageMap.get(item.sourcePageId)
                       : undefined;
-                    const hasBefore = Boolean(item.photoBefore);
-                    const hasAfter = Boolean(item.photoAfter);
+                    const hasBefore = Boolean(
+                      item.photosAvant?.[0]?.url || item.photoBefore
+                    );
+                    const hasAfter = Boolean(
+                      item.photosApres?.[0]?.url || item.photoAfter
+                    );
+                    const beforeThumb =
+                      item.photosAvant?.[0]?.url || item.photoBefore;
+                    const afterThumb =
+                      item.photosApres?.[0]?.url || item.photoAfter;
+                    const openRowDetails = () =>
+                      (onOpenDetails ?? onOpenEvidence)(item);
+
                     return (
                       <tr
                         key={item.id}
-                        className="odd:bg-surface even:bg-canvas-soft/40 hover:bg-primary/10/60 transition-colors"
+                        onClick={openRowDetails}
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            openRowDetails();
+                          }
+                        }}
+                        title="Cliquer pour voir tous les détails, localisation et photos Avant / Après"
+                        className="odd:bg-surface even:bg-canvas-soft/40 hover:bg-primary/5 transition-colors cursor-pointer group"
                       >
                         <td className="py-2.5 px-4 font-mono-tabular font-semibold text-ink whitespace-nowrap">
                           <span
-                            className="inline-flex items-center gap-2"
+                            className="inline-flex items-center gap-2 group-hover:text-primary transition-colors"
                             title={`${priorityVisual.label} · Domaine : ${domaineAr}`}
                           >
                             <span
@@ -992,7 +1015,13 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
                         <td className="py-2.5 px-4 whitespace-nowrap">
                           <span
                             title={`${priorityVisual.title} · Domaine : ${domaineAr}`}
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] ${priorityVisual.badgeClass}`}
+                            className={`inline-flex items-center gap-1.5 text-[11px] font-bold ${
+                              priority === 'critique'
+                                ? 'text-ruby'
+                                : priority === 'haute'
+                                  ? 'text-amber'
+                                  : 'text-emerald'
+                            }`}
                           >
                             <span
                               className={`w-2 h-2 rounded-full shrink-0 ${priorityVisual.dotClass.split(' ')[0]}`}
@@ -1002,10 +1031,10 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
                           </span>
                         </td>
                         <td className="py-2.5 px-4">
-                          <div className="font-medium text-ink flex items-center gap-1.5">
+                          <div className="font-semibold text-ink flex items-center gap-1.5">
                             {item.coordinates && (
                               <MapPin
-                                className="w-3 h-3 text-emerald-600 shrink-0"
+                                className="w-3.5 h-3.5 text-emerald shrink-0"
                                 aria-label="Position géolocalisée"
                               />
                             )}
@@ -1016,7 +1045,7 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
                             {item.notes}
                           </div>
                           {isTreated && item.treatedByName && (
-                            <div className="mt-0.5 text-[11px] font-medium text-emerald-700">
+                            <div className="mt-0.5 text-[11px] font-medium text-emerald">
                               {t('treatedBy')} : {item.treatedByName} ·{' '}
                               {formatTreatmentRole(item.treatedByRole, t)} ·{' '}
                               {formatTreatmentDateTime(
@@ -1047,61 +1076,72 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
                           </div>
                         </td>
                         <td className="py-2.5 px-4 whitespace-nowrap">
-                          <div className="space-y-1">
-                            {sourcePage || item.sourceUrl ? (
-                              <div className="flex items-center gap-1.5 text-[11px]">
-                                <Share2 className="w-3 h-3 text-primary shrink-0" />
-                                <span className="font-medium text-ink max-w-[140px] truncate">
-                                  {sourcePage?.name ?? 'Lien social'}
-                                </span>
-                                {item.sourceUrl && (
-                                  <a
-                                    href={item.sourceUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    title="Ouvrir le lien du signalement"
-                                    aria-label={`Ouvrir le lien du signalement ${item.reference}`}
-                                    className="text-primary hover:text-primary-bright"
-                                  >
-                                    <ExternalLink className="w-3 h-3" />
-                                  </a>
+                          <div className="flex items-center gap-2.5">
+                            {(beforeThumb || afterThumb) && (
+                              <div className="flex items-center -space-x-1.5 shrink-0">
+                                {beforeThumb && (
+                                  <img
+                                    src={beforeThumb}
+                                    alt="Avant"
+                                    className="h-7 w-7 rounded-md object-cover ring-2 ring-surface"
+                                  />
+                                )}
+                                {afterThumb && (
+                                  <img
+                                    src={afterThumb}
+                                    alt="Après"
+                                    className="h-7 w-7 rounded-md object-cover ring-2 ring-surface"
+                                  />
                                 )}
                               </div>
-                            ) : (
-                              <span className="text-[11px] text-muted">
-                                Direct terrain
-                              </span>
                             )}
-                            <div className="flex items-center gap-1.5 text-[10px] font-medium">
-                              <span
-                                className={`px-1.5 py-0.5 rounded font-bold ${
-                                  item.reportNature === 'interception'
-                                    ? 'bg-amber-100 text-amber-800'
-                                    : 'bg-emerald-100 text-emerald-800'
-                                }`}
-                              >
-                                {item.reportNature === 'interception'
-                                  ? t('natureInterception')
-                                  : t('natureSignalement')}
-                              </span>
-                              <span
-                                className={`px-1.5 py-0.5 rounded ${
-                                  hasBefore
-                                    ? 'bg-rose-50 text-ruby'
-                                    : 'bg-canvas-soft text-muted'
-                                }`}
-                              >
-                                Avant {hasBefore ? '✓' : '—'}
-                              </span>
-                              <span
-                                className={`px-1.5 py-0.5 rounded ${
-                                  hasAfter
-                                    ? 'bg-teal-50 text-emerald'
-                                    : 'bg-canvas-soft text-muted'
-                                }`}
-                              >
-                                Après {hasAfter ? '✓' : '—'}
-                              </span>
+                            <div className="space-y-0.5">
+                              {sourcePage || item.sourceUrl ? (
+                                <div className="flex items-center gap-1.5 text-[11px]">
+                                  <Share2 className="w-3 h-3 text-primary shrink-0" />
+                                  <span className="font-medium text-ink max-w-[130px] truncate">
+                                    {sourcePage?.name ?? 'Lien social'}
+                                  </span>
+                                  {item.sourceUrl && (
+                                    <a
+                                      href={item.sourceUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={(e) => e.stopPropagation()}
+                                      title="Ouvrir le lien du signalement"
+                                      aria-label={`Ouvrir le lien du signalement ${item.reference}`}
+                                      className="text-primary hover:text-primary-bright"
+                                    >
+                                      <ExternalLink className="w-3 h-3" />
+                                    </a>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-[11px] text-muted">
+                                  Direct terrain
+                                </span>
+                              )}
+                              <div className="flex items-center gap-1.5 text-[10px] font-semibold">
+                                <span
+                                  className={
+                                    item.reportNature === 'interception'
+                                      ? 'text-amber'
+                                      : 'text-emerald'
+                                  }
+                                >
+                                  {item.reportNature === 'interception'
+                                    ? t('natureInterception')
+                                    : t('natureSignalement')}
+                                </span>
+                                <span className="text-muted">·</span>
+                                <span className={hasBefore ? 'text-ruby' : 'text-muted'}>
+                                  Avant {hasBefore ? '✓' : '—'}
+                                </span>
+                                <span className="text-muted">·</span>
+                                <span className={hasAfter ? 'text-emerald' : 'text-muted'}>
+                                  Après {hasAfter ? '✓' : '—'}
+                                </span>
+                              </div>
                             </div>
                           </div>
                         </td>
@@ -1112,7 +1152,7 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
                               item.epic === 'COMMUNES'
                                 ? 'font-arabic'
                                 : 'font-mono-tabular'
-                            } text-[11px] font-semibold text-primary bg-primary/10 px-1.5 py-0.5 rounded`}
+                            } text-[11px] font-bold text-primary`}
                           >
                             {getEpicDisplayCode(item.epic)}
                           </span>
@@ -1120,21 +1160,33 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
                         <td className="py-2.5 px-4 font-mono-tabular text-muted whitespace-nowrap">
                           {item.reportedAt}
                           {item.reportedAt === todayFr && (
-                            <span className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
-                              {t('today')}
+                            <span className="ml-1.5 text-[10px] font-bold text-emerald">
+                              · {t('today')}
                             </span>
                           )}
                         </td>
-                        <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                        <td
+                          className="py-2.5 px-4 text-right whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           <div className="inline-flex items-center justify-end gap-1.5">
                             <button
                               type="button"
+                              onClick={openRowDetails}
+                              title="Ouvrir la fiche détaillée"
+                              aria-label={`Détails ${item.reference}`}
+                              className="p-1.5 rounded text-muted hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => onOpenEvidence(item)}
-                              title="Gérer lien & photos Avant / Après"
+                              title="Modifier preuves Avant / Après"
                               aria-label={`Photos Avant / Après ${item.reference}`}
                               className={`p-1.5 rounded transition-colors cursor-pointer ${
                                 hasBefore || hasAfter
-                                  ? 'text-emerald bg-teal-50 hover:bg-teal-100'
+                                  ? 'text-emerald bg-emerald/10 hover:bg-emerald/15'
                                   : 'text-muted hover:text-primary hover:bg-primary/10'
                               }`}
                             >
@@ -1156,10 +1208,10 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
                               onClick={() => onToggleStatus(item.id)}
                               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-control)] text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
                                 isTreated
-                                  ? 'bg-teal-50 border-teal-200 text-emerald hover:bg-teal-100'
+                                  ? 'bg-emerald/10 border-emerald/25 text-emerald hover:bg-emerald/15'
                                   : isInProgress
-                                    ? 'bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100'
-                                    : 'bg-rose-50 border-rose-200 text-ruby hover:bg-rose-100'
+                                    ? 'bg-amber/10 border-amber/25 text-amber hover:bg-amber/15'
+                                    : 'bg-ruby/10 border-ruby/25 text-ruby hover:bg-ruby/15'
                               }`}
                             >
                               {isTreated ? (
@@ -1185,7 +1237,7 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
                                 onClick={() => onDeleteRecord(item.id)}
                                 title="Supprimer ce signalement"
                                 aria-label="Supprimer ce signalement"
-                                className="p-1.5 text-muted hover:text-ruby hover:bg-rose-50 rounded transition-colors cursor-pointer"
+                                className="p-1.5 text-muted hover:text-ruby hover:bg-ruby/10 rounded transition-colors cursor-pointer"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>

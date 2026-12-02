@@ -242,6 +242,18 @@ export interface AppSettings {
   maxPhotoMb: number;
   minPasswordLength: number;
   sessionHours: number;
+  scooterCanCreateAnomaly: boolean;
+  scooterCanQualifyInterception: boolean;
+  scooterCanEditLocation: boolean;
+  requireBeforePhoto: boolean;
+  requireAfterPhoto: boolean;
+  requireGpsOnTreatment: boolean;
+  allowOfflineQueue: boolean;
+  telemetryEnabled: boolean;
+  telemetryIntervalSec: number;
+  lowBatteryAlertPct: number;
+  maxSpeedAlertKmh: number;
+  defaultScooterSort: 'priority' | 'nearest';
 }
 
 export interface AnomalyRecord {
@@ -432,6 +444,12 @@ export type FilterDimension =
 
 export type TelemetryConnectionState = 'online' | 'charging' | 'idle' | 'offline';
 export type TelemetrySignalQuality = 'good' | 'fair' | 'poor' | 'none';
+export type TelemetryGpsStatus =
+  | 'granted'
+  | 'prompt'
+  | 'denied'
+  | 'unavailable'
+  | 'unknown';
 
 export interface TelemetrySamplePoint {
   ts: string;
@@ -458,6 +476,9 @@ export interface ScooterTelemetryUnit {
   wsConnected: boolean;
   signalQuality: TelemetrySignalQuality;
   coordinates: { lat: number; lng: number } | null;
+  gpsStatus?: TelemetryGpsStatus;
+  gpsAccuracyM?: number | null;
+  gpsUpdatedAt?: string | null;
   source: 'device' | 'fleet';
   lastSeenAt: string;
   updatedAt: string;

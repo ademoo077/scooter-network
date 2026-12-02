@@ -1,25 +1,33 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   AlertTriangle,
   ArrowUpDown,
+  BatteryCharging,
+  BatteryFull,
+  BatteryLow,
   Camera,
   CheckCircle2,
   Clock,
+  Compass,
   Crosshair,
   ExternalLink,
+  Gauge,
   ListChecks,
   Loader2,
   Map as MapIcon,
+  MapPin,
   Navigation,
-  Play,
   Plus,
   Search,
   Send,
+  Share2,
   ShieldAlert,
   User,
-  Wrench,
+  Wifi,
+  WifiOff,
   X,
+  Zap,
 } from 'lucide-react';
 import { CIRCONSCRIPTIONS, WEEKS } from '../data/anomaliesData';
 import {
@@ -28,6 +36,7 @@ import {
 } from '../data/anomalyTaxonomy';
 import { useAuth } from '../context/AuthContext';
 import { useTaxonomy } from '../context/TaxonomyContext';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useScooterTelemetryReporter } from '../hooks/useScooterTelemetryReporter';
 import { useI18n } from '../i18n';
 import {
@@ -61,7 +70,8 @@ import { SatellitePointsNoirsView } from './SatellitePointsNoirsView';
 import { ScooterProfileTab } from './scooter/ScooterProfileTab';
 
 export type ScooterTab = 'todo' | 'perimeter' | 'mine' | 'map' | 'profile';
-type TodoQuickFilter = 'all' | 'urgent' | 'in_progress' | 'rejected';
+type TodoQuickFilter = 'all' | 'interceptions' | 'ready' | 'urgent' | 'rejected';
+type MineValidationFilter = 'all' | 'en_attente' | 'valide' | 'rejete';
 type SortMode = 'priority' | 'nearest';
 
 interface ScooterWorkspaceProps {
@@ -101,8 +111,8 @@ function formatDistance(meters: number): string {
 function priorityRank(item: AnomalyRecord): number {
   if (item.validationStatus === 'rejete') return 0;
   if (item.priority === 'critique') return 1;
-  if (item.status === 'in_progress') return 2;
-  if (item.priority === 'haute') return 3;
+  if (item.priority === 'haute') return 2;
+  if ((item.reportNature ?? 'signalement') !== 'interception') return 3;
   return 4;
 }
 
@@ -119,12 +129,29 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
   canExitPreview = false,
   onExitPreview,
 }) => {
-  const { user, scope } = useAuth();
+  const { user, scope, settings } = useAuth();
   const { groups, domains, epics } = useTaxonomy();
-  const { lang, t, formatStatus, formatValidation } = useI18n();
+  const { lang, t, formatValidation } = useI18n();
+  const online = useOnlineStatus();
   const reduceMotion = useReducedMotion();
 
-  useScooterTelemetryReporter(user?.role === 'scooter');
+  const canCreate =
+    user?.role !== 'scooter' || (settings?.scooterCanCreateAnomaly ?? true);
+  const canQualify =
+    user?.role !== 'scooter' ||
+    (settings?.scooterCanQualifyInterception ?? true);
+  const canEditLocation =
+    user?.role !== 'scooter' || (settings?.scooterCanEditLocation ?? true);
+  const requireBeforePhoto = settings?.requireBeforePhoto ?? true;
+  const requireAfterPhoto = settings?.requireAfterPhoto ?? true;
+  const requireGpsOnTreatment = settings?.requireGpsOnTreatment ?? false;
+  const allowOfflineQueue = settings?.allowOfflineQueue ?? true;
+  const lowBatteryAlertPct = settings?.lowBatteryAlertPct ?? 20;
+
+  const deviceTelemetry = useScooterTelemetryReporter(
+    user?.role === 'scooter' && (settings?.telemetryEnabled ?? true),
+    settings?.telemetryIntervalSec ?? 25
+  );
 
   const [internalTab, setInternalTab] = useState<ScooterTab>('todo');
   const tab = activeTab ?? internalTab;
@@ -134,14 +161,40 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
   };
 
   const [search, setSearch] = useState('');
+  const [communeFilter, setCommuneFilter] = useState<string>('all');
   const [natureFilter, setNatureFilter] = useState<'all' | ReportNature>('all');
   const [quickFilter, setQuickFilter] = useState<TodoQuickFilter>('all');
-  const [sortMode, setSortMode] = useState<SortMode>('priority');
+  const [mineStatusFilter, setMineStatusFilter] =
+    useState<MineValidationFilter>('all');
+  const [sortMode, setSortMode] = useState<SortMode>(
+    settings?.defaultScooterSort ?? 'priority'
+  );
+  const sortInitializedRef = useRef(false);
   const [userGps, setUserGps] = useState<{ lat: number; lng: number } | null>(
     null
   );
   const [gpsBusy, setGpsBusy] = useState(false);
   const [gpsNotice, setGpsNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!sortInitializedRef.current && settings?.defaultScooterSort) {
+      setSortMode(settings.defaultScooterSort);
+      sortInitializedRef.current = true;
+    }
+  }, [settings?.defaultScooterSort]);
+
+  useEffect(() => {
+    if (deviceTelemetry.lat !== null && deviceTelemetry.lng !== null) {
+      setUserGps({ lat: deviceTelemetry.lat, lng: deviceTelemetry.lng });
+    }
+  }, [deviceTelemetry.lat, deviceTelemetry.lng]);
+
+  const [mapFocusPoint, setMapFocusPoint] = useState<{
+    lat: number;
+    lng: number;
+    zoom?: number;
+    seq: number;
+  } | null>(null);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(initialOpenCreate);
@@ -149,15 +202,29 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     null
   );
 
-  // Detail modal state
+  // Detail & qualification modal state
   const [events, setEvents] = useState<AnomalyEventRecord[]>([]);
   const [eventsLoading, setEventsLoading] = useState(false);
   const [afterFile, setAfterFile] = useState<File | null>(null);
   const [afterPreview, setAfterPreview] = useState<string | null>(null);
   const [statusComment, setStatusComment] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
-  const [quickBusyId, setQuickBusyId] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
+
+  // Interception qualification state (Photo AVANT + GPS -> Signalement non traité)
+  const [qualifyBeforePreview, setQualifyBeforePreview] = useState<string | null>(
+    null
+  );
+  const [qualifyCoords, setQualifyCoords] = useState<
+    { lat: number; lng: number } | undefined
+  >(undefined);
+  const [qualifyPlaceId, setQualifyPlaceId] = useState<string | undefined>(
+    undefined
+  );
+  const [qualifyLocation, setQualifyLocation] = useState('');
+  const [qualifyGpsBusy, setQualifyGpsBusy] = useState(false);
+  const [qualifyGpsStatus, setQualifyGpsStatus] = useState<string | null>(null);
+  const [qualifyShowMap, setQualifyShowMap] = useState(false);
 
   // Create sheet state
   const allowedCircs = useMemo(() => {
@@ -289,15 +356,31 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
       setAfterFile(null);
       setAfterPreview(null);
       setStatusComment('');
+      setQualifyBeforePreview(null);
+      setQualifyCoords(undefined);
+      setQualifyPlaceId(undefined);
+      setQualifyLocation('');
+      setQualifyGpsStatus(null);
+      setQualifyShowMap(false);
       return;
     }
+    setQualifyBeforePreview(null);
+    setQualifyCoords(selectedAnomaly.coordinates);
+    setQualifyPlaceId(selectedAnomaly.placeId);
+    setQualifyLocation(selectedAnomaly.location || '');
+    setQualifyGpsStatus(
+      selectedAnomaly.coordinates
+        ? `GPS existant : ${selectedAnomaly.coordinates.lat.toFixed(5)}, ${selectedAnomaly.coordinates.lng.toFixed(5)}`
+        : null
+    );
+    setQualifyShowMap(false);
     setEventsLoading(true);
     api
       .getAnomalyEvents(selectedAnomaly.id)
       .then((res) => setEvents(res.events))
       .catch(() => setEvents([]))
       .finally(() => setEventsLoading(false));
-  }, [selectedAnomaly]);
+  }, [selectedAnomaly?.id]);
 
   const rejectedAlerts = useMemo(
     () =>
@@ -320,14 +403,60 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     return map;
   }, [anomalies, userGps]);
 
+  const availableCommunes = useMemo(() => {
+    const set = new Set<string>();
+    if (scope && !scope.all) {
+      scope.communes.forEach((c) => set.add(c));
+    }
+    anomalies.forEach((a) => {
+      if (a.commune) set.add(a.commune);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'fr'));
+  }, [scope, anomalies]);
+
+  const perimeterStats = useMemo(() => {
+    return availableCommunes.map((com) => {
+      const items = anomalies.filter((a) => a.commune === com);
+      const interceptions = items.filter(
+        (a) =>
+          (a.reportNature ?? 'signalement') === 'interception' &&
+          a.status !== 'treated'
+      ).length;
+      const ready = items.filter(
+        (a) =>
+          (a.reportNature ?? 'signalement') !== 'interception' &&
+          a.status !== 'treated'
+      ).length;
+      const treated = items.filter((a) => a.status === 'treated').length;
+      const total = items.length;
+      const rate = total > 0 ? Math.round((treated / total) * 100) : 100;
+      return { commune: com, total, interceptions, ready, treated, rate };
+    });
+  }, [availableCommunes, anomalies]);
+
+  const mineStats = useMemo(() => {
+    const mine = anomalies.filter(
+      (a) => a.treatedBy === user?.id || a.createdBy === user?.id
+    );
+    return {
+      total: mine.length,
+      pending: mine.filter((a) => a.validationStatus === 'en_attente').length,
+      validated: mine.filter((a) => a.validationStatus === 'valide').length,
+      rejected: mine.filter((a) => a.validationStatus === 'rejete').length,
+    };
+  }, [anomalies, user?.id]);
+
   const visibleAnomalies = useMemo(() => {
     const q = search.trim().toLowerCase();
     const filtered = anomalies.filter((a) => {
+      if (communeFilter !== 'all' && a.commune !== communeFilter) return false;
       if (tab === 'todo' && a.status === 'treated') return false;
-      if (tab === 'todo' && quickFilter === 'urgent') {
+      if (tab === 'todo' && quickFilter === 'interceptions') {
+        if ((a.reportNature ?? 'signalement') !== 'interception') return false;
+      } else if (tab === 'todo' && quickFilter === 'ready') {
+        if ((a.reportNature ?? 'signalement') === 'interception') return false;
+      } else if (tab === 'todo' && quickFilter === 'urgent') {
         if (a.priority !== 'critique' && a.priority !== 'haute') return false;
-      } else if (tab === 'todo' && quickFilter === 'in_progress') {
-        if (a.status !== 'in_progress') return false;
       } else if (tab === 'todo' && quickFilter === 'rejected') {
         if (a.validationStatus !== 'rejete') return false;
       }
@@ -338,12 +467,14 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
       ) {
         return false;
       }
-      if (
-        tab === 'mine' &&
-        a.treatedBy !== user?.id &&
-        a.createdBy !== user?.id
-      ) {
-        return false;
+      if (tab === 'mine') {
+        if (a.treatedBy !== user?.id && a.createdBy !== user?.id) return false;
+        if (
+          mineStatusFilter !== 'all' &&
+          a.validationStatus !== mineStatusFilter
+        ) {
+          return false;
+        }
       }
       if (q) {
         const hay =
@@ -368,8 +499,10 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     return sorted;
   }, [
     anomalies,
+    communeFilter,
     tab,
     quickFilter,
+    mineStatusFilter,
     natureFilter,
     user?.id,
     search,
@@ -380,39 +513,56 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
 
   const counts = useMemo(() => {
     const total = anomalies.length;
-    const todo = anomalies.filter((a) => a.status !== 'treated').length;
-    const inProg = anomalies.filter((a) => a.status === 'in_progress').length;
+    const todoList = anomalies.filter((a) => a.status !== 'treated');
+    const todo = todoList.length;
+    const interceptions = todoList.filter(
+      (a) => (a.reportNature ?? 'signalement') === 'interception'
+    ).length;
+    const readyTodo = todo - interceptions;
     const treated = anomalies.filter((a) => a.status === 'treated').length;
     const rate = total > 0 ? Math.round((treated / total) * 100) : 0;
-    return { total, todo, inProg, treated, rate };
+    return { total, todo, interceptions, readyTodo, treated, rate };
   }, [anomalies]);
 
-  const requestNearestGps = () => {
-    if (!navigator.geolocation) {
-      setGpsNotice('Géolocalisation indisponible sur cet appareil.');
-      return;
-    }
+  const nextRecommended =
+    tab === 'todo' && visibleAnomalies.length > 0 ? visibleAnomalies[0] : null;
+
+  const activateLiveGps = async (options?: {
+    sortByNearest?: boolean;
+    focusMap?: boolean;
+  }) => {
     setGpsBusy(true);
     setGpsNotice(null);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const next = {
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-        };
-        setUserGps(next);
+    const fix = await deviceTelemetry.requestGpsNow();
+    setGpsBusy(false);
+    if (fix) {
+      setUserGps(fix);
+      if (options?.sortByNearest) {
         setSortMode('nearest');
-        setGpsBusy(false);
-        if (!isInAlgiers(next)) {
-          setGpsNotice('Position détectée hors Wilaya d’Alger — tri par proximité actif.');
-        }
-      },
-      () => {
-        setGpsBusy(false);
-        setGpsNotice('Accès GPS refusé ou indisponible.');
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
+      }
+      if (options?.focusMap) {
+        setMapFocusPoint((prev) => ({
+          lat: fix.lat,
+          lng: fix.lng,
+          zoom: 16,
+          seq: (prev?.seq ?? 0) + 1,
+        }));
+      }
+      if (!isInAlgiers(fix)) {
+        setGpsNotice(
+          'Position détectée hors Wilaya d’Alger — suivi et tri par proximité actifs.'
+        );
+      }
+      return fix;
+    }
+    setGpsNotice(
+      deviceTelemetry.gpsError || 'Accès GPS refusé ou indisponible.'
     );
+    return null;
+  };
+
+  const requestNearestGps = () => {
+    void activateLiveGps({ sortByNearest: true });
   };
 
   const applyDetectedCoordinates = async (lat: number, lng: number) => {
@@ -509,11 +659,33 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     handleDomainChange(1);
   };
 
+  const openCreateSheet = () => {
+    if (!canCreate) {
+      setActionMsg(
+        'La création de signalements par les scooters est désactivée par l’administration.'
+      );
+      return;
+    }
+    setShowCreate(true);
+  };
+
   const submitNewAnomaly = async (confirmDuplicate = false) => {
     setCreateError(null);
     setDuplicateWarning(null);
+    if (!canCreate) {
+      setCreateError(
+        'La création de signalements par les scooters est désactivée par l’administration.'
+      );
+      return;
+    }
     if (!commune || !location.trim()) {
       setCreateError('Veuillez renseigner la commune et le lieu précis.');
+      return;
+    }
+    if (requireBeforePhoto && captureOrigin === 'terrain' && !beforePreview) {
+      setCreateError(
+        'La photo AVANT est requise par les règles de l’administration.'
+      );
       return;
     }
 
@@ -552,6 +724,12 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     setCreateBusy(true);
     try {
       if (!navigator.onLine) {
+        if (!allowOfflineQueue) {
+          setCreateError(
+            'Le mode hors ligne est désactivé par l’administration. Rétablissez la connexion.'
+          );
+          return;
+        }
         await enqueueOfflineOp({ kind: 'create_anomaly', payload });
         setShowCreate(false);
         resetCreateForm();
@@ -577,6 +755,10 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
         setDuplicateWarning(err.message);
       } else if (err instanceof ApiError) {
         setCreateError(err.message);
+      } else if (!allowOfflineQueue) {
+        setCreateError(
+          'Réseau instable et file hors ligne désactivée par l’administration.'
+        );
       } else {
         await enqueueOfflineOp({ kind: 'create_anomaly', payload });
         setShowCreate(false);
@@ -588,47 +770,154 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     }
   };
 
-  const quickStartIntervention = async (
-    e: React.MouseEvent,
-    item: AnomalyRecord
-  ) => {
-    e.stopPropagation();
-    setQuickBusyId(item.id);
-    setActionMsg(null);
+  const applyQualifyCoordinates = async (lat: number, lng: number) => {
+    setQualifyCoords({ lat, lng });
+    setQualifyPlaceId(`osm:${lat.toFixed(6)},${lng.toFixed(6)}`);
+    setQualifyGpsStatus('Position GPS détectée · lecture de la rue…');
     try {
+      const reverse = await reverseGeocodeOsm(lat, lng);
+      const street = formatOsmStreet(reverse);
+      if (street) {
+        setQualifyLocation(street);
+      }
+      setQualifyGpsStatus(
+        street
+          ? `GPS + rue : ${street}`
+          : `GPS ${lat.toFixed(5)}, ${lng.toFixed(5)}`
+      );
+    } catch {
+      setQualifyGpsStatus(`GPS ${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+    }
+  };
+
+  const locateForQualify = () => {
+    if (!navigator.geolocation) {
+      setQualifyGpsStatus('Géolocalisation indisponible sur cet appareil.');
+      return;
+    }
+    setQualifyGpsBusy(true);
+    setQualifyGpsStatus('Lecture de la position GPS…');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude } = pos.coords;
+        setQualifyGpsBusy(false);
+        if (!isInAlgiers({ lat: latitude, lng: longitude })) {
+          setQualifyGpsStatus('Position hors Wilaya d’Alger (16).');
+          return;
+        }
+        void applyQualifyCoordinates(latitude, longitude);
+      },
+      () => {
+        setQualifyGpsBusy(false);
+        setQualifyGpsStatus('Position GPS refusée ou indisponible.');
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  const handleQualifyBeforeFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const [compressed, exifGps] = await Promise.all([
+      readImageAsCompressedDataUrl(file, 1280, 0.82),
+      extractExifGps(file),
+    ]);
+    setQualifyBeforePreview(compressed);
+    if (exifGps && !qualifyCoords && isInAlgiers(exifGps)) {
+      void applyQualifyCoordinates(exifGps.lat, exifGps.lng);
+    }
+  };
+
+  const handleQualifySubmit = async () => {
+    if (!selectedAnomaly) return;
+    setActionMsg(null);
+    if (!canQualify) {
+      setActionMsg(
+        'La capture d’interceptions est désactivée par l’administration.'
+      );
+      return;
+    }
+    const hasBefore = Boolean(
+      qualifyBeforePreview ||
+        selectedAnomaly.photosAvant?.[0]?.url ||
+        selectedAnomaly.photoBefore
+    );
+    if (!hasBefore) {
+      setActionMsg(
+        'Ajoutez la photo AVANT pour capter cette interception sur le terrain.'
+      );
+      return;
+    }
+    if (!qualifyCoords) {
+      setActionMsg(
+        'Activez ou sélectionnez la position GPS avant de convertir en signalement.'
+      );
+      return;
+    }
+
+    setActionBusy(true);
+    try {
+      const cleanLocation =
+        qualifyLocation.trim() || selectedAnomaly.location || '';
       if (!navigator.onLine) {
+        if (!allowOfflineQueue) {
+          setActionMsg(
+            'Le mode hors ligne est désactivé par l’administration : connexion requise.'
+          );
+          return;
+        }
         await enqueueOfflineOp({
-          kind: 'update_status',
-          anomalyId: item.id,
-          status: 'in_progress',
-          comment: 'Prise en charge scooter démarrée hors ligne.',
+          kind: 'qualify_interception',
+          anomalyId: selectedAnomaly.id,
+          coordinates: qualifyCoords,
+          placeId: qualifyPlaceId,
+          location: cleanLocation,
+          beforePhotoDataUrl: qualifyBeforePreview || undefined,
         });
         setActionMsg(
-          `${item.reference} passé en cours hors ligne (sync auto).`
+          'Capture d’interception enregistrée hors ligne (sync auto dès le retour réseau).'
         );
+        setSelectedId(null);
         return;
       }
-      await api.updateAnomalyStatus(
-        item.id,
-        'in_progress',
-        'Intervention scooter démarrée sur le terrain.'
-      );
+
+      await api.qualifyInterception(selectedAnomaly.id, {
+        coordinates: qualifyCoords,
+        placeId: qualifyPlaceId,
+        location: cleanLocation,
+        photoBefore: qualifyBeforePreview || undefined,
+      });
       await onRefresh();
-      setActionMsg(`${item.reference} passé en cours d'intervention.`);
+      setQualifyBeforePreview(null);
+      setActionMsg(
+        'Interception captée et enregistrée comme Signalement non traité ! Vous pouvez maintenant ajouter la photo APRÈS pour traiter.'
+      );
     } catch (err) {
       setActionMsg(
         err instanceof ApiError
           ? err.message
-          : 'Impossible de démarrer l’intervention.'
+          : 'Impossible de convertir cette interception.'
       );
     } finally {
-      setQuickBusyId(null);
+      setActionBusy(false);
     }
   };
 
   const handleStatusUpdate = async (nextStatus: AnomalyStatus) => {
     if (!selectedAnomaly) return;
     setActionMsg(null);
+
+    if (
+      nextStatus === 'treated' &&
+      (selectedAnomaly.reportNature ?? 'signalement') === 'interception'
+    ) {
+      setActionMsg(
+        'Captez d’abord l’interception (photo AVANT + GPS) pour la transformer en signalement non traité.'
+      );
+      return;
+    }
 
     const hasExistingAfter = Boolean(
       selectedAnomaly.photoAfter ||
@@ -637,12 +926,25 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
 
     if (
       nextStatus === 'treated' &&
+      requireAfterPhoto &&
       !hasExistingAfter &&
       !afterFile &&
       !afterPreview
     ) {
       setActionMsg(
-        'Une photo APRÈS intervention est obligatoire pour marquer Traitée.'
+        'Une photo APRÈS intervention est obligatoire pour valider le traitement.'
+      );
+      return;
+    }
+
+    const hasGps = Boolean(
+      selectedAnomaly.coordinates ||
+        userGps ||
+        (deviceTelemetry.lat !== null && deviceTelemetry.lng !== null)
+    );
+    if (nextStatus === 'treated' && requireGpsOnTreatment && !hasGps) {
+      setActionMsg(
+        'L’administration exige une position GPS active pour valider ce traitement.'
       );
       return;
     }
@@ -650,6 +952,12 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     setActionBusy(true);
     try {
       if (!navigator.onLine) {
+        if (!allowOfflineQueue) {
+          setActionMsg(
+            'Le mode hors ligne est désactivé par l’administration : connexion requise.'
+          );
+          return;
+        }
         await enqueueOfflineOp({
           kind: 'update_status',
           anomalyId: selectedAnomaly.id,
@@ -658,7 +966,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
           afterPhotoDataUrl: afterPreview || undefined,
         });
         setActionMsg(
-          'Intervention enregistrée hors ligne (synchronisation auto dès connexion).'
+          'Traitement enregistré hors ligne (synchronisation auto dès connexion).'
         );
         setSelectedId(null);
         return;
@@ -677,9 +985,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
       setAfterPreview(null);
       setStatusComment('');
       setActionMsg(
-        nextStatus === 'treated'
-          ? 'Anomalie marquée Traitée et envoyée en validation au Chef de Section.'
-          : 'Statut mis à jour en En cours.'
+        'Traitement enregistré et transmis au Chef de Section pour validation.'
       );
     } catch (err) {
       setActionMsg(
@@ -763,11 +1069,16 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
 
         <button
           type="button"
-          onClick={() => setShowCreate(true)}
-          className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-gradient-to-br from-emerald to-primary-solid-bright px-4 text-xs font-bold text-white shadow-sm hover:brightness-110 cursor-pointer"
+          onClick={openCreateSheet}
+          disabled={!canCreate}
+          className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-gradient-to-br from-emerald to-primary-solid-bright px-4 text-xs font-bold text-white shadow-sm hover:brightness-110 disabled:opacity-45 cursor-pointer"
         >
           <Plus className="h-4 w-4" strokeWidth={2} />
-          <span>{t('reportNew').replace('+ ', '')}</span>
+          <span>
+            {canCreate
+              ? t('reportNew').replace('+ ', '')
+              : 'Création verrouillée'}
+          </span>
         </button>
       </div>
 
@@ -795,44 +1106,137 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
           onSynced={() => void onRefresh()}
           canExitPreview={canExitPreview}
           onExitPreview={onExitPreview}
+          anomalies={anomalies}
+          deviceTelemetry={deviceTelemetry}
         />
       ) : tab === 'map' ? (
-        <div className="ui-card overflow-hidden p-2 sm:p-3">
-          <SatellitePointsNoirsView
-            weekLabel={selectedWeek}
-            anomalies={anomalies}
-            focusedAnomalyId={selectedId}
-            onClearFocusedAnomaly={() => setSelectedId(null)}
-            onToggleStatus={(id) => setSelectedId(id)}
-            onAssignCoordinates={async (id, nextCoords, nextPlaceId) => {
-              await api.patchAnomaly(id, {
-                coordinates: nextCoords,
-                placeId: nextPlaceId,
-              });
-              await onRefresh();
-            }}
-            onOpenNewWithLocation={(prefill) => {
-              if (
-                prefill.circonscription &&
-                allowedCircs.some((c) => c.id === prefill.circonscription)
-              ) {
-                setCircId(prefill.circonscription);
+        <div className="space-y-3">
+          <div className="ui-card flex flex-wrap items-center justify-between gap-2.5 p-3">
+            <div className="flex items-center gap-2 text-xs">
+              <Compass
+                className={`h-4 w-4 shrink-0 ${
+                  deviceTelemetry.lat !== null || userGps
+                    ? 'text-emerald'
+                    : deviceTelemetry.gpsStatus === 'denied'
+                      ? 'text-ruby'
+                      : 'text-amber'
+                }`}
+              />
+              <div>
+                <div className="font-bold text-ink">
+                  {deviceTelemetry.lat !== null && deviceTelemetry.lng !== null
+                    ? `Position en direct active${
+                        deviceTelemetry.accuracyMeters
+                          ? ` (±${deviceTelemetry.accuracyMeters} m)`
+                          : ''
+                      }`
+                    : userGps
+                      ? 'Position GPS mémorisée'
+                      : deviceTelemetry.gpsStatus === 'denied'
+                        ? 'Permission GPS bloquée par le navigateur'
+                        : 'Position GPS requise pour localiser votre scooter'}
+                </div>
+                {(deviceTelemetry.lat !== null || userGps) && (
+                  <div className="font-mono-tabular text-[11px] text-muted">
+                    {(deviceTelemetry.lat ?? userGps!.lat).toFixed(5)},{' '}
+                    {(deviceTelemetry.lng ?? userGps!.lng).toFixed(5)}
+                  </div>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void activateLiveGps({ focusMap: true })}
+              disabled={gpsBusy || deviceTelemetry.gpsRequesting}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-bold text-white hover:brightness-110 disabled:opacity-60 cursor-pointer"
+            >
+              {gpsBusy || deviceTelemetry.gpsRequesting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Navigation className="h-3.5 w-3.5" />
+              )}
+              <span>
+                {deviceTelemetry.lat !== null || userGps
+                  ? 'Centrer sur ma position'
+                  : 'Activer ma position GPS'}
+              </span>
+            </button>
+          </div>
+
+          <div className="ui-card overflow-hidden p-2 sm:p-3">
+            <SatellitePointsNoirsView
+              weekLabel={selectedWeek}
+              anomalies={anomalies}
+              focusedAnomalyId={selectedId}
+              onClearFocusedAnomaly={() => setSelectedId(null)}
+              extraMarkers={
+                deviceTelemetry.lat !== null && deviceTelemetry.lng !== null
+                  ? [
+                      {
+                        id: `scooter-self-${user?.id ?? 'me'}`,
+                        lat: deviceTelemetry.lat,
+                        lng: deviceTelemetry.lng,
+                        label: `Ma position (${user?.fullName ?? 'Scooter'})${
+                          deviceTelemetry.accuracyMeters
+                            ? ` · ±${deviceTelemetry.accuracyMeters} m`
+                            : ''
+                        }`,
+                        color: 'blue',
+                        badge: 'MOI',
+                      },
+                    ]
+                  : userGps
+                    ? [
+                        {
+                          id: `scooter-self-${user?.id ?? 'me'}`,
+                          lat: userGps.lat,
+                          lng: userGps.lng,
+                          label: `Ma position (${user?.fullName ?? 'Scooter'})`,
+                          color: 'blue',
+                          badge: 'MOI',
+                        },
+                      ]
+                    : []
               }
-              if (prefill.commune && allowedCommunes.includes(prefill.commune)) {
-                setCommune(prefill.commune);
-              }
-              if (prefill.location) setLocation(prefill.location);
-              if (prefill.coordinates) setCoords(prefill.coordinates);
-              setShowCreate(true);
-            }}
-          />
+              focusedPoint={mapFocusPoint}
+              onToggleStatus={(id) => setSelectedId(id)}
+              onAssignCoordinates={async (id, nextCoords, nextPlaceId) => {
+                await api.patchAnomaly(id, {
+                  coordinates: nextCoords,
+                  placeId: nextPlaceId,
+                });
+                await onRefresh();
+              }}
+              onOpenNewWithLocation={(prefill) => {
+                if (
+                  prefill.circonscription &&
+                  allowedCircs.some((c) => c.id === prefill.circonscription)
+                ) {
+                  setCircId(prefill.circonscription);
+                }
+                if (prefill.commune && allowedCommunes.includes(prefill.commune)) {
+                  setCommune(prefill.commune);
+                }
+                if (prefill.location) setLocation(prefill.location);
+                if (prefill.coordinates) setCoords(prefill.coordinates);
+                setShowCreate(true);
+              }}
+            />
+          </div>
         </div>
       ) : (
         <div className="space-y-3.5">
-          {/* Compact Stat & Progress Ring Header */}
-          <section className="ui-card p-3.5 sm:p-4">
+          {/* Compact Stat, Progress Ring & Live Device Strip */}
+          <section className="ui-card p-3.5 sm:p-4 space-y-3">
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              <div className="flex items-center gap-3 rounded-xl bg-canvas-soft p-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('todo');
+                  setQuickFilter('all');
+                }}
+                className="flex items-center gap-3 rounded-xl bg-canvas-soft p-2.5 text-start transition hover:bg-canvas-soft/80 cursor-pointer"
+              >
                 <div className="relative flex h-11 w-11 shrink-0 items-center justify-center">
                   <svg className="h-11 w-11 -rotate-90" viewBox="0 0 44 44">
                     <circle
@@ -869,35 +1273,227 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     Secteur · {scope?.communes.length || 0} com.
                   </div>
                 </div>
-              </div>
+              </button>
 
-              <div className="rounded-xl bg-ruby/10 p-2.5">
-                <div className="font-mono-tabular text-xl font-extrabold leading-tight text-ruby">
-                  {counts.todo}
-                </div>
-                <div className="mt-0.5 text-[11px] font-semibold text-ruby">
-                  À traiter
-                </div>
-              </div>
-
-              <div className="rounded-xl bg-amber/10 p-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('todo');
+                  setQuickFilter('interceptions');
+                }}
+                className={`rounded-xl p-2.5 text-start transition cursor-pointer ${
+                  tab === 'todo' && quickFilter === 'interceptions'
+                    ? 'bg-amber/20 ring-2 ring-amber/40'
+                    : 'bg-amber/10 hover:bg-amber/15'
+                }`}
+              >
                 <div className="font-mono-tabular text-xl font-extrabold leading-tight text-amber">
-                  {counts.inProg}
+                  {counts.interceptions}
                 </div>
                 <div className="mt-0.5 text-[11px] font-semibold text-amber">
-                  En cours
+                  Interceptions · à capter
                 </div>
-              </div>
+              </button>
 
-              <div className="rounded-xl bg-emerald/10 p-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('todo');
+                  setQuickFilter('ready');
+                }}
+                className={`rounded-xl p-2.5 text-start transition cursor-pointer ${
+                  tab === 'todo' && quickFilter === 'ready'
+                    ? 'bg-ruby/20 ring-2 ring-ruby/40'
+                    : 'bg-ruby/10 hover:bg-ruby/15'
+                }`}
+              >
+                <div className="font-mono-tabular text-xl font-extrabold leading-tight text-ruby">
+                  {counts.readyTodo}
+                </div>
+                <div className="mt-0.5 text-[11px] font-semibold text-ruby">
+                  À traiter · prêts
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTab('mine')}
+                className={`rounded-xl p-2.5 text-start transition cursor-pointer ${
+                  tab === 'mine'
+                    ? 'bg-emerald/20 ring-2 ring-emerald/40'
+                    : 'bg-emerald/10 hover:bg-emerald/15'
+                }`}
+              >
                 <div className="font-mono-tabular text-xl font-extrabold leading-tight text-emerald">
                   {counts.treated}
                 </div>
                 <div className="mt-0.5 text-[11px] font-semibold text-emerald">
                   Traitées
                 </div>
-              </div>
+              </button>
             </div>
+
+            {/* Live Device & Field Readiness Strip (scrollable, keeps sticky chrome <15%) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5 text-[11px] text-muted">
+              <div className="flex flex-wrap items-center gap-3 font-mono-tabular font-semibold">
+                <span
+                  className={`inline-flex items-center gap-1 ${
+                    online ? 'text-emerald' : 'text-amber'
+                  }`}
+                >
+                  {online ? (
+                    <Wifi className="h-3.5 w-3.5" />
+                  ) : (
+                    <WifiOff className="h-3.5 w-3.5" />
+                  )}
+                  {online ? 'En ligne' : 'Hors ligne'}
+                </span>
+
+                {deviceTelemetry.batteryLevel !== null && (
+                  <span
+                    className={`inline-flex items-center gap-1 ${
+                      deviceTelemetry.batteryLevel <= lowBatteryAlertPct &&
+                      !deviceTelemetry.isCharging
+                        ? 'text-ruby'
+                        : 'text-ink'
+                    }`}
+                  >
+                    {deviceTelemetry.isCharging ? (
+                      <BatteryCharging className="h-3.5 w-3.5 text-primary" />
+                    ) : deviceTelemetry.batteryLevel <= lowBatteryAlertPct ? (
+                      <BatteryLow className="h-3.5 w-3.5 text-ruby" />
+                    ) : (
+                      <BatteryFull className="h-3.5 w-3.5 text-emerald" />
+                    )}
+                    {deviceTelemetry.batteryLevel}%
+                  </span>
+                )}
+
+                <span
+                  className={`inline-flex items-center gap-1 ${
+                    deviceTelemetry.lat !== null || userGps
+                      ? 'text-emerald'
+                      : deviceTelemetry.gpsStatus === 'denied'
+                        ? 'text-ruby'
+                        : 'text-amber'
+                  }`}
+                >
+                  <Compass className="h-3.5 w-3.5" />
+                  {deviceTelemetry.lat !== null && deviceTelemetry.lng !== null
+                    ? `GPS actif${
+                        deviceTelemetry.accuracyMeters
+                          ? ` (±${deviceTelemetry.accuracyMeters} m)`
+                          : ''
+                      }`
+                    : userGps
+                      ? 'GPS actif'
+                      : deviceTelemetry.gpsStatus === 'denied'
+                        ? 'GPS refusé'
+                        : 'GPS en attente'}
+                </span>
+
+                {(deviceTelemetry.lat !== null && deviceTelemetry.lng !== null) && (
+                  <span className="hidden sm:inline text-muted">
+                    {deviceTelemetry.lat.toFixed(4)}, {deviceTelemetry.lng.toFixed(4)}
+                  </span>
+                )}
+
+                {deviceTelemetry.currentSpeedKmh !== null && (
+                  <span className="inline-flex items-center gap-1 text-ink">
+                    <Gauge className="h-3.5 w-3.5 text-primary" />
+                    {deviceTelemetry.currentSpeedKmh} km/h
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void activateLiveGps()}
+                disabled={gpsBusy || deviceTelemetry.gpsRequesting}
+                className="font-bold text-primary hover:underline cursor-pointer"
+              >
+                {gpsBusy || deviceTelemetry.gpsRequesting
+                  ? 'Localisation…'
+                  : deviceTelemetry.lat !== null || userGps
+                    ? 'Actualiser GPS'
+                    : 'Activer GPS en direct'}
+              </button>
+            </div>
+
+            {user?.role === 'scooter' &&
+              deviceTelemetry.lat === null &&
+              !userGps && (
+                <div
+                  role="region"
+                  aria-label="Activation du suivi GPS en direct"
+                  className={`flex flex-col gap-2.5 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between ${
+                    deviceTelemetry.gpsStatus === 'denied'
+                      ? 'border-ruby/30 bg-ruby/10'
+                      : 'border-primary/25 bg-primary/8'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <Navigation
+                      className={`mt-0.5 h-4 w-4 shrink-0 ${
+                        deviceTelemetry.gpsStatus === 'denied'
+                          ? 'text-ruby'
+                          : 'text-primary'
+                      }`}
+                    />
+                    <div className="text-xs">
+                      <div className="font-bold text-ink">
+                        {deviceTelemetry.gpsStatus === 'denied'
+                          ? 'Accès GPS bloqué sur ce terminal'
+                          : 'Localisation GPS requise pour votre suivi en direct'}
+                      </div>
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
+                        {deviceTelemetry.gpsStatus === 'denied'
+                          ? 'Autorisez la géolocalisation dans les paramètres du navigateur (icône cadenas / localisation) puis appuyez sur Réessayer.'
+                          : 'Activez votre position GPS pour transmettre votre localisation exacte au poste de pilotage et trier les points noirs les plus proches.'}
+                      </p>
+                      {deviceTelemetry.gpsError &&
+                        deviceTelemetry.gpsStatus !== 'denied' && (
+                          <p className="mt-1 text-[11px] font-semibold text-amber">
+                            {deviceTelemetry.gpsError}
+                          </p>
+                        )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void activateLiveGps({ sortByNearest: true })}
+                    disabled={gpsBusy || deviceTelemetry.gpsRequesting}
+                    className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-bold text-white shadow-xs transition hover:brightness-110 disabled:opacity-60 cursor-pointer ${
+                      deviceTelemetry.gpsStatus === 'denied'
+                        ? 'bg-ruby'
+                        : 'bg-primary'
+                    }`}
+                  >
+                    {gpsBusy || deviceTelemetry.gpsRequesting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Crosshair className="h-4 w-4" />
+                    )}
+                    <span>
+                      {deviceTelemetry.gpsStatus === 'denied'
+                        ? 'Réessayer le GPS'
+                        : 'Activer ma position GPS'}
+                    </span>
+                  </button>
+                </div>
+              )}
+
+            {deviceTelemetry.batteryLevel !== null &&
+              !deviceTelemetry.isCharging &&
+              deviceTelemetry.batteryLevel <= lowBatteryAlertPct && (
+                <div className="flex items-center gap-2 rounded-xl border border-ruby/30 bg-ruby/10 px-3 py-2 text-[11px] font-bold text-ruby">
+                  <BatteryLow className="h-4 w-4 shrink-0" />
+                  <span>
+                    Batterie faible ({deviceTelemetry.batteryLevel}%) — pensez à
+                    synchroniser vos dossiers et recharger l&apos;appareil.
+                  </span>
+                </div>
+              )}
           </section>
 
           {/* Rejection Alerts Banner */}
@@ -989,16 +1585,28 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
               <p className="text-[11px] font-medium text-amber">{gpsNotice}</p>
             )}
 
-            {/* Quick horizontal filter strip */}
+            {/* Quick horizontal filter strip (NO En cours) */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
               {tab === 'todo' &&
                 (
                   [
-                    { id: 'all' as const, label: 'Toutes' },
+                    { id: 'all' as const, label: `Toutes (${counts.todo})` },
+                    {
+                      id: 'interceptions' as const,
+                      label: `Interceptions (${counts.interceptions})`,
+                    },
+                    {
+                      id: 'ready' as const,
+                      label: `À traiter (${counts.readyTodo})`,
+                    },
                     { id: 'urgent' as const, label: 'Urgentes' },
-                    { id: 'in_progress' as const, label: 'En cours' },
                     ...(rejectedAlerts.length > 0
-                      ? [{ id: 'rejected' as const, label: `Rejetées (${rejectedAlerts.length})` }]
+                      ? [
+                          {
+                            id: 'rejected' as const,
+                            label: `Rejetées (${rejectedAlerts.length})`,
+                          },
+                        ]
                       : []),
                   ] as const
                 ).map((chip) => (
@@ -1016,7 +1624,39 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   </button>
                 ))}
 
-              {tab !== 'todo' &&
+              {tab === 'mine' &&
+                (
+                  [
+                    { id: 'all' as const, label: `Toutes (${mineStats.total})` },
+                    {
+                      id: 'en_attente' as const,
+                      label: `En attente (${mineStats.pending})`,
+                    },
+                    {
+                      id: 'valide' as const,
+                      label: `Validées (${mineStats.validated})`,
+                    },
+                    {
+                      id: 'rejete' as const,
+                      label: `Rejetées (${mineStats.rejected})`,
+                    },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setMineStatusFilter(opt.id)}
+                    className={`min-h-11 shrink-0 rounded-xl border px-3.5 text-xs font-semibold transition-colors cursor-pointer ${
+                      mineStatusFilter === opt.id
+                        ? 'border-emerald bg-emerald text-white'
+                        : 'border-line bg-surface text-muted hover:text-ink'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+
+              {tab === 'perimeter' &&
                 (
                   [
                     { id: 'all' as const, label: t('natureAll') },
@@ -1050,7 +1690,147 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 {t('tabMyDone')}
               </button>
             </div>
+
+            {/* Commune Quick Filter Strip (when assigned to > 1 commune) */}
+            {availableCommunes.length > 1 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                <button
+                  type="button"
+                  onClick={() => setCommuneFilter('all')}
+                  className={`min-h-9 shrink-0 rounded-lg border px-2.5 text-[11px] font-semibold transition cursor-pointer ${
+                    communeFilter === 'all'
+                      ? 'border-ink bg-ink text-surface'
+                      : 'border-line bg-surface text-muted hover:text-ink'
+                  }`}
+                >
+                  Toutes communes
+                </button>
+                {availableCommunes.map((com) => (
+                  <button
+                    key={com}
+                    type="button"
+                    onClick={() =>
+                      setCommuneFilter((cur) => (cur === com ? 'all' : com))
+                    }
+                    className={`min-h-9 shrink-0 rounded-lg border px-2.5 text-[11px] font-semibold transition cursor-pointer ${
+                      communeFilter === com
+                        ? 'border-primary bg-primary/10 text-primary'
+                        : 'border-line bg-surface text-muted hover:text-ink'
+                    }`}
+                  >
+                    {com}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
+
+          {/* Perimeter Breakdown Cards when tab === 'perimeter' */}
+          {tab === 'perimeter' && perimeterStats.length > 0 && (
+            <section className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-muted">
+                  Couverture par commune ({perimeterStats.length})
+                </h3>
+                {communeFilter !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => setCommuneFilter('all')}
+                    className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+                  >
+                    Réinitialiser ({communeFilter})
+                  </button>
+                )}
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {perimeterStats.map((st) => (
+                  <div
+                    key={st.commune}
+                    className="ui-card flex flex-col justify-between gap-2.5 p-3.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-ink">
+                        {st.commune}
+                      </span>
+                      <span className="font-mono-tabular text-xs font-bold text-emerald">
+                        {st.rate}%
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-canvas-soft">
+                      <div
+                        className="h-full rounded-full bg-emerald transition-all"
+                        style={{ width: `${st.rate}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-muted font-mono-tabular">
+                      <span>
+                        {st.interceptions} int. · {st.ready} prêts · {st.treated}{' '}
+                        traités
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCommuneFilter(st.commune);
+                          setTab('todo');
+                        }}
+                        className="font-sans font-bold text-primary hover:underline cursor-pointer"
+                      >
+                        Ouvrir →
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Next Recommended Intervention Focus Card */}
+          {nextRecommended && tab === 'todo' && !search.trim() && (
+            <section className="ui-card border-primary/30 bg-primary/5 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-primary">
+                    <Zap className="h-3.5 w-3.5" />
+                    <span>Prochaine intervention recommandée</span>
+                    {distanceById.has(nextRecommended.id) && (
+                      <span className="font-mono-tabular text-ink">
+                        · {formatDistance(distanceById.get(nextRecommended.id)!)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1 truncate text-sm font-extrabold text-ink">
+                    {nextRecommended.reference} · {nextRecommended.commune} ·{' '}
+                    {nextRecommended.location}
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {nextRecommended.coordinates && (
+                    <a
+                      href={`https://www.google.com/maps/dir/?api=1&destination=${nextRecommended.coordinates.lat},${nextRecommended.coordinates.lng}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-line bg-surface px-3 text-xs font-bold text-ink hover:bg-canvas-soft"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5 text-primary" />
+                      <span>Itinéraire</span>
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(nextRecommended.id)}
+                    className="inline-flex min-h-10 items-center gap-1 rounded-xl bg-primary px-3.5 text-xs font-bold text-white hover:brightness-110 cursor-pointer"
+                  >
+                    <span>
+                      {(nextRecommended.reportNature ?? 'signalement') ===
+                      'interception'
+                        ? 'Capter'
+                        : 'Intervenir'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
 
           {/* Anomaly Cards Feed */}
           {visibleAnomalies.length === 0 ? (
@@ -1066,12 +1846,21 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 const beforeThumb =
                   item.photosAvant?.[0]?.url || item.photoBefore;
                 const distMeters = distanceById.get(item.id);
+                const isInterception =
+                  (item.reportNature ?? 'signalement') === 'interception' &&
+                  item.status !== 'treated';
                 const statusColor =
                   item.status === 'treated'
                     ? 'text-emerald'
-                    : item.status === 'in_progress'
+                    : isInterception
                       ? 'text-amber'
                       : 'text-ruby';
+                const statusLabel =
+                  item.status === 'treated'
+                    ? t('statusTreated')
+                    : isInterception
+                      ? 'Interception · À capter'
+                      : 'Signalement · À traiter';
                 const canQuickAct =
                   item.validationStatus !== 'valide' &&
                   item.status !== 'treated';
@@ -1098,8 +1887,17 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                           className="h-20 w-20 shrink-0 rounded-xl bg-canvas-soft object-cover"
                         />
                       ) : (
-                        <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl bg-canvas-soft text-muted">
-                          <Camera className="h-6 w-6" />
+                        <div
+                          className={`flex h-20 w-20 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed ${
+                            isInterception
+                              ? 'border-amber/50 bg-amber/5 text-amber'
+                              : 'border-line bg-canvas-soft text-muted'
+                          }`}
+                        >
+                          <Camera className="h-5 w-5" />
+                          <span className="text-[10px] font-bold">
+                            {isInterception ? 'À capter' : 'Photo'}
+                          </span>
                         </div>
                       )}
 
@@ -1114,9 +1912,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                                 {formatDistance(distMeters)}
                               </span>
                             )}
-                            <span className={statusColor}>
-                              {formatStatus(item.status)}
-                            </span>
+                            <span className={statusColor}>{statusLabel}</span>
                           </div>
                         </div>
 
@@ -1139,9 +1935,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                             ? t('originSocial')
                             : t('originTerrain')}
                           {' · '}
-                          {item.reportNature === 'interception'
-                            ? t('natureInterception')
-                            : t('natureSignalement')}
+                          {item.coordinates ? 'GPS ok' : 'Sans GPS'}
                           {item.priority === 'critique' ? ' · Critique' : ''}
                           {item.validationStatus &&
                           item.validationStatus !== 'na'
@@ -1151,36 +1945,43 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                       </div>
                     </div>
 
-                    {(canQuickAct || item.coordinates) && (
+                    {(canQuickAct || item.coordinates || (isInterception && item.sourceUrl)) && (
                       <div
                         className="flex flex-wrap items-center gap-2 border-t border-line pt-2.5"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        {item.status === 'untreated' && canQuickAct && (
+                        {canQuickAct && isInterception && (
                           <button
                             type="button"
-                            disabled={quickBusyId === item.id}
-                            onClick={(e) => void quickStartIntervention(e, item)}
-                            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-amber/35 bg-amber/10 px-3 text-xs font-bold text-amber hover:bg-amber/15 disabled:opacity-50 cursor-pointer"
+                            onClick={() => setSelectedId(item.id)}
+                            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-amber px-3 text-xs font-bold text-white hover:brightness-105 cursor-pointer"
                           >
-                            {quickBusyId === item.id ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Play className="h-3.5 w-3.5" />
-                            )}
-                            <span>{t('startIntervention')}</span>
+                            <Crosshair className="h-4 w-4" />
+                            <span>Capter (Photo AVANT + GPS)</span>
                           </button>
                         )}
 
-                        {canQuickAct && (
+                        {canQuickAct && !isInterception && (
                           <button
                             type="button"
                             onClick={() => setExpertTreatmentId(item.id)}
                             className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald px-3 text-xs font-bold text-white hover:brightness-110 cursor-pointer"
                           >
-                            <Camera className="h-3.5 w-3.5" />
-                            <span>{t('closeWithPhoto')}</span>
+                            <Camera className="h-4 w-4" />
+                            <span>Traiter (Photo APRÈS)</span>
                           </button>
+                        )}
+
+                        {isInterception && item.sourceUrl && (
+                          <a
+                            href={item.sourceUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl border border-line bg-canvas-soft px-3 text-xs font-semibold text-ink hover:bg-surface"
+                          >
+                            <Share2 className="h-3.5 w-3.5 text-primary" />
+                            <span>Voir post</span>
+                          </a>
                         )}
 
                         {item.coordinates && (
@@ -1241,9 +2042,13 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
           <div className="flex items-center justify-center">
             <button
               type="button"
-              onClick={() => setShowCreate(true)}
+              onClick={openCreateSheet}
               aria-label={t('quickReport')}
-              className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald to-primary-solid-bright text-white shadow-md active:scale-95 transition-transform cursor-pointer"
+              className={`flex h-12 w-12 items-center justify-center rounded-2xl text-white shadow-md active:scale-95 transition-transform cursor-pointer ${
+                canCreate
+                  ? 'bg-gradient-to-br from-emerald to-primary-solid-bright'
+                  : 'bg-muted/60 opacity-75'
+              }`}
             >
               <Camera className="h-5 w-5" strokeWidth={2} />
             </button>
@@ -1369,11 +2174,21 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   />
                 </label>
                 {beforePreview && (
-                  <img
-                    src={beforePreview}
-                    alt="Aperçu avant"
-                    className="mt-2 h-36 w-full rounded-xl object-cover"
-                  />
+                  <div className="relative mt-2">
+                    <img
+                      src={beforePreview}
+                      alt="Aperçu avant"
+                      className="h-36 w-full rounded-xl object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setBeforePreview(null)}
+                      aria-label="Retirer la photo"
+                      className="absolute end-2 top-2 inline-flex h-8 w-8 items-center justify-center rounded-full bg-ink/75 text-white hover:bg-ink cursor-pointer"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -1400,31 +2215,42 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 <input
                   type="text"
                   required
-                  placeholder="Rue, cité, intersection…"
+                  readOnly={!canEditLocation}
+                  placeholder={
+                    canEditLocation
+                      ? 'Rue, cité, intersection…'
+                      : 'Rempli automatiquement via GPS (édition verrouillée)'
+                  }
                   value={location}
-                  onChange={(e) => setLocation(e.target.value)}
-                  className="w-full min-h-11 rounded-xl border border-line bg-surface px-3 text-sm text-ink placeholder:text-muted/70 focus:border-primary-bright focus:outline-none"
+                  onChange={(e) => {
+                    if (canEditLocation) setLocation(e.target.value);
+                  }}
+                  className={`w-full min-h-11 rounded-xl border border-line px-3 text-sm text-ink placeholder:text-muted/70 focus:border-primary-bright focus:outline-none ${
+                    canEditLocation ? 'bg-surface' : 'bg-canvas-soft text-muted'
+                  }`}
                 />
                 {createGpsStatus && (
                   <p className="mt-1 text-[11px] font-medium text-emerald">
                     {createGpsStatus}
                   </p>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setShowMapPicker((v) => !v)}
-                  className="mt-2 inline-flex min-h-9 items-center gap-1.5 text-xs font-semibold text-primary hover:underline cursor-pointer"
-                >
-                  <MapIcon className="h-3.5 w-3.5" />
-                  <span>
-                    {showMapPicker
-                      ? 'Masquer la carte'
-                      : 'Ajuster manuellement sur la carte'}
-                  </span>
-                </button>
+                {canEditLocation && (
+                  <button
+                    type="button"
+                    onClick={() => setShowMapPicker((v) => !v)}
+                    className="mt-2 inline-flex min-h-9 items-center gap-1.5 text-xs font-semibold text-primary hover:underline cursor-pointer"
+                  >
+                    <MapIcon className="h-3.5 w-3.5" />
+                    <span>
+                      {showMapPicker
+                        ? 'Masquer la carte'
+                        : 'Ajuster manuellement sur la carte'}
+                    </span>
+                  </button>
+                )}
               </div>
 
-              {showMapPicker && (
+              {canEditLocation && showMapPicker && (
                 <AnomalyLocationPicker
                   value={{ coordinates: coords, placeId, street: location }}
                   onChange={(next) => {
@@ -1622,7 +2448,12 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   <Send className="h-4 w-4" />
                 )}
                 <span>
-                  {createBusy ? t('loading') : 'Enregistrer le signalement'}
+                  {createBusy
+                    ? t('loading')
+                    : captureOrigin === 'reseaux_sociaux' &&
+                        (!coords || !beforePreview)
+                      ? "Enregistrer l'interception"
+                      : 'Enregistrer le signalement'}
                 </span>
               </button>
             </div>
@@ -1654,7 +2485,12 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     </span>
                     <span className="text-muted">·</span>
                     <span className="text-ink">
-                      {formatStatus(selectedAnomaly.status)}
+                      {selectedAnomaly.status === 'treated'
+                        ? t('statusTreated')
+                        : (selectedAnomaly.reportNature ?? 'signalement') ===
+                            'interception'
+                          ? 'À capter'
+                          : t('statusUntreated')}
                     </span>
                     <span className="text-muted">·</span>
                     <span className="text-primary">
@@ -1696,6 +2532,18 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 </div>
               )}
 
+              {selectedAnomaly.sourceUrl && (
+                <a
+                  href={selectedAnomaly.sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3 text-xs font-bold text-primary hover:bg-primary/10"
+                >
+                  <Share2 className="h-4 w-4" />
+                  <span>Ouvrir la publication réseaux sociaux</span>
+                </a>
+              )}
+
               {selectedAnomaly.coordinates && (
                 <a
                   href={`https://www.google.com/maps/dir/?api=1&destination=${selectedAnomaly.coordinates.lat},${selectedAnomaly.coordinates.lng}`}
@@ -1710,9 +2558,9 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
 
               {/* Photos / Before-After Slider */}
               <div>
-                {selectedBeforeUrl && selectedAfterUrl ? (
+                {(qualifyBeforePreview || selectedBeforeUrl) && selectedAfterUrl ? (
                   <BeforeAfterSlider
-                    beforeUrl={selectedBeforeUrl}
+                    beforeUrl={(qualifyBeforePreview || selectedBeforeUrl)!}
                     afterUrl={selectedAfterUrl}
                   />
                 ) : (
@@ -1721,9 +2569,9 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                       <div className="mb-1 text-[11px] font-semibold text-muted">
                         {t('photoBefore')}
                       </div>
-                      {selectedBeforeUrl ? (
+                      {qualifyBeforePreview || selectedBeforeUrl ? (
                         <img
-                          src={selectedBeforeUrl}
+                          src={(qualifyBeforePreview || selectedBeforeUrl)!}
                           alt="Avant"
                           className="h-40 w-full rounded-lg object-cover"
                         />
@@ -1745,7 +2593,10 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                         />
                       ) : (
                         <div className="flex h-40 items-center justify-center text-xs text-muted">
-                          Requise pour clôturer
+                          {(selectedAnomaly.reportNature ?? 'signalement') ===
+                          'interception'
+                            ? 'Après qualification en signalement'
+                            : 'Requise pour valider le traitement'}
                         </div>
                       )}
                     </div>
@@ -1753,24 +2604,197 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 )}
               </div>
 
-              {/* Action Controls */}
-              {selectedAnomaly.validationStatus !== 'valide' ? (
-                <div className="space-y-3 rounded-2xl border border-line bg-canvas-soft p-3.5">
+              {/* Action Controls: 2-Step Guided Workflow (Zero En cours / Démarrer) */}
+              {selectedAnomaly.validationStatus === 'valide' ? (
+                <div className="rounded-xl border border-emerald/30 bg-emerald/10 p-3 text-xs font-semibold text-emerald">
+                  Anomalie validée par le Chef de Section — dossier verrouillé.
+                </div>
+              ) : (selectedAnomaly.reportNature ?? 'signalement') ===
+                  'interception' && selectedAnomaly.status !== 'treated' ? (
+                <div className="space-y-3 rounded-2xl border border-amber/35 bg-amber/5 p-3.5">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 text-xs font-extrabold text-amber">
+                      <Crosshair className="h-4 w-4 shrink-0" />
+                      <span>
+                        Étape 1/2 : Capter l&apos;interception sur le terrain
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-muted">
+                      Prenez la <strong>photo AVANT</strong> et enregistrez la{' '}
+                      <strong>position GPS</strong> exacte pour transformer cette
+                      interception en <strong>signalement non traité</strong>.
+                      Vous pourrez ensuite ajouter la photo APRÈS.
+                    </p>
+                  </div>
+
+                  {/* Step 1A: Photo AVANT */}
+                  <label className="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-amber/50 bg-surface px-3 py-2.5 text-xs font-bold text-amber hover:bg-amber/10">
+                    <Camera className="h-4 w-4" />
+                    <span>
+                      {qualifyBeforePreview || selectedBeforeUrl
+                        ? 'Photo AVANT capturée (appuyer pour changer)'
+                        : '1. Prendre la photo AVANT (+ GPS EXIF auto)'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      onChange={(e) => void handleQualifyBeforeFileChange(e)}
+                      className="hidden"
+                    />
+                  </label>
+
+                  {/* Step 1B: GPS + Adresse */}
+                  <div className="space-y-2 rounded-xl border border-line bg-surface p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-ink">
+                        <MapPin className="h-3.5 w-3.5 text-emerald" />
+                        2. Position GPS du point
+                      </span>
+                      <button
+                        type="button"
+                        onClick={locateForQualify}
+                        disabled={qualifyGpsBusy}
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-emerald/40 bg-emerald/10 px-3 text-xs font-bold text-emerald hover:bg-emerald/15 cursor-pointer"
+                      >
+                        {qualifyGpsBusy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Crosshair className="h-3.5 w-3.5" />
+                        )}
+                        <span>{t('myPosition')}</span>
+                      </button>
+                    </div>
+
+                    {qualifyGpsStatus && (
+                      <p className="text-[11px] font-semibold text-emerald">
+                        {qualifyGpsStatus}
+                      </p>
+                    )}
+
+                    <input
+                      type="text"
+                      readOnly={!canEditLocation}
+                      value={qualifyLocation}
+                      onChange={(e) => {
+                        if (canEditLocation) setQualifyLocation(e.target.value);
+                      }}
+                      placeholder="Adresse / repère précis…"
+                      className={`w-full min-h-11 rounded-xl border border-line px-3 text-sm text-ink placeholder:text-muted/70 focus:border-primary-bright focus:outline-none ${
+                        canEditLocation
+                          ? 'bg-canvas-soft'
+                          : 'bg-canvas-soft/60 text-muted'
+                      }`}
+                    />
+
+                    {canEditLocation && (
+                      <button
+                        type="button"
+                        onClick={() => setQualifyShowMap((v) => !v)}
+                        className="inline-flex min-h-9 items-center gap-1.5 text-xs font-semibold text-primary hover:underline cursor-pointer"
+                      >
+                        <MapIcon className="h-3.5 w-3.5" />
+                        <span>
+                          {qualifyShowMap
+                            ? 'Masquer la carte'
+                            : 'Placer ou ajuster sur la carte'}
+                        </span>
+                      </button>
+                    )}
+
+                    {canEditLocation && qualifyShowMap && (
+                      <AnomalyLocationPicker
+                        value={{
+                          coordinates: qualifyCoords,
+                          placeId: qualifyPlaceId,
+                          street: qualifyLocation,
+                        }}
+                        onChange={(next) => {
+                          setQualifyCoords(next.coordinates);
+                          setQualifyPlaceId(next.placeId);
+                          if (next.coordinates) {
+                            setQualifyGpsStatus(
+                              `GPS ${next.coordinates.lat.toFixed(5)}, ${next.coordinates.lng.toFixed(5)}`
+                            );
+                          }
+                          if (
+                            next.street !== undefined &&
+                            next.street !== qualifyLocation
+                          ) {
+                            setQualifyLocation(next.street);
+                          }
+                        }}
+                        optional
+                        compact
+                      />
+                    )}
+                  </div>
+
+                  {qualifyBeforePreview && (
+                    <button
+                      type="button"
+                      onClick={() => setQualifyBeforePreview(null)}
+                      className="inline-flex min-h-9 items-center gap-1 text-[11px] font-semibold text-ruby hover:underline cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      <span>Retirer la photo AVANT sélectionnée</span>
+                    </button>
+                  )}
+
+                  {!canQualify && (
+                    <p className="text-[11px] font-semibold text-ruby">
+                      Capture des interceptions désactivée par l&apos;administrateur.
+                    </p>
+                  )}
+
                   <button
                     type="button"
-                    onClick={() => setExpertTreatmentId(selectedAnomaly.id)}
-                    className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-emerald/40 bg-emerald/10 px-3 text-xs font-bold text-emerald hover:bg-emerald/15 cursor-pointer"
+                    disabled={
+                      actionBusy ||
+                      !canQualify ||
+                      (!qualifyBeforePreview && !selectedBeforeUrl) ||
+                      !qualifyCoords
+                    }
+                    onClick={() => void handleQualifySubmit()}
+                    className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-amber px-4 text-xs font-bold text-white shadow-sm hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
                   >
-                    <MapIcon className="h-4 w-4" />
-                    <span>Traitement complet : photo APRÈS + carte GPS</span>
+                    {actionBusy ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Send className="h-4 w-4" />
+                    )}
+                    <span>{t('convertToSignalement')}</span>
                   </button>
+                </div>
+              ) : (
+                <div className="space-y-3 rounded-2xl border border-emerald/30 bg-emerald/5 p-3.5">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 text-xs font-extrabold text-emerald">
+                      <CheckCircle2 className="h-4 w-4 shrink-0" />
+                      <span>
+                        Signalement prêt ·{' '}
+                        {requireAfterPhoto
+                          ? 'Ajouter la photo APRÈS pour traiter'
+                          : 'Photo APRÈS facultative'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-muted">
+                      Photo AVANT et localisation enregistrées.{' '}
+                      {requireAfterPhoto
+                        ? 'Ajoutez la photo APRÈS intervention pour clôturer et soumettre.'
+                        : 'Vous pouvez joindre une photo APRÈS ou clôturer directement.'}
+                      {requireGpsOnTreatment
+                        ? ' GPS actif requis par l’administration.'
+                        : ''}
+                    </p>
+                  </div>
 
-                  <label className="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-emerald/45 bg-surface px-3 py-2 text-xs font-bold text-emerald hover:bg-emerald/5">
+                  <label className="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-emerald/45 bg-surface px-3 py-2 text-xs font-bold text-emerald hover:bg-emerald/10">
                     <Camera className="h-4 w-4" />
                     <span>
                       {afterPreview
-                        ? 'Photo APRÈS sélectionnée (changer)'
-                        : 'Capturer photo APRÈS rapide'}
+                        ? 'Photo APRÈS sélectionnée (appuyer pour changer)'
+                        : 'Capturer / Joindre la photo APRÈS'}
                     </span>
                     <input
                       type="file"
@@ -1781,6 +2805,20 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     />
                   </label>
 
+                  {afterPreview && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAfterFile(null);
+                        setAfterPreview(null);
+                      }}
+                      className="inline-flex min-h-9 items-center gap-1 text-[11px] font-semibold text-ruby hover:underline cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      <span>Retirer la photo APRÈS sélectionnée</span>
+                    </button>
+                  )}
+
                   <input
                     type="text"
                     placeholder="Commentaire d'intervention (optionnel)…"
@@ -1789,31 +2827,28 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     className="w-full min-h-11 rounded-xl border border-line bg-surface px-3 text-sm text-ink placeholder:text-muted/70 focus:border-primary-bright focus:outline-none"
                   />
 
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      disabled={actionBusy}
-                      onClick={() => void handleStatusUpdate('in_progress')}
-                      className="flex min-h-12 items-center justify-center gap-1.5 rounded-xl border border-amber/40 bg-amber/10 px-3 text-xs font-bold text-amber hover:bg-amber/15 disabled:opacity-50 cursor-pointer"
-                    >
-                      <Wrench className="h-4 w-4" />
-                      <span>En cours</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={actionBusy}
-                      onClick={() => void handleStatusUpdate('treated')}
-                      className="flex min-h-12 items-center justify-center gap-1.5 rounded-xl bg-emerald px-3 text-xs font-bold text-white hover:brightness-110 disabled:opacity-50 cursor-pointer"
-                    >
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={() => void handleStatusUpdate('treated')}
+                    className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald px-4 text-xs font-bold text-white shadow-sm hover:brightness-110 disabled:opacity-50 cursor-pointer"
+                  >
+                    {actionBusy ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
                       <CheckCircle2 className="h-4 w-4" />
-                      <span>Marquer Traitée</span>
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="rounded-xl border border-emerald/30 bg-emerald/10 p-3 text-xs font-semibold text-emerald">
-                  Anomalie validée par le Chef de Section — dossier verrouillé.
+                    )}
+                    <span>Valider le traitement (Photo APRÈS)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setExpertTreatmentId(selectedAnomaly.id)}
+                    className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-ink hover:bg-canvas-soft cursor-pointer"
+                  >
+                    <MapIcon className="h-4 w-4 text-primary" />
+                    <span>Ouvrir avec carte GPS + photo APRÈS</span>
+                  </button>
                 </div>
               )}
 

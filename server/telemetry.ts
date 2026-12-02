@@ -8,6 +8,12 @@ import { type AppDatabase, toIso } from './db';
 
 export type TelemetryConnectionState = 'online' | 'charging' | 'idle' | 'offline';
 export type TelemetrySignalQuality = 'good' | 'fair' | 'poor' | 'none';
+export type TelemetryGpsStatus =
+  | 'granted'
+  | 'prompt'
+  | 'denied'
+  | 'unavailable'
+  | 'unknown';
 
 export interface TelemetrySamplePoint {
   ts: string;
@@ -34,6 +40,9 @@ export interface ScooterTelemetryUnit {
   wsConnected: boolean;
   signalQuality: TelemetrySignalQuality;
   coordinates: { lat: number; lng: number } | null;
+  gpsStatus: TelemetryGpsStatus;
+  gpsAccuracyM: number | null;
+  gpsUpdatedAt: string | null;
   source: 'device' | 'fleet';
   lastSeenAt: string;
   updatedAt: string;
@@ -67,6 +76,8 @@ export interface HeartbeatInput {
   signalQuality?: TelemetrySignalQuality | null;
   lat?: number | null;
   lng?: number | null;
+  gpsStatus?: TelemetryGpsStatus | null;
+  gpsAccuracyM?: number | null;
   source?: 'device' | 'fleet';
 }
 
@@ -181,9 +192,16 @@ export function computeSummary(units: ScooterTelemetryUnit[]): ScooterTelemetryS
   };
 }
 
+interface DeviceGpsMeta {
+  gpsStatus: TelemetryGpsStatus;
+  gpsAccuracyM: number | null;
+  gpsUpdatedAt: string | null;
+}
+
 export class TelemetryHub {
   private readonly db: AppDatabase;
   private readonly historyByUser = new Map<number, TelemetrySamplePoint[]>();
+  private readonly gpsMetaByUser = new Map<number, DeviceGpsMeta>();
   private readonly scooterSockets = new Map<number, Set<WebSocket>>();
   private readonly dashboardClients = new Set<DashboardSocketClient>();
   private wss: WebSocketServer | null = null;
@@ -292,7 +310,18 @@ export class TelemetryHub {
     req: IncomingMessage
   ): Promise<WsAuthIdentity | null> {
     const cookies = parseCookies(req.headers.cookie);
-    const rawToken = cookies[COOKIE_NAME];
+    let rawToken = cookies[COOKIE_NAME];
+    if (!rawToken && req.url) {
+      try {
+        const parsedUrl = new URL(req.url, 'http://localhost');
+        const qpToken = parsedUrl.searchParams.get('token');
+        if (qpToken && qpToken.trim()) {
+          rawToken = qpToken.trim();
+        }
+      } catch {
+        // ignore invalid url
+      }
+    }
     if (!rawToken) return null;
 
     try {
@@ -442,8 +471,22 @@ export class TelemetryHub {
               p.signalQuality === 'none'
                 ? p.signalQuality
                 : undefined,
-            lat: typeof p.lat === 'number' ? p.lat : undefined,
-            lng: typeof p.lng === 'number' ? p.lng : undefined,
+            lat: typeof p.lat === 'number' || p.lat === null ? (p.lat as number | null) : undefined,
+            lng: typeof p.lng === 'number' || p.lng === null ? (p.lng as number | null) : undefined,
+            gpsStatus:
+              p.gpsStatus === 'granted' ||
+              p.gpsStatus === 'prompt' ||
+              p.gpsStatus === 'denied' ||
+              p.gpsStatus === 'unavailable' ||
+              p.gpsStatus === 'unknown'
+                ? p.gpsStatus
+                : undefined,
+            gpsAccuracyM:
+              typeof p.gpsAccuracyM === 'number' && Number.isFinite(p.gpsAccuracyM)
+                ? Math.round(p.gpsAccuracyM)
+                : p.gpsAccuracyM === null
+                  ? null
+                  : undefined,
             source: 'device',
           });
         }
@@ -588,23 +631,54 @@ export class TelemetryHub {
       ((existing?.signal_quality as TelemetrySignalQuality) ||
         (connectionState === 'offline' ? 'none' : 'good'));
 
-    const lat =
+    const hasValidLat =
       typeof input.lat === 'number' &&
       Number.isFinite(input.lat) &&
       input.lat >= -90 &&
-      input.lat <= 90
-        ? input.lat
-        : existing?.lat ?? null;
-    const lng =
+      input.lat <= 90;
+    const hasValidLng =
       typeof input.lng === 'number' &&
       Number.isFinite(input.lng) &&
       input.lng >= -180 &&
-      input.lng <= 180
-        ? input.lng
-        : existing?.lng ?? null;
+      input.lng <= 180;
 
     const source: 'device' | 'fleet' = input.source ?? 'device';
+    const clearStaleFleetCoords =
+      source === 'device' &&
+      existing?.source === 'fleet' &&
+      input.lat === null &&
+      input.lng === null;
+
+    const lat = hasValidLat
+      ? input.lat!
+      : clearStaleFleetCoords
+        ? null
+        : existing?.lat ?? null;
+    const lng = hasValidLng
+      ? input.lng!
+      : clearStaleFleetCoords
+        ? null
+        : existing?.lng ?? null;
+
     const nowIso = new Date().toISOString();
+    const prevGpsMeta = this.gpsMetaByUser.get(userId);
+    const nextGpsStatus: TelemetryGpsStatus =
+      hasValidLat && hasValidLng
+        ? 'granted'
+        : input.gpsStatus ?? prevGpsMeta?.gpsStatus ?? (lat !== null && lng !== null ? 'unknown' : 'prompt');
+    const nextGpsAccuracy =
+      typeof input.gpsAccuracyM === 'number' && Number.isFinite(input.gpsAccuracyM)
+        ? Math.max(0, Math.round(input.gpsAccuracyM))
+        : hasValidLat && hasValidLng
+          ? prevGpsMeta?.gpsAccuracyM ?? null
+          : null;
+    const nextGpsUpdatedAt =
+      hasValidLat && hasValidLng ? nowIso : prevGpsMeta?.gpsUpdatedAt ?? null;
+    this.gpsMetaByUser.set(userId, {
+      gpsStatus: nextGpsStatus,
+      gpsAccuracyM: nextGpsAccuracy,
+      gpsUpdatedAt: nextGpsUpdatedAt,
+    });
 
     await this.db.run(
       `INSERT INTO scooter_telemetry (
@@ -848,6 +922,10 @@ export class TelemetryHub {
         },
       ];
 
+      const gpsMeta = this.gpsMetaByUser.get(u.id);
+      const gpsStatus: TelemetryGpsStatus =
+        gpsMeta?.gpsStatus ?? (coordinates ? 'unknown' : 'prompt');
+
       units.push({
         userId: u.id,
         username: u.username,
@@ -869,6 +947,11 @@ export class TelemetryHub {
         wsConnected,
         signalQuality,
         coordinates,
+        gpsStatus,
+        gpsAccuracyM: gpsMeta?.gpsAccuracyM ?? null,
+        gpsUpdatedAt:
+          gpsMeta?.gpsUpdatedAt ??
+          (coordinates && source === 'device' ? updatedIso : null),
         source,
         lastSeenAt: lastSeenIso,
         updatedAt: updatedIso,

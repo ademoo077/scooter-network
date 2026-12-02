@@ -23,8 +23,8 @@ import {
   TelemetryConnectionState,
   TelemetrySamplePoint,
 } from '../types/anomaly';
-import { api } from '../utils/api';
-import { Badge, Button, Card, StatCard } from './ui';
+import { api, getFallbackSessionToken } from '../utils/api';
+import { Button, Card, StatCard } from './ui';
 
 interface ExpertTelemetryPanelProps {
   onFocusScooter?: (unit: ScooterTelemetryUnit) => void;
@@ -196,7 +196,11 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
     const connect = () => {
       if (cancelled) return;
       const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${wsProto}//${window.location.host}/api/telemetry/ws`);
+      const fallbackToken = getFallbackSessionToken();
+      const qs = fallbackToken
+        ? `?token=${encodeURIComponent(fallbackToken)}`
+        : '';
+      const ws = new WebSocket(`${wsProto}//${window.location.host}/api/telemetry/ws${qs}`);
       wsRef.current = ws;
 
       ws.addEventListener('open', () => {
@@ -361,17 +365,21 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
                 <Activity className="h-4 w-4 text-primary" />
                 Télémétrie flotte scooters en temps réel
               </h3>
-              <Badge tone={wsLive ? 'emerald' : 'amber'}>
+              <span
+                className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
+                  wsLive ? 'text-emerald' : 'text-amber'
+                }`}
+              >
                 {wsLive ? (
                   <>
-                    <Wifi className="h-3 w-3" /> Flux WebSocket actif
+                    <Wifi className="h-3.5 w-3.5" /> Flux en direct
                   </>
                 ) : (
                   <>
-                    <WifiOff className="h-3 w-3" /> Reconnexion…
+                    <WifiOff className="h-3.5 w-3.5" /> Reconnexion…
                   </>
                 )}
-              </Badge>
+              </span>
             </div>
             <p className="mt-1 text-xs text-muted">
               Suivi en direct du niveau de batterie, de la vitesse moyenne et de l’état de connexion des terminaux terrain.
@@ -466,7 +474,7 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
                 key={chip.id}
                 type="button"
                 onClick={() => setStateFilter(chip.id)}
-                className={`cursor-pointer rounded-[var(--radius-pill)] border px-2.5 py-1 text-[11px] font-semibold transition ${
+                className={`cursor-pointer rounded-[var(--radius-control)] border px-2.5 py-1 text-[11px] font-semibold transition ${
                   stateFilter === chip.id
                     ? 'border-primary bg-primary text-white'
                     : 'border-line bg-surface text-muted hover:text-ink'
@@ -548,11 +556,13 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
                             <span className="font-mono text-[11px] text-muted">
                               @{unit.username}
                             </span>
-                            <Badge tone={meta.tone}>{meta.label}</Badge>
+                            <span className="text-[11px] font-semibold text-muted">
+                              · {meta.label}
+                            </span>
                             {unit.wsConnected && (
-                              <Badge tone="emerald">
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald">
                                 <Smartphone className="h-3 w-3" /> Direct
-                              </Badge>
+                              </span>
                             )}
                           </div>
                           <p className="mt-1 truncate text-[11px] text-muted">
@@ -561,7 +571,22 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
                                   .map((c) => circLabelById[c] || c)
                                   .join(' · ')
                               : 'Secteur non affecté'}{' '}
-                            · {unit.communesCount} commune(s)
+                            · {unit.communesCount} commune(s) ·{' '}
+                            <span
+                              className={
+                                unit.coordinates
+                                  ? 'font-semibold text-emerald'
+                                  : unit.gpsStatus === 'denied'
+                                    ? 'font-semibold text-ruby'
+                                    : 'text-amber'
+                              }
+                            >
+                              {unit.coordinates
+                                ? `GPS actif${unit.gpsAccuracyM ? ` (±${unit.gpsAccuracyM} m)` : ''}`
+                                : unit.gpsStatus === 'denied'
+                                  ? 'GPS refusé'
+                                  : 'GPS en attente'}
+                            </span>
                           </p>
                         </div>
 
@@ -637,9 +662,12 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
                       {selectedUnit.phone || 'Sans téléphone'}
                     </div>
                   </div>
-                  <Badge tone={STATE_META[selectedUnit.connectionState].tone}>
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-ink">
+                    <span
+                      className={`h-2 w-2 rounded-full ${STATE_META[selectedUnit.connectionState].dotClass}`}
+                    />
                     {STATE_META[selectedUnit.connectionState].label}
-                  </Badge>
+                  </span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
@@ -737,8 +765,10 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
                     <span>Position GPS</span>
                     <span className="font-mono text-[10px] font-semibold text-ink">
                       {selectedUnit.coordinates
-                        ? `${selectedUnit.coordinates.lat.toFixed(4)}, ${selectedUnit.coordinates.lng.toFixed(4)}`
-                        : 'Non transmise'}
+                        ? `${selectedUnit.coordinates.lat.toFixed(5)}, ${selectedUnit.coordinates.lng.toFixed(5)}${selectedUnit.gpsAccuracyM ? ` (±${selectedUnit.gpsAccuracyM} m)` : ''}`
+                        : selectedUnit.gpsStatus === 'denied'
+                          ? 'Permission refusée'
+                          : 'En attente de signal'}
                     </span>
                   </div>
                 </div>

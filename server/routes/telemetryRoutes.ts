@@ -23,6 +23,11 @@ const heartbeatSchema = z.object({
     .optional(),
   lat: z.number().min(-90).max(90).nullable().optional(),
   lng: z.number().min(-180).max(180).nullable().optional(),
+  gpsStatus: z
+    .enum(['granted', 'prompt', 'denied', 'unavailable', 'unknown'])
+    .nullable()
+    .optional(),
+  gpsAccuracyM: z.number().min(0).max(50000).nullable().optional(),
 });
 
 export function createTelemetryRouter(

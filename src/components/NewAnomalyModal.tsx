@@ -22,6 +22,7 @@ import {
 import { useTaxonomy } from '../context/TaxonomyContext';
 import { getSocialPlatformLabel } from '../data/socialPagesData';
 import {
+  AnomalyOrigin,
   AnomalyPriority,
   AnomalyRecord,
   AnomalyStatus,
@@ -32,7 +33,10 @@ import {
   SocialPlatform,
   WeekId,
 } from '../types/anomaly';
-import { readImageAsCompressedDataUrl } from '../utils/imageUpload';
+import {
+  extractExifGps,
+  readImageAsCompressedDataUrl,
+} from '../utils/imageUpload';
 import {
   ALGIERS_CENTER,
   formatOsmStreet,
@@ -103,7 +107,7 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
   const [notes, setNotes] = useState<string>('');
   const [sourcePageId, setSourcePageId] = useState<string>('');
   const [sourceUrl, setSourceUrl] = useState<string>('');
-  const [reportNature, setReportNature] = useState<ReportNature>('signalement');
+  const [origin, setOrigin] = useState<AnomalyOrigin>('terrain');
   const [photoBefore, setPhotoBefore] = useState<string>('');
   const [photoAfter, setPhotoAfter] = useState<string>('');
   const [photoError, setPhotoError] = useState<string | null>(null);
@@ -141,11 +145,19 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
       }
       setSourcePageId(initialPrefill.sourcePageId ?? '');
       setSourceUrl(initialPrefill.sourceUrl ?? '');
+      setOrigin(
+        initialPrefill.sourcePageId ||
+          initialPrefill.sourceUrl ||
+          initialPrefill.sourcePlatform
+          ? 'reseaux_sociaux'
+          : 'terrain'
+      );
       setCoordinates(initialPrefill.coordinates);
       setPlaceId(initialPrefill.placeId);
     } else {
       setSourcePageId('');
       setSourceUrl('');
+      setOrigin('terrain');
       setCoordinates(undefined);
       setPlaceId(undefined);
     }
@@ -157,11 +169,20 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
     setPhotoError(null);
   }, [isOpen, initialPrefill]);
 
-  useEffect(() => {
-    setReportNature(
-      sourceUrl.trim() && !photoBefore ? 'interception' : 'signalement'
-    );
-  }, [sourceUrl, photoBefore]);
+  const effectiveOrigin: AnomalyOrigin =
+    origin === 'reseaux_sociaux' ||
+    Boolean(sourcePageId) ||
+    Boolean(sourceUrl.trim())
+      ? 'reseaux_sociaux'
+      : 'terrain';
+  const hasGps = Boolean(coordinates);
+  const hasBeforePhoto = Boolean(photoBefore.trim());
+  const reportNature: ReportNature =
+    status === 'treated'
+      ? 'signalement'
+      : effectiveOrigin === 'reseaux_sociaux' && (!hasGps || !hasBeforePhoto)
+        ? 'interception'
+        : 'signalement';
 
   useEffect(() => {
     const firstAllowed = availableCircs[0];
@@ -469,9 +490,16 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
     if (!file) return;
     setPhotoError(null);
     try {
-      const dataUrl = await readImageAsCompressedDataUrl(file);
+      const [dataUrl, exifGps] = await Promise.all([
+        readImageAsCompressedDataUrl(file),
+        target === 'before' ? extractExifGps(file) : Promise.resolve(null),
+      ]);
       if (target === 'before') {
         setPhotoBefore(dataUrl);
+        if (exifGps && !coordinates && isInAlgiers(exifGps)) {
+          mapRef.current?.panTo(exifGps.lat, exifGps.lng, 17);
+          void applyMapPosition(exifGps.lat, exifGps.lng);
+        }
       } else {
         setPhotoAfter(dataUrl);
       }
@@ -498,6 +526,8 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
       `Position GPS (${coordinates!.lat.toFixed(5)}, ${coordinates!.lng.toFixed(5)})`;
 
     const chosenPage = socialPages.find((p) => p.id === sourcePageId);
+    const effectiveStatus: AnomalyStatus =
+      reportNature === 'interception' ? 'untreated' : status;
 
     onCreate({
       week,
@@ -511,17 +541,21 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
       subTypeAr: selectedSubType?.labelAr,
       priority,
       epic,
-      status,
+      status: effectiveStatus,
       reportedAt: weekMeta.consolidatedDate,
-      resolvedAt: status === 'treated' ? weekMeta.consolidatedDate : undefined,
+      resolvedAt:
+        effectiveStatus === 'treated' ? weekMeta.consolidatedDate : undefined,
       location: finalLocation.includes(commune)
         ? finalLocation
         : `${finalLocation}, ${commune}`,
       notes:
         notes.trim() ||
-        'Signalement enregistré via la Cellule Technique de Numérisation.',
+        (effectiveOrigin === 'reseaux_sociaux'
+          ? 'Anomalie captée via veille réseaux sociaux.'
+          : 'Signalement enregistré via la Cellule Technique de Numérisation.'),
       coordinates,
       placeId,
+      origin: effectiveOrigin,
       sourcePageId: sourcePageId || undefined,
       sourcePlatform: chosenPage?.platform ?? initialPrefill?.sourcePlatform,
       sourceUrl: sourceUrl.trim() || undefined,
@@ -534,6 +568,7 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
     setNotes('');
     setSourcePageId('');
     setSourceUrl('');
+    setOrigin('terrain');
     setPhotoBefore('');
     setPhotoAfter('');
     setPhotoError(null);
@@ -967,35 +1002,74 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
             />
           </div>
 
-          {/* Nature du signalement */}
-          <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3.5">
-            <div className="mb-2 text-xs font-bold text-slate-800">Nature du signalement</div>
-            <div className="grid grid-cols-2 gap-2">
-              {(
-                [
-                  { id: 'signalement', label: 'Signalement' },
-                  { id: 'interception', label: 'Interception' },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setReportNature(opt.id)}
-                  className={`min-h-10 rounded-lg border px-3 text-xs font-semibold ${
-                    reportNature === opt.id
-                      ? opt.id === 'interception'
-                        ? 'border-amber-600 bg-amber-50 text-amber-900'
-                        : 'border-emerald-700 bg-emerald-50 text-emerald-900'
-                      : 'border-slate-300 bg-white text-slate-700'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+          {/* Origine & qualification automatique Interception vs Signalement */}
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-800">
+                Origine de la capture
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                  reportNature === 'interception'
+                    ? 'bg-amber-100 text-amber-900'
+                    : 'bg-emerald-100 text-emerald-900'
+                }`}
+              >
+                {reportNature === 'interception'
+                  ? 'Interception (à capter par le scooter)'
+                  : 'Signalement (prêt pour traitement)'}
+              </span>
             </div>
-            <p className="mt-2 text-[11px] text-slate-500">
-              Lien sans photo AVANT = interception · Photo AVANT + GPS = signalement.
-            </p>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setOrigin('terrain')}
+                className={`min-h-10 rounded-lg border px-3 text-xs font-semibold cursor-pointer transition-colors ${
+                  effectiveOrigin === 'terrain'
+                    ? 'border-emerald-700 bg-emerald-50 text-emerald-900'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                Constat terrain
+              </button>
+              <button
+                type="button"
+                onClick={() => setOrigin('reseaux_sociaux')}
+                className={`min-h-10 rounded-lg border px-3 text-xs font-semibold cursor-pointer transition-colors ${
+                  effectiveOrigin === 'reseaux_sociaux'
+                    ? 'border-[#1d4ed8] bg-blue-50 text-[#1d4ed8]'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                Réseaux sociaux
+              </button>
+            </div>
+
+            {reportNature === 'interception' ? (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
+                <strong>Interception réseaux sociaux :</strong>{' '}
+                {!hasGps && !hasBeforePhoto
+                  ? 'sans position GPS ni photo AVANT.'
+                  : !hasGps
+                    ? 'position GPS manquante.'
+                    : 'photo AVANT manquante.'}{' '}
+                Le scooter ira capter la <strong>photo AVANT + GPS</strong> sur
+                place pour la convertir en signalement non traité avant
+                intervention.
+              </div>
+            ) : effectiveOrigin === 'reseaux_sociaux' ? (
+              <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-[11px] text-emerald-950">
+                <strong>Signalement prêt :</strong> position GPS et photo AVANT
+                fournies. Le scooter pourra traiter directement et joindre la
+                photo APRÈS.
+              </div>
+            ) : (
+              <p className="text-[11px] text-slate-500">
+                Constat terrain enregistré comme signalement opérationnel pour le
+                secteur concerné.
+              </p>
+            )}
           </div>
 
           {/* Origine Réseau Social & Photos Avant / Après */}
