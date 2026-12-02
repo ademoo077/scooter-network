@@ -1,0 +1,58 @@
+# ─────────────────────────────────────────────────────────────
+#  Déploiement LAN uniquement — réseau 192.168.100.0/24
+#  Accessible depuis les autres appareils du réseau à :
+#     http://<IP_DU_PC>   (ici http://192.168.100.12)
+#  Aucun accès depuis Internet, base de données non exposée.
+#  Démarrage : .\deploy-lan.ps1
+# ─────────────────────────────────────────────────────────────
+name: scooter
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=postgres
+      # Mot de passe aligné sur le volume de données existant (./data/postgres).
+      # La base n'est JAMAIS exposée sur le réseau : aucun port publié.
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=untitled
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d untitled"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: server.Dockerfile
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - DATABASE_URL=postgres://postgres:postgres@db:5432/untitled
+      - UPLOAD_DIR=/app/data/uploads
+      - JWT_SECRET=${JWT_SECRET:-wilaya-alger-lan-secret-change-me-2026}
+      - ADMIN_INITIAL_PASSWORD=${ADMIN_INITIAL_PASSWORD:-dexdexdex1}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - APP_URL=${LAN_URL:-http://192.168.100.12}
+    volumes:
+      - ./data/uploads:/app/data/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    expose:
+      - "3000"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend.Dockerfile
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - backend

@@ -69,7 +69,7 @@ Renseignez au minimum :
 | `DUCKDNS_SUBDOMAIN` | `scooter-alger` |
 | `DUCKDNS_TOKEN` | le token copié à l'étape 1 |
 | `ADMIN_EMAIL` | votre e-mail (pour Let's Encrypt) |
-| `POSTGRES_PASSWORD` | un mot de passe **lettres/chiffres uniquement** |
+| `POSTGRES_PASSWORD` | laisser `postgres` (doit correspondre au volume existant ; la base n'est jamais exposée) |
 | `JWT_SECRET` | une longue chaîne aléatoire (voir ci-dessous) |
 | `ADMIN_INITIAL_PASSWORD` | `dexdexdex1` (ou un mot de passe plus fort) |
 | `GEMINI_API_KEY` | votre clé Gemini (optionnel) |

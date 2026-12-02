@@ -130,16 +130,9 @@ function isHttpsRequest(req: Request): boolean {
   if (typeof referer === 'string' && referer.startsWith('https://')) {
     return true;
   }
-  const rawHost = req.headers['x-forwarded-host'] || req.headers.host || '';
-  const host = (Array.isArray(rawHost) ? rawHost[0] : rawHost)
-    .split(',')[0]
-    .trim()
-    .toLowerCase();
-  const isLocalHost =
-    host.startsWith('localhost') || host.startsWith('127.0.0.1');
-  if (process.env.NODE_ENV === 'production' && !isLocalHost) {
-    return true;
-  }
+  // Pas de preuve de HTTPS : on reste en cookie non-Secure pour que la
+  // connexion fonctionne en HTTP sur le réseau local (LAN). Derrière un
+  // reverse proxy HTTPS, req.secure / X-Forwarded-Proto suffisent.
   return false;
 }
 
