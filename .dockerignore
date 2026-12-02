@@ -1,0 +1,27 @@
+# ── Exclusions du contexte de build Docker ──
+node_modules
+**/node_modules
+dist
+build
+coverage
+
+# Données runtime (base Postgres + photos) : jamais copiées dans l'image
+data
+
+# Secrets : jamais dans l'image
+.env
+.env.*
+deploy.env
+deploy.env.*
+
+# Divers lourds / inutiles au build
+.git
+.gitignore
+*.log
+*.db
+*.sqlite
+*.sqlite3
+.aistudio
+.gmp_cache
+backups
+reseux socieux app
