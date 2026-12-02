@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   AlertCircle,
@@ -35,6 +35,12 @@ export const LoginScreen: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (needsSetup) {
+      setUsername((prev) => prev || 'admin');
+    }
+  }, [needsSetup]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -51,7 +57,7 @@ export const LoginScreen: React.FC = () => {
         await login(username.trim(), password);
       }
     } catch (err) {
-      if (err instanceof ApiError) {
+      if (err instanceof ApiError || err instanceof Error) {
         setError(err.message);
       } else {
         setError('Erreur de connexion au serveur.');

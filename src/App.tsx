@@ -22,8 +22,10 @@ import {
   Plus,
   Printer,
   Moon,
+  RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Sun,
   UserCheck,
@@ -37,6 +39,7 @@ import {
   AnomalyRegistryView,
   RegistryFilters,
 } from './components/AnomalyRegistryView';
+import { ChefSectionView } from './components/ChefSectionView';
 import { CommandHero } from './components/CommandHero';
 import { CustomSynthesisView } from './components/CustomSynthesisView';
 import { DrilldownDrawer } from './components/DrilldownDrawer';
@@ -202,7 +205,35 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('report');
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [fieldTab, setFieldTab] = useState<ScooterTab>('perimeter');
+  const [fieldTab, setFieldTab] = useState<ScooterTab>(() => {
+    if (typeof window === 'undefined') return 'todo';
+    const param = new URLSearchParams(window.location.search).get('tab');
+    if (
+      param === 'todo' ||
+      param === 'perimeter' ||
+      param === 'mine' ||
+      param === 'map' ||
+      param === 'profile'
+    ) {
+      return param;
+    }
+    return 'todo';
+  });
+  const [shortcutNewReport, setShortcutNewReport] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      new URLSearchParams(window.location.search).get('action') === 'new-report'
+    );
+  });
+  const [scooterMobileMode, setScooterMobileMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      new URLSearchParams(window.location.search).get('mode') === 'scooter'
+    );
+  });
+  const [chefViewMode, setChefViewMode] = useState<'field' | 'validation'>(
+    'field'
+  );
   const [selectedWeek, setSelectedWeek] = useState<WeekId>('S48');
   const [customSynthesisConfig, setCustomSynthesisConfig] =
     useState<SynthesisCustomConfig>(() =>
@@ -727,114 +758,154 @@ export default function App() {
     </div>
   );
 
-  // Gate 4: Field workspace — identical for inspectors and section chiefs
-  if (user.role === 'scooter' || user.role === 'chef_section') {
+  // Gate 4: Dedicated Mobile Scooter App Shell (for scooter, chef_section, or admin preview)
+  if (
+    user.role === 'scooter' ||
+    user.role === 'chef_section' ||
+    scooterMobileMode
+  ) {
+    const canSwitchChefValidation = user.role === 'chef_section';
+    const isAdminPreview = user.role === 'admin' && scooterMobileMode;
+    const mobileHeaderTitle =
+      canSwitchChefValidation && chefViewMode === 'validation'
+        ? t('tabChef')
+        : fieldTab === 'todo'
+          ? t('tabTodo')
+          : fieldTab === 'perimeter'
+            ? t('tabPerimeter')
+            : fieldTab === 'mine'
+              ? t('tabMyDone')
+              : fieldTab === 'map'
+                ? t('tabMap')
+                : t('tabProfile');
+
     return (
-      <div className="min-h-screen bg-slate-100 text-slate-900 xl:pl-[17rem] print:pl-0">
-        <PlatformSidebar
-          open={sidebarOpen}
-          onClose={() => setSidebarOpen(false)}
-          title="Espace Terrain · Wilaya 16"
-          subtitle={user.fullName}
-          activeId={fieldTab}
-          onNavigate={(id) => setFieldTab(id as ScooterTab)}
-          groups={[
-            {
-              title: 'Intervention',
-              items: [
-                {
-                  id: 'perimeter',
-                  label: t('tabPerimeter'),
-                  icon: ShieldCheck,
-                },
-                { id: 'todo', label: t('tabTodo'), icon: ListTodo },
-                { id: 'mine', label: t('tabMyDone'), icon: Check },
-                { id: 'map', label: t('tabMap'), icon: MapPin },
-              ],
-            },
-          ]}
-          footer={
-            <div className="flex items-center gap-1.5">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald" />
-              <span>Signalement · traitement · photo APRÈS</span>
-            </div>
-          }
-        />
-        <header className="no-print sticky top-0 z-30 border-b border-line bg-surface/85 backdrop-blur-xl shadow-sm">
-          <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-2 px-3 sm:px-5">
-            <div className="flex items-center gap-2 min-w-0">
-              <ShieldCheck className="h-5 w-5 shrink-0 text-emerald-700" />
+      <div className="min-h-dvh bg-canvas text-ink">
+        <header className="no-print sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur-md pt-[env(safe-area-inset-top)]">
+          <div className="mx-auto flex h-[52px] max-w-6xl items-center justify-between gap-2 px-3 sm:px-5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald to-primary-solid-bright text-white shadow-xs">
+                <Smartphone className="h-4 w-4" strokeWidth={2} />
+              </span>
               <div className="min-w-0">
-                <div className="truncate font-display text-sm font-extrabold text-slate-900">
-                  {t('appTitle')}
+                <div className="truncate font-display text-sm font-extrabold leading-tight text-ink">
+                  {mobileHeaderTitle}
                 </div>
-                <div className="truncate text-[11px] text-slate-500">
-                  {user.fullName} ({user.username})
+                <div className="truncate text-[11px] leading-tight text-muted">
+                  {user.fullName} ·{' '}
+                  {scope?.all
+                    ? 'Wilaya 16'
+                    : `${scope?.communes.length || 0} commune(s)`}
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setSidebarOpen(true)}
-                aria-label="Ouvrir la navigation de la plateforme"
-                title="Navigation de la plateforme"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-control)] border border-line bg-surface text-muted hover:bg-canvas-soft hover:text-primary xl:hidden cursor-pointer"
-              >
-                <Menu className="h-4 w-4" />
-              </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {canSwitchChefValidation && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setChefViewMode((m) =>
+                      m === 'field' ? 'validation' : 'field'
+                    )
+                  }
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/10 px-2.5 text-xs font-bold text-primary hover:bg-primary/15 cursor-pointer"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">
+                    {chefViewMode === 'field'
+                      ? t('tabChef')
+                      : t('modeMobileScooter')}
+                  </span>
+                </button>
+              )}
+
+              {isAdminPreview && (
+                <button
+                  type="button"
+                  onClick={() => setScooterMobileMode(false)}
+                  className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-primary/25 bg-primary/10 px-2.5 text-xs font-bold text-primary hover:bg-primary/15 cursor-pointer"
+                >
+                  <span>{t('backToAdmin')}</span>
+                </button>
+              )}
+
               <OfflineIndicator
+                compact
                 pendingCount={pendingCount}
                 isSyncing={isSyncing}
                 onSyncNow={() => void triggerSync()}
               />
-              <PWAInstallButton />
-              <ThemeToggle
-                dark={darkMode}
-                onToggle={() => setDarkMode((v) => !v)}
-                label={t(darkMode ? 'themeLight' : 'themeDark')}
-              />
+
               <button
                 type="button"
-                onClick={toggleLang}
-                aria-label="FR / العربية"
-                className="inline-flex min-h-9 items-center gap-1 rounded-[var(--radius-control)] border border-line bg-surface px-2.5 text-xs font-semibold text-muted hover:bg-canvas-soft hover:text-primary cursor-pointer"
-                title="FR / العربية"
+                onClick={() => void refreshData()}
+                disabled={dataLoading}
+                aria-label="Actualiser les données"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-line bg-surface text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer"
               >
-                <Globe className="h-3.5 w-3.5 text-emerald-700" />
-                <span>{lang === 'fr' ? 'العربية' : 'FR'}</span>
+                <RefreshCw
+                  className={`h-4 w-4 ${dataLoading ? 'animate-spin' : ''}`}
+                />
               </button>
-              <button
-                type="button"
-                onClick={() => void logout()}
-                title={t('logout')}
-                className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{t('logout')}</span>
-              </button>
+
+              <div className="hidden lg:flex items-center gap-1.5">
+                <PWAInstallButton />
+                <ThemeToggle
+                  dark={darkMode}
+                  onToggle={() => setDarkMode((v) => !v)}
+                  label={t(darkMode ? 'themeLight' : 'themeDark')}
+                />
+                <button
+                  type="button"
+                  onClick={toggleLang}
+                  aria-label="FR / العربية"
+                  className="inline-flex min-h-9 items-center gap-1 rounded-[var(--radius-control)] border border-line bg-surface px-2.5 text-xs font-semibold text-muted hover:bg-canvas-soft hover:text-primary cursor-pointer"
+                  title="FR / العربية"
+                >
+                  <Globe className="h-3.5 w-3.5 text-emerald" />
+                  <span>{lang === 'fr' ? 'العربية' : 'FR'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void logout()}
+                  title={t('logout')}
+                  className="inline-flex min-h-9 items-center gap-1 rounded-[var(--radius-control)] border border-line bg-surface px-2.5 text-xs font-semibold text-ink hover:bg-ruby/10 hover:text-ruby cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>{t('logout')}</span>
+                </button>
+              </div>
             </div>
           </div>
         </header>
 
         {bootstrapCredentialsBanner}
 
-        <main className="mx-auto max-w-4xl px-3 py-4 sm:px-5">
-          <ScooterWorkspace
-            anomalies={anomalies}
-            socialPages={socialPages}
-            selectedWeek={selectedWeek}
-            onRefresh={refreshData}
-            activeTab={fieldTab}
-            onTabChange={setFieldTab}
-          />
+        <main className="mx-auto max-w-6xl px-3 py-3.5 sm:px-5 sm:py-5">
+          {canSwitchChefValidation && chefViewMode === 'validation' ? (
+            <ChefSectionView anomalies={anomalies} onRefresh={refreshData} />
+          ) : (
+            <ScooterWorkspace
+              anomalies={anomalies}
+              socialPages={socialPages}
+              selectedWeek={selectedWeek}
+              onRefresh={refreshData}
+              activeTab={fieldTab}
+              onTabChange={setFieldTab}
+              darkMode={darkMode}
+              onToggleDarkMode={() => setDarkMode((v) => !v)}
+              initialOpenCreate={shortcutNewReport}
+              canExitPreview={isAdminPreview}
+              onExitPreview={() => setScooterMobileMode(false)}
+            />
+          )}
         </main>
       </div>
     );
   }
 
-  // Gate 5: Chef de Section & Administrateur Institutional Workspace
+  // Gate 5: Administrateur Institutional Workspace
   const navTabs: { id: ActiveTab; label: string }[] = [
     { id: 'report', label: t('tabReport') },
     { id: 'satellite', label: t('tabSatellite') },
@@ -879,6 +950,12 @@ export default function App() {
                 label: t('tabAdmin'),
                 icon: Settings,
               },
+              {
+                id: 'scooter_mobile',
+                label: t('modeMobileScooter'),
+                icon: Smartphone,
+                badge: 'Mobile',
+              },
             ],
           },
         ]
@@ -894,7 +971,13 @@ export default function App() {
         subtitle={user.fullName}
         groups={managementSidebarGroups}
         activeId={activeTab}
-        onNavigate={(id) => setActiveTab(id as ActiveTab)}
+        onNavigate={(id) => {
+          if (id === 'scooter_mobile') {
+            setScooterMobileMode(true);
+            return;
+          }
+          setActiveTab(id as ActiveTab);
+        }}
         quickAction={{
           label: t('reportNew'),
           icon: Plus,

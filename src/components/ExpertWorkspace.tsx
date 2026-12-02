@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   Crosshair,
@@ -8,9 +8,15 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import { AnomalyRecord } from '../types/anomaly';
+import {
+  AnomalyRecord,
+  ScooterTelemetrySnapshot,
+  ScooterTelemetryUnit,
+} from '../types/anomaly';
+import { ExpertTelemetryPanel } from './ExpertTelemetryPanel';
 import { AnomalyModalPrefill } from './NewAnomalyModal';
 import { FieldTreatmentModal } from './FieldTreatmentModal';
+import { OsMapMarker } from './OsMap';
 import { SatellitePointsNoirsView } from './SatellitePointsNoirsView';
 import { Badge, Button, Card, StatCard } from './ui';
 
@@ -37,6 +43,40 @@ export const ExpertWorkspace: React.FC<ExpertWorkspaceProps> = ({
 }) => {
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [treatmentId, setTreatmentId] = useState<string | null>(null);
+  const [fleetSnapshot, setFleetSnapshot] =
+    useState<ScooterTelemetrySnapshot | null>(null);
+  const [focusedPoint, setFocusedPoint] = useState<{
+    lat: number;
+    lng: number;
+    zoom?: number;
+    seq: number;
+  } | null>(null);
+  const mapCardRef = useRef<HTMLDivElement | null>(null);
+
+  const handleFocusScooter = useCallback((unit: ScooterTelemetryUnit) => {
+    if (!unit.coordinates) return;
+    setFocusedPoint((prev) => ({
+      lat: unit.coordinates!.lat,
+      lng: unit.coordinates!.lng,
+      zoom: 15,
+      seq: (prev?.seq ?? 0) + 1,
+    }));
+    mapCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, []);
+
+  const scooterMapMarkers = useMemo<OsMapMarker[]>(() => {
+    if (!fleetSnapshot) return [];
+    return fleetSnapshot.units
+      .filter((u) => u.coordinates !== null)
+      .map((u) => ({
+        id: `scooter-${u.userId}`,
+        lat: u.coordinates!.lat,
+        lng: u.coordinates!.lng,
+        label: `Scooter ${u.fullName} · ${u.batteryLevel}% · ${u.avgSpeedKmh.toFixed(1)} km/h`,
+        color: u.connectionState === 'offline' ? 'amber' : 'blue',
+        badge: 'S',
+      }));
+  }, [fleetSnapshot]);
 
   const stats = useMemo(() => {
     const withGps = anomalies.filter((a) => a.coordinates).length;
@@ -133,13 +173,20 @@ export const ExpertWorkspace: React.FC<ExpertWorkspaceProps> = ({
         />
       </section>
 
-      <div className="grid gap-5 xl:grid-cols-[1.55fr_.85fr]">
+      <ExpertTelemetryPanel
+        onSnapshotChange={setFleetSnapshot}
+        onFocusScooter={handleFocusScooter}
+      />
+
+      <div ref={mapCardRef} className="grid gap-5 xl:grid-cols-[1.55fr_.85fr]">
         <Card className="p-0 overflow-hidden">
           <SatellitePointsNoirsView
             weekLabel={weekLabel}
             anomalies={anomalies}
             focusedAnomalyId={focusedId}
             onClearFocusedAnomaly={() => setFocusedId(null)}
+            extraMarkers={scooterMapMarkers}
+            focusedPoint={focusedPoint}
             onToggleStatus={onToggleStatus}
             onAssignCoordinates={onAssignCoordinates}
             onOpenNewWithLocation={onOpenNewWithLocation}

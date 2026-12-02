@@ -429,3 +429,55 @@ export type FilterDimension =
   | { kind: 'type'; value: AnomalyTypeId; title: string }
   | { kind: 'epic'; value: EpicCode; title: string }
   | { kind: 'status'; value: AnomalyStatus; title: string };
+
+export type TelemetryConnectionState = 'online' | 'charging' | 'idle' | 'offline';
+export type TelemetrySignalQuality = 'good' | 'fair' | 'poor' | 'none';
+
+export interface TelemetrySamplePoint {
+  ts: string;
+  batteryLevel: number;
+  currentSpeedKmh: number;
+  avgSpeedKmh: number;
+}
+
+export interface ScooterTelemetryUnit {
+  userId: number;
+  username: string;
+  fullName: string;
+  phone: string | null;
+  sectionId: number | null;
+  sectionName: string | null;
+  active: boolean;
+  circonscriptions: string[];
+  communesCount: number;
+  batteryLevel: number;
+  isCharging: boolean;
+  avgSpeedKmh: number;
+  currentSpeedKmh: number;
+  connectionState: TelemetryConnectionState;
+  wsConnected: boolean;
+  signalQuality: TelemetrySignalQuality;
+  coordinates: { lat: number; lng: number } | null;
+  source: 'device' | 'fleet';
+  lastSeenAt: string;
+  updatedAt: string;
+  history: TelemetrySamplePoint[];
+}
+
+export interface ScooterTelemetrySummary {
+  totalFleet: number;
+  connectedCount: number;
+  onlineCount: number;
+  chargingCount: number;
+  idleCount: number;
+  offlineCount: number;
+  avgBatteryLevel: number;
+  avgSpeedKmh: number;
+  lowBatteryCount: number;
+}
+
+export interface ScooterTelemetrySnapshot {
+  generatedAt: string;
+  units: ScooterTelemetryUnit[];
+  summary: ScooterTelemetrySummary;
+}

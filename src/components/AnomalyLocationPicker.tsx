@@ -172,20 +172,20 @@ export const AnomalyLocationPicker: React.FC<AnomalyLocationPickerProps> = ({
   };
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+    <div className="rounded-2xl border border-line bg-canvas-soft p-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <MapPin className="h-4 w-4 text-emerald-700" />
-          <span className="text-xs font-bold text-slate-800">
+          <MapPin className="h-4 w-4 text-emerald" />
+          <span className="text-xs font-bold text-ink">
             Localisation sur la carte
           </span>
           {optional && (
-            <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-500">
-              Facultatif
+            <span className="text-[11px] font-medium text-muted">
+              · Facultatif
             </span>
           )}
         </div>
-        <div className="inline-flex items-center gap-1 rounded-lg bg-white p-0.5">
+        <div className="inline-flex items-center gap-1 rounded-[var(--radius-control)] border border-line bg-surface p-0.5">
           {(
             [
               { id: 'plan' as const, label: 'Plan' },
@@ -196,10 +196,10 @@ export const AnomalyLocationPicker: React.FC<AnomalyLocationPickerProps> = ({
               key={option.id}
               type="button"
               onClick={() => setTileLayer(option.id)}
-              className={`min-h-7 rounded-md px-2 text-[11px] font-semibold ${
+              className={`min-h-8 rounded-[var(--radius-control)] px-2.5 text-[11px] font-semibold cursor-pointer ${
                 tileLayer === option.id
-                  ? 'bg-emerald-700 text-white'
-                  : 'text-slate-600 hover:text-emerald-800'
+                  ? 'bg-emerald text-white'
+                  : 'text-muted hover:text-ink'
               }`}
             >
               {option.label}
@@ -210,27 +210,27 @@ export const AnomalyLocationPicker: React.FC<AnomalyLocationPickerProps> = ({
 
       <div className="relative mt-2 flex items-center gap-2">
         <div className="relative flex-1">
-          <Search className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <Search className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
           <input
             type="text"
             value={mapSearch}
             onChange={(e) => setMapSearch(e.target.value)}
             placeholder="Rechercher une rue à Alger..."
-            className="w-full min-h-10 rounded-xl border border-slate-300 bg-white ps-8 pe-3 text-xs text-slate-800"
+            className="w-full min-h-11 rounded-xl border border-line bg-surface ps-8 pe-3 text-xs text-ink placeholder:text-muted/70 focus:border-primary-bright focus:outline-none"
           />
           {suggestions.length > 0 && (
-            <ul className="absolute inset-x-0 top-full z-[1100] mt-1 max-h-40 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg">
+            <ul className="absolute inset-x-0 top-full z-[1100] mt-1 max-h-44 divide-y divide-line overflow-y-auto rounded-xl border border-line bg-surface shadow-3">
               {suggestions.map((result) => (
                 <li key={result.placeId}>
                   <button
                     type="button"
                     onClick={() => handleSuggestionSelect(result)}
-                    className="w-full px-2.5 py-2 text-start text-[11px] hover:bg-slate-50"
+                    className="w-full min-h-11 px-3 py-2 text-start text-[11px] hover:bg-canvas-soft cursor-pointer"
                   >
-                    <span className="block truncate font-semibold text-slate-800">
+                    <span className="block truncate font-semibold text-ink">
                       {result.shortName}
                     </span>
-                    <span className="block truncate text-[10px] text-slate-500">
+                    <span className="block truncate text-[10px] text-muted">
                       {result.displayName}
                     </span>
                   </button>
@@ -244,15 +244,15 @@ export const AnomalyLocationPicker: React.FC<AnomalyLocationPickerProps> = ({
           onClick={handleGeolocation}
           title="Utiliser ma position GPS"
           aria-label="Utiliser ma position GPS"
-          className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-ink hover:bg-canvas-soft cursor-pointer whitespace-nowrap"
         >
-          <Navigation className="h-3.5 w-3.5 text-emerald-700" />
-          Ma position
+          <Navigation className="h-3.5 w-3.5 text-emerald" />
+          <span>GPS</span>
         </button>
       </div>
 
       <div
-        className={`mt-2 overflow-hidden rounded-xl border border-slate-200 bg-white ${
+        className={`mt-2 overflow-hidden rounded-xl border border-line bg-surface ${
           compact ? 'h-44' : 'h-56'
         }`}
       >
@@ -272,12 +272,12 @@ export const AnomalyLocationPicker: React.FC<AnomalyLocationPickerProps> = ({
       </div>
 
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-        <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-700">
+        <label className="inline-flex min-h-9 items-center gap-1.5 text-[11px] text-ink cursor-pointer">
           <input
             type="checkbox"
             checked={autoFillStreet}
             onChange={(e) => setAutoFillStreet(e.target.checked)}
-            className="accent-emerald-700"
+            className="accent-[var(--color-emerald)]"
           />
           Détecter la rue automatiquement
         </label>
@@ -285,24 +285,24 @@ export const AnomalyLocationPicker: React.FC<AnomalyLocationPickerProps> = ({
           <button
             type="button"
             onClick={clearPosition}
-            className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-700 hover:underline"
+            className="inline-flex min-h-9 items-center gap-1 text-[11px] font-semibold text-ruby hover:underline cursor-pointer"
           >
             <X className="h-3 w-3" /> Effacer la position
           </button>
         )}
       </div>
 
-      <p className="flex min-h-4 items-center gap-1.5 text-[11px] text-slate-500">
+      <p className="flex min-h-4 items-center gap-1.5 text-[11px] text-muted">
         {busy && <Loader2 className="h-3 w-3 animate-spin" />}
         {status ||
-          'Cliquez sur la carte pour placer le point : la rue est détectée automatiquement.'}
+          'Touchez la carte pour placer le point : la rue est détectée automatiquement.'}
       </p>
-      <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
-        <span className="inline-flex items-center gap-1">
-          <Crosshair className="h-3.5 w-3.5 text-emerald-700" />
+      <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-muted">
+        <span className="inline-flex items-center gap-1 font-mono-tabular">
+          <Crosshair className="h-3.5 w-3.5 text-emerald" />
           {value.coordinates
-            ? `GPS ${value.coordinates.lat.toFixed(5)}, ${value.coordinates.lng.toFixed(5)}`
-            : 'Aucun point sélectionné — signalement valide sans coordonnées'}
+            ? `${value.coordinates.lat.toFixed(5)}, ${value.coordinates.lng.toFixed(5)}`
+            : 'Aucun point sélectionné'}
         </span>
         <span className="inline-flex items-center gap-1">
           <Layers className="h-3.5 w-3.5" />

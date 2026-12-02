@@ -13,7 +13,7 @@ export function getServerConfig() {
   );
   const legacyUploadDir = process.env.LEGACY_UPLOAD_DIR?.trim()
     ? path.resolve(process.cwd(), process.env.LEGACY_UPLOAD_DIR.trim())
-    : 'C:\\Users\\pc\\Desktop\\reseux socieux app\\data\\uploads';
+    : '';
   const jwtSecret = process.env.JWT_SECRET?.trim() || ephemeralJwtSecret;
   const adminInitialPassword = process.env.ADMIN_INITIAL_PASSWORD?.trim() || '';
   const port = Number(process.env.PORT) || 3000;

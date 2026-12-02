@@ -6,6 +6,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import rateLimit from 'express-rate-limit';
 import fs from 'fs';
 import helmet from 'helmet';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createAuthMiddleware, hashPassword } from './auth';
@@ -17,7 +18,9 @@ import { createAuthRouter } from './routes/authRoutes';
 import { createGeoRouter } from './routes/geoRoutes';
 import { createReferentielRouter } from './routes/referentielRoutes';
 import { createTaxonomyRouter } from './routes/taxonomyRoutes';
+import { createTelemetryRouter } from './routes/telemetryRoutes';
 import { seedDemoDataset } from './seedData';
+import { TelemetryHub } from './telemetry';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -182,11 +185,13 @@ export interface CreateAppOptions {
 
 export async function createApp(options: CreateAppOptions = {}) {
   const cfg = getServerConfig();
-  const databaseUrl = options.databaseUrl || cfg.databaseUrl;
+  const databaseUrl = options.databaseUrl || process.env.DATABASE_URL?.trim();
   const uploadDir = options.uploadDir || cfg.uploadDir;
   const db = await openDatabase(databaseUrl);
 
   await ensureEnvAdminIfConfigured(db, uploadDir);
+  const telemetryHub = new TelemetryHub(db);
+  await telemetryHub.init();
 
   const app = express();
   app.set('trust proxy', 1);
@@ -195,6 +200,8 @@ export async function createApp(options: CreateAppOptions = {}) {
     helmet({
       xFrameOptions: false,
       crossOriginEmbedderPolicy: false,
+      crossOriginOpenerPolicy: false,
+      crossOriginResourcePolicy: false,
       contentSecurityPolicy: false,
     })
   );
@@ -261,6 +268,7 @@ export async function createApp(options: CreateAppOptions = {}) {
   app.use('/api/admin', createTaxonomyRouter(db));
   app.use('/api', createAnomalyRouter(db));
   app.use('/api', createAdminRouter(db));
+  app.use('/api', createTelemetryRouter(db, telemetryHub));
 
   const requireAuth = createAuthMiddleware(db);
   // Geocoding is proxied server-side so Nominatim receives a valid User-Agent.
@@ -436,11 +444,11 @@ export async function createApp(options: CreateAppOptions = {}) {
     }
   });
 
-  return { app, db };
+  return { app, db, telemetryHub };
 }
 
 export async function startServer() {
-  const { app } = await createApp();
+  const { app, telemetryHub } = await createApp();
 
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
@@ -459,7 +467,10 @@ export async function startServer() {
   }
 
   const port = getServerConfig().port;
-  app.listen(port, '0.0.0.0', () => {
+  const httpServer = http.createServer(app);
+  telemetryHub.attachWebSocketServer(httpServer);
+
+  httpServer.listen(port, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${port}`);
   });
 }
