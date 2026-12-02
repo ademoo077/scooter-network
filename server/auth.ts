@@ -116,7 +116,7 @@ export async function clearLoginFailures(
 }
 
 function isHttpsRequest(req: Request): boolean {
-  if (req.secure || process.env.NODE_ENV === 'production') return true;
+  if (req.secure) return true;
   const fwdProto = req.headers['x-forwarded-proto'];
   if (typeof fwdProto === 'string') {
     const first = fwdProto.split(',')[0].trim().toLowerCase();
@@ -128,6 +128,16 @@ function isHttpsRequest(req: Request): boolean {
   }
   const referer = req.headers.referer;
   if (typeof referer === 'string' && referer.startsWith('https://')) {
+    return true;
+  }
+  const rawHost = req.headers['x-forwarded-host'] || req.headers.host || '';
+  const host = (Array.isArray(rawHost) ? rawHost[0] : rawHost)
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  const isLocalHost =
+    host.startsWith('localhost') || host.startsWith('127.0.0.1');
+  if (process.env.NODE_ENV === 'production' && !isLocalHost) {
     return true;
   }
   return false;
@@ -225,10 +235,15 @@ export function verifyCsrfOrigin(req: Request): boolean {
     return true;
   }
 
-  const host = (req.headers['x-forwarded-host'] || req.headers.host || '') as string;
+  const rawHost = req.headers['x-forwarded-host'] || req.headers.host || '';
+  const host = (Array.isArray(rawHost) ? rawHost[0] : rawHost)
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  if (!host) return false;
   try {
     const parsedOrigin = new URL(origin);
-    return parsedOrigin.host === host;
+    return parsedOrigin.host.toLowerCase() === host;
   } catch {
     return false;
   }

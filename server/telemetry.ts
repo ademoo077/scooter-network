@@ -131,11 +131,14 @@ function verifyWsOrigin(req: IncomingMessage): boolean {
   const origin = req.headers.origin;
   if (!origin) return true;
   const hostHeader = req.headers['x-forwarded-host'] || req.headers.host || '';
-  const host = Array.isArray(hostHeader) ? hostHeader[0] : hostHeader;
+  const host = (Array.isArray(hostHeader) ? hostHeader[0] : hostHeader)
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
   if (!host) return false;
   try {
     const parsed = new URL(origin);
-    return parsed.host === host;
+    return parsed.host.toLowerCase() === host;
   } catch {
     return false;
   }

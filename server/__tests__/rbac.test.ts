@@ -96,7 +96,25 @@ describe('RBAC, Perimeter Scope, Photos & Assignments', () => {
   const testDbName = 'scooter_rbac_test';
   const testDbUrl = `postgres://postgres:postgres@localhost:5432/${testDbName}`;
 
+  let pgAvailable = false;
+
+  async function checkPgAvailable(): Promise<boolean> {
+    const probePool = new Pool({
+      connectionString: adminUrl,
+      connectionTimeoutMillis: 800,
+    });
+    try {
+      await probePool.query('SELECT 1');
+      return true;
+    } catch {
+      return false;
+    } finally {
+      await probePool.end().catch(() => {});
+    }
+  }
+
   async function resetTestDb(dbName = testDbName) {
+    if (!pgAvailable) return;
     const adminPool = new Pool({ connectionString: adminUrl });
     try {
       await adminPool.query(
@@ -113,14 +131,15 @@ describe('RBAC, Perimeter Scope, Photos & Assignments', () => {
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wilaya-rbac-test-'));
     const uploadDir = path.join(tmpDir, 'uploads');
-    process.env.DATABASE_URL = testDbUrl;
+    pgAvailable = await checkPgAvailable();
+    process.env.DATABASE_URL = pgAvailable ? testDbUrl : '';
     process.env.UPLOAD_DIR = uploadDir;
     process.env.ADMIN_INITIAL_PASSWORD = '';
 
     await resetTestDb(testDbName);
 
     const { app, db } = await createApp({
-      databaseUrl: testDbUrl,
+      databaseUrl: pgAvailable ? testDbUrl : '',
       uploadDir,
       disableRateLimit: true,
     });
@@ -136,17 +155,23 @@ describe('RBAC, Perimeter Scope, Photos & Assignments', () => {
   });
 
   afterAll(async () => {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-    await closeDb();
-    const adminPool = new Pool({ connectionString: adminUrl });
-    try {
-      await adminPool.query(
-        `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`,
-        [testDbName]
-      );
-      await adminPool.query(`DROP DATABASE IF EXISTS ${testDbName}`);
-    } finally {
-      await adminPool.end();
+    if (server) {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+    if (closeDb) {
+      await closeDb();
+    }
+    if (pgAvailable) {
+      const adminPool = new Pool({ connectionString: adminUrl });
+      try {
+        await adminPool.query(
+          `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`,
+          [testDbName]
+        );
+        await adminPool.query(`DROP DATABASE IF EXISTS ${testDbName}`);
+      } finally {
+        await adminPool.end();
+      }
     }
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
@@ -155,7 +180,7 @@ describe('RBAC, Perimeter Scope, Photos & Assignments', () => {
     const unitDbName = 'scooter_unit_cov_test';
     const unitDbUrl = `postgres://postgres:postgres@localhost:5432/${unitDbName}`;
     await resetTestDb(unitDbName);
-    const memDb = await openDatabase(unitDbUrl);
+    const memDb = await openDatabase(pgAvailable ? unitDbUrl : '');
     const seedTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wilaya-seed-cov-'));
     await seedDemoDataset(memDb, seedTmp, {
       adminPassword: 'AdminTest123!',
@@ -184,16 +209,18 @@ describe('RBAC, Perimeter Scope, Photos & Assignments', () => {
 
     await memDb.close();
     fs.rmSync(seedTmp, { recursive: true, force: true });
-    const adminPool = new Pool({ connectionString: adminUrl });
-    await adminPool.query(`DROP DATABASE IF EXISTS ${unitDbName}`);
-    await adminPool.end();
+    if (pgAvailable) {
+      const adminPool = new Pool({ connectionString: adminUrl });
+      await adminPool.query(`DROP DATABASE IF EXISTS ${unitDbName}`);
+      await adminPool.end();
+    }
   });
 
   it('computes effective scope accurately for admin, chef_section and scooter', async () => {
     const unitDbName = 'scooter_unit_scope_test';
     const unitDbUrl = `postgres://postgres:postgres@localhost:5432/${unitDbName}`;
     await resetTestDb(unitDbName);
-    const memDb = await openDatabase(unitDbUrl);
+    const memDb = await openDatabase(pgAvailable ? unitDbUrl : '');
     const pwdHash = await hashPassword('TestPass123!');
     const secId = (
       await memDb.get<{ id: number }>(
@@ -238,9 +265,11 @@ describe('RBAC, Perimeter Scope, Photos & Assignments', () => {
     expect(chefScope.all).toBe(false);
     expect(Array.from(chefScope.communes)).toContain('Alger-Centre');
     await memDb.close();
-    const adminPool = new Pool({ connectionString: adminUrl });
-    await adminPool.query(`DROP DATABASE IF EXISTS ${unitDbName}`);
-    await adminPool.end();
+    if (pgAvailable) {
+      const adminPool = new Pool({ connectionString: adminUrl });
+      await adminPool.query(`DROP DATABASE IF EXISTS ${unitDbName}`);
+      await adminPool.end();
+    }
   });
 
   it('enforces end-to-end RBAC, 404 isolation, photo requirements, chef validation & immediate assignment change', async () => {

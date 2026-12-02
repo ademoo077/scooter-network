@@ -96,22 +96,29 @@ export async function apiFetch<T>(
   const contentType = res.headers.get('content-type') || '';
   if (!res.ok) {
     if (contentType.includes('application/json')) {
-      const payload = (await res.json()) as {
-        error?: string;
-        code?: string;
-        duplicates?: unknown;
-      };
-      throw new ApiError(
-        res.status,
-        payload.code || `HTTP_${res.status}`,
-        payload.error || `Erreur HTTP ${res.status}`,
-        payload
-      );
+      try {
+        const payload = (await res.json()) as {
+          error?: string;
+          code?: string;
+          duplicates?: unknown;
+        };
+        throw new ApiError(
+          res.status,
+          payload.code || `HTTP_${res.status}`,
+          payload.error || `Erreur HTTP ${res.status}`,
+          payload
+        );
+      } catch (err) {
+        if (err instanceof ApiError) throw err;
+      }
     }
     throw new ApiError(res.status, `HTTP_${res.status}`, `Erreur HTTP ${res.status}`);
   }
 
   if (res.status === 204) return undefined as T;
+  if (!contentType.includes('application/json')) {
+    throw new ApiError(res.status, 'INVALID_RESPONSE', 'Réponse serveur inattendue.');
+  }
   return (await res.json()) as T;
 }
 

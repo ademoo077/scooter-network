@@ -104,6 +104,11 @@ async function countRows(
   return Number(row?.cnt ?? 0);
 }
 
+function parsePositiveInt(raw: unknown): number | null {
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
 export function createTaxonomyRouter(db: QueryableDb): Router {
   const router = Router();
   const requireAuth = createAuthMiddleware(db);
@@ -164,7 +169,11 @@ export function createTaxonomyRouter(db: QueryableDb): Router {
         res.status(400).json({ code: 'VALIDATION_ERROR', error: 'Groupe invalide.' });
         return;
       }
-      const ordre = Number(req.params.ordre);
+      const ordre = parsePositiveInt(req.params.ordre);
+      if (!ordre) {
+        res.status(400).json({ code: 'INVALID_ID', error: 'Ordre de groupe invalide.' });
+        return;
+      }
       const existing = await db.get<Record<string, unknown>>(
         'SELECT * FROM taxonomy_groups WHERE ordre = $1',
         [ordre]
@@ -199,7 +208,11 @@ export function createTaxonomyRouter(db: QueryableDb): Router {
   router.delete(
     '/taxonomy/groups/:ordre',
     asyncHandler(async (req: AuthenticatedRequest, res) => {
-      const ordre = Number(req.params.ordre);
+      const ordre = parsePositiveInt(req.params.ordre);
+      if (!ordre) {
+        res.status(400).json({ code: 'INVALID_ID', error: 'Ordre de groupe invalide.' });
+        return;
+      }
       const used = await countRows(
         db,
         'SELECT COUNT(*)::int AS cnt FROM taxonomy_domains WHERE group_ordre = $1',
@@ -579,7 +592,11 @@ export function createTaxonomyRouter(db: QueryableDb): Router {
         res.status(400).json({ code: 'VALIDATION_ERROR', error: 'Domaine invalide.' });
         return;
       }
-      const ordre = Number(req.params.ordre);
+      const ordre = parsePositiveInt(req.params.ordre);
+      if (!ordre) {
+        res.status(400).json({ code: 'INVALID_ID', error: 'Ordre de domaine invalide.' });
+        return;
+      }
       const existing = await db.get<Record<string, unknown>>(
         'SELECT * FROM taxonomy_domains WHERE ordre = $1',
         [ordre]
@@ -635,7 +652,11 @@ export function createTaxonomyRouter(db: QueryableDb): Router {
   router.delete(
     '/taxonomy/domains/:ordre',
     asyncHandler(async (req: AuthenticatedRequest, res) => {
-      const ordre = Number(req.params.ordre);
+      const ordre = parsePositiveInt(req.params.ordre);
+      if (!ordre) {
+        res.status(400).json({ code: 'INVALID_ID', error: 'Ordre de domaine invalide.' });
+        return;
+      }
       const used = await countRows(
         db,
         'SELECT COUNT(*)::int AS cnt FROM anomalies WHERE domaine_ordre = $1',
@@ -682,7 +703,11 @@ export function createTaxonomyRouter(db: QueryableDb): Router {
         res.status(400).json({ code: 'VALIDATION_ERROR', error: 'Type de domaine invalide.' });
         return;
       }
-      const domainOrdre = Number(req.params.ordre);
+      const domainOrdre = parsePositiveInt(req.params.ordre);
+      if (!domainOrdre) {
+        res.status(400).json({ code: 'INVALID_ID', error: 'Ordre de domaine invalide.' });
+        return;
+      }
       if (!(await exists(db, 'taxonomy_domains', 'ordre', domainOrdre))) {
         res.status(400).json({ code: 'INVALID_DOMAIN', error: 'Domaine inexistant.' });
         return;
@@ -727,8 +752,12 @@ export function createTaxonomyRouter(db: QueryableDb): Router {
         res.status(400).json({ code: 'VALIDATION_ERROR', error: 'Type de domaine invalide.' });
         return;
       }
-      const domainOrdre = Number(req.params.ordre);
-      const ordre = Number(req.params.subOrdre);
+      const domainOrdre = parsePositiveInt(req.params.ordre);
+      const ordre = parsePositiveInt(req.params.subOrdre);
+      if (!domainOrdre || !ordre) {
+        res.status(400).json({ code: 'INVALID_ID', error: 'Paramètre de sous-type invalide.' });
+        return;
+      }
       const existing = await db.get<Record<string, unknown>>(
         'SELECT * FROM taxonomy_subtypes WHERE domain_ordre = $1 AND ordre = $2',
         [domainOrdre, ordre]
@@ -764,8 +793,12 @@ export function createTaxonomyRouter(db: QueryableDb): Router {
   router.delete(
     '/taxonomy/domains/:ordre/subtypes/:subOrdre',
     asyncHandler(async (req: AuthenticatedRequest, res) => {
-      const domainOrdre = Number(req.params.ordre);
-      const ordre = Number(req.params.subOrdre);
+      const domainOrdre = parsePositiveInt(req.params.ordre);
+      const ordre = parsePositiveInt(req.params.subOrdre);
+      if (!domainOrdre || !ordre) {
+        res.status(400).json({ code: 'INVALID_ID', error: 'Paramètre de sous-type invalide.' });
+        return;
+      }
       const used = await countRows(
         db,
         'SELECT COUNT(*)::int AS cnt FROM anomalies WHERE domaine_ordre = $1 AND sub_type_ordre = $2',

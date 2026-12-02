@@ -7,6 +7,7 @@ import rateLimit from 'express-rate-limit';
 import fs from 'fs';
 import helmet from 'helmet';
 import http from 'http';
+import multer from 'multer';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createAuthMiddleware, hashPassword } from './auth';
@@ -207,27 +208,37 @@ export async function createApp(options: CreateAppOptions = {}) {
   );
 
   app.use(
-    cors({
-      origin: (origin, callback) => {
-        if (!origin) return callback(null, true);
-        if (cfg.appUrl && origin === cfg.appUrl) {
-          return callback(null, true);
+    cors((req, callback) => {
+      const origin = req.headers.origin;
+      if (!origin) {
+        callback(null, { origin: true, credentials: true });
+        return;
+      }
+      if (cfg.appUrl && origin === cfg.appUrl) {
+        callback(null, { origin: true, credentials: true });
+        return;
+      }
+      const rawHost = req.headers['x-forwarded-host'] || req.headers.host || '';
+      const requestHost = (Array.isArray(rawHost) ? rawHost[0] : rawHost)
+        .split(',')[0]
+        .trim()
+        .toLowerCase();
+      try {
+        const parsed = new URL(origin);
+        const sameOriginHost =
+          Boolean(requestHost) && parsed.host.toLowerCase() === requestHost;
+        const allowedLocalOrCloudRun =
+          parsed.hostname === 'localhost' ||
+          parsed.hostname === '127.0.0.1' ||
+          parsed.hostname.endsWith('.run.app');
+        if (sameOriginHost || allowedLocalOrCloudRun) {
+          callback(null, { origin: true, credentials: true });
+          return;
         }
-        try {
-          const parsed = new URL(origin);
-          if (
-            parsed.hostname === 'localhost' ||
-            parsed.hostname === '127.0.0.1' ||
-            parsed.hostname.endsWith('.run.app')
-          ) {
-            return callback(null, true);
-          }
-        } catch {
-          return callback(null, false);
-        }
-        return callback(null, false);
-      },
-      credentials: true,
+      } catch {
+        // invalid origin URL
+      }
+      callback(null, { origin: false, credentials: true });
     })
   );
 
@@ -257,9 +268,16 @@ export async function createApp(options: CreateAppOptions = {}) {
   app.get('/api/health', async (_req, res) => {
     try {
       await db.get('SELECT 1 AS ok');
-      res.json({ ok: true, db: 'postgresql', service: 'wilaya-alger-voirie' });
-    } catch (err) {
-      res.status(500).json({ ok: false, error: String(err) });
+      res.json({
+        ok: true,
+        db: db.pool ? 'postgresql' : 'memory',
+        service: 'wilaya-alger-voirie',
+      });
+    } catch {
+      res.status(503).json({
+        ok: false,
+        error: 'Service temporairement indisponible.',
+      });
     }
   });
 
@@ -435,20 +453,50 @@ export async function createApp(options: CreateAppOptions = {}) {
   });
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    console.error('[server error]', err);
-    if (!res.headersSent) {
-      res.status(500).json({
-        code: 'INTERNAL_ERROR',
-        error: 'Erreur interne du serveur.',
+    if (res.headersSent) return;
+    if (err instanceof multer.MulterError) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        res.status(413).json({
+          code: 'PHOTO_TOO_LARGE',
+          error: 'Fichier photo trop volumineux (max 12 Mo).',
+        });
+        return;
+      }
+      res.status(400).json({
+        code: 'UPLOAD_ERROR',
+        error: 'Erreur lors du téléversement de la photo.',
       });
+      return;
     }
+
+    const bodyErr = err as { type?: string; status?: number };
+    if (bodyErr?.type === 'entity.too.large' || bodyErr?.status === 413) {
+      res.status(413).json({
+        code: 'PAYLOAD_TOO_LARGE',
+        error: 'Données envoyées trop volumineuses.',
+      });
+      return;
+    }
+    if (err instanceof SyntaxError && bodyErr?.status === 400) {
+      res.status(400).json({
+        code: 'INVALID_JSON',
+        error: 'Format de requête JSON invalide.',
+      });
+      return;
+    }
+
+    console.error('[server error]', err);
+    res.status(500).json({
+      code: 'INTERNAL_ERROR',
+      error: 'Erreur interne du serveur.',
+    });
   });
 
   return { app, db, telemetryHub };
 }
 
 export async function startServer() {
-  const { app, telemetryHub } = await createApp();
+  const { app, db, telemetryHub } = await createApp();
 
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
@@ -460,8 +508,24 @@ export async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(ROOT_DIR, 'dist');
-    app.use(express.static(distPath));
+    app.use(
+      express.static(distPath, {
+        setHeaders: (res, filePath) => {
+          const base = path.basename(filePath);
+          if (
+            base === 'index.html' ||
+            base === 'sw.js' ||
+            base === 'manifest.webmanifest'
+          ) {
+            res.setHeader('Cache-Control', 'no-cache');
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
@@ -470,7 +534,19 @@ export async function startServer() {
   const httpServer = http.createServer(app);
   telemetryHub.attachWebSocketServer(httpServer);
 
+  const shutdown = () => {
+    telemetryHub.close();
+    httpServer.close(() => {
+      void db.close().finally(() => process.exit(0));
+    });
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
+
   httpServer.listen(port, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${port}`);
   });
+
+  return { app, db, telemetryHub, httpServer };
 }
