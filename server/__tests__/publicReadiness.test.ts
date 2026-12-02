@@ -1,0 +1,426 @@
+import fs from 'fs';
+import type http from 'http';
+import os from 'os';
+import path from 'path';
+import sharp from 'sharp';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { WebSocket } from 'ws';
+import { createApp } from '../app';
+
+async function createSampleJpegBuffer(label: string): Promise<Buffer> {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200">
+    <rect width="320" height="200" fill="#0f766e"/>
+    <text x="160" y="100" text-anchor="middle" fill="#ffffff" font-size="22">${label}</text>
+  </svg>`;
+  return sharp(Buffer.from(svg)).jpeg({ quality: 85 }).toBuffer();
+}
+
+describe('Public Launch Readiness: CORS, Proxy CSRF, Validation, Scope & Interception Flow', () => {
+  let tmpDir: string;
+  let server: http.Server;
+  let baseUrl: string;
+  let wsBaseUrl: string;
+  let closeDb: () => Promise<void>;
+  let closeHub: () => void;
+
+  let adminToken = '';
+  let chefCentreToken = '';
+  let scooterCentreToken = '';
+  let otherScooterId = 0;
+
+  beforeAll(async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wilaya-public-test-'));
+    const uploadDir = path.join(tmpDir, 'uploads');
+    process.env.DATABASE_URL = '';
+    process.env.UPLOAD_DIR = uploadDir;
+    process.env.ADMIN_INITIAL_PASSWORD = '';
+
+    const { app, db, telemetryHub } = await createApp({
+      databaseUrl: '',
+      uploadDir,
+      disableRateLimit: true,
+    });
+    closeDb = () => db.close();
+    closeHub = () => telemetryHub.close();
+
+    await new Promise<void>((resolve) => {
+      server = app.listen(0, '127.0.0.1', () => {
+        const addr = server.address() as { port: number };
+        baseUrl = `http://127.0.0.1:${addr.port}`;
+        wsBaseUrl = `ws://127.0.0.1:${addr.port}`;
+        telemetryHub.attachWebSocketServer(server);
+        resolve();
+      });
+    });
+
+    // Bootstrap first admin + demo fleet
+    const bootRes = await fetch(`${baseUrl}/api/auth/bootstrap`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({
+        username: 'admin.public',
+        fullName: 'Admin Public Test',
+        password: 'AdminPublic16!',
+        seedDemoTeam: true,
+      }),
+    });
+    expect(bootRes.status).toBe(201);
+    const bootJson = (await bootRes.json()) as {
+      sessionToken: string;
+      seededAccounts: { username: string; temporaryPassword?: string }[];
+    };
+    adminToken = bootJson.sessionToken;
+
+    const chefSeed = bootJson.seededAccounts.find((a) => a.username === 'chef.centre')!;
+    const scCentreSeed = bootJson.seededAccounts.find((a) => a.username === 'scooter.centre')!;
+    const scOtherSectionSeed = bootJson.seededAccounts.find((a) => a.username === 'scooter.hussein')!;
+
+    // Login chef.centre & change password
+    const chefLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      body: JSON.stringify({ username: 'chef.centre', password: chefSeed.temporaryPassword }),
+    });
+    expect(chefLogin.status).toBe(200);
+    chefCentreToken = ((await chefLogin.json()) as { sessionToken: string }).sessionToken;
+
+    // Login scooter.centre
+    const scLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      body: JSON.stringify({ username: 'scooter.centre', password: scCentreSeed.temporaryPassword }),
+    });
+    expect(scLogin.status).toBe(200);
+    scooterCentreToken = ((await scLogin.json()) as { sessionToken: string }).sessionToken;
+
+    // Login scooter.hussein (section 2) to capture its ID
+    const scOtherLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      body: JSON.stringify({ username: 'scooter.hussein', password: scOtherSectionSeed.temporaryPassword }),
+    });
+    expect(scOtherLogin.status).toBe(200);
+    otherScooterId = ((await scOtherLogin.json()) as { user: { id: number } }).user.id;
+  });
+
+  afterAll(async () => {
+    closeHub?.();
+    if (server) {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+    if (closeDb) {
+      await closeDb();
+    }
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('serves health check and enforces auth on protected endpoints', async () => {
+    const health = await fetch(`${baseUrl}/api/health`);
+    expect(health.status).toBe(200);
+    const body = (await health.json()) as { ok: boolean; service: string };
+    expect(body.ok).toBe(true);
+    expect(body.service).toBe('wilaya-alger-voirie');
+
+    const unauthAnom = await fetch(`${baseUrl}/api/anomalies`);
+    expect(unauthAnom.status).toBe(401);
+
+    const unauthUsers = await fetch(`${baseUrl}/api/users`);
+    expect(unauthUsers.status).toBe(401);
+
+    const unauthTel = await fetch(`${baseUrl}/api/telemetry/scooters`);
+    expect(unauthTel.status).toBe(401);
+  });
+
+  it('allows same-origin public custom domain CORS and multi-hop forwarded host CSRF, rejects foreign origin', async () => {
+    const allowedCors = await fetch(`${baseUrl}/api/health`, {
+      headers: {
+        Origin: 'https://voirie.wilaya-alger.dz',
+        'X-Forwarded-Host': 'voirie.wilaya-alger.dz, edge.proxy.internal',
+      },
+    });
+    expect(allowedCors.status).toBe(200);
+    expect(allowedCors.headers.get('access-control-allow-origin')).toBe(
+      'https://voirie.wilaya-alger.dz'
+    );
+
+    const blockedCors = await fetch(`${baseUrl}/api/health`, {
+      headers: {
+        Origin: 'https://evil-domain.example',
+        'X-Forwarded-Host': 'voirie.wilaya-alger.dz',
+      },
+    });
+    expect(blockedCors.headers.get('access-control-allow-origin')).toBeNull();
+
+    // Multi-hop forwarded host without X-Requested-With passes same-origin CSRF check
+    const csrfPass = await fetch(`${baseUrl}/api/anomalies`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+        Origin: 'https://voirie.wilaya-alger.dz',
+        'X-Forwarded-Host': 'voirie.wilaya-alger.dz, proxy-2.internal',
+      },
+      body: JSON.stringify({}), // hits validation 400, NOT 403 CSRF!
+    });
+    expect(csrfPass.status).toBe(400);
+
+    const csrfBlock = await fetch(`${baseUrl}/api/anomalies`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+        Origin: 'https://attacker.example',
+        'X-Forwarded-Host': 'voirie.wilaya-alger.dz',
+      },
+      body: JSON.stringify({}),
+    });
+    expect(csrfBlock.status).toBe(403);
+  });
+
+  it('returns clean 400/413 JSON responses for malformed IDs, bad JSON, and oversized photos', async () => {
+    const badUserPatch = await fetch(`${baseUrl}/api/users/not-a-number`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({ fullName: 'Test' }),
+    });
+    expect(badUserPatch.status).toBe(400);
+
+    const badTaxPatch = await fetch(`${baseUrl}/api/admin/taxonomy/groups/abc`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({ labelFr: 'Test' }),
+    });
+    expect(badTaxPatch.status).toBe(400);
+
+    const badJson = await fetch(`${baseUrl}/api/anomalies`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: '{"broken": ',
+    });
+    expect(badJson.status).toBe(400);
+
+    // Create anomaly then test >12MB upload returns 413 cleanly
+    const created = await fetch(`${baseUrl}/api/anomalies`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({
+        week: 'S48',
+        circonscription: 'sidi_mhamed',
+        commune: 'Alger-Centre',
+        type: 'dechets_menagers',
+        priority: 'normale',
+        epic: 'NETCOM',
+        status: 'untreated',
+        location: 'Rue Emir Abdelkader',
+        origin: 'terrain',
+      }),
+    });
+    expect(created.status).toBe(201);
+    const anoId = ((await created.json()) as { anomaly: { id: string } }).anomaly.id;
+
+    const oversized = Buffer.alloc(13 * 1024 * 1024, 0xff);
+    const fd = new FormData();
+    fd.append('kind', 'avant');
+    fd.append('photo', new Blob([oversized], { type: 'image/jpeg' }), 'huge.jpg');
+    const upRes = await fetch(`${baseUrl}/api/anomalies/${anoId}/photos`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: fd,
+    });
+    expect(upRes.status).toBe(413);
+  });
+
+  it('prevents cross-section horizontal read on user assignments by chef_section', async () => {
+    const crossRead = await fetch(
+      `${baseUrl}/api/users/${otherScooterId}/assignments`,
+      {
+        headers: {
+          Authorization: `Bearer ${chefCentreToken}`,
+        },
+      }
+    );
+    expect(crossRead.status).toBe(404);
+
+    const crossHist = await fetch(
+      `${baseUrl}/api/users/${otherScooterId}/assignments/history`,
+      {
+        headers: {
+          Authorization: `Bearer ${chefCentreToken}`,
+        },
+      }
+    );
+    expect(crossHist.status).toBe(404);
+  });
+
+  it('runs complete interception -> qualify -> treat -> validate workflow & live GPS telemetry', async () => {
+    // 1. Admin creates social media anomaly without photo/GPS -> automatically 'interception'
+    const interRes = await fetch(`${baseUrl}/api/anomalies`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({
+        week: 'S48',
+        circonscription: 'sidi_mhamed',
+        commune: 'Alger-Centre',
+        type: 'dechets_menagers',
+        priority: 'haute',
+        epic: 'NETCOM',
+        status: 'untreated',
+        location: 'Place Audin',
+        origin: 'reseaux_sociaux',
+        sourcePlatform: 'facebook',
+        sourceUrl: 'https://facebook.com/alger-propre/posts/999',
+      }),
+    });
+    expect(interRes.status).toBe(201);
+    const interAno = ((await interRes.json()) as {
+      anomaly: { id: string; reportNature: string; status: string };
+    }).anomaly;
+    expect(interAno.reportNature).toBe('interception');
+    expect(interAno.status).toBe('untreated');
+
+    // 2. Scooter qualifies interception on site with photoBefore + GPS -> becomes 'signalement'
+    const beforeJpg = await createSampleJpegBuffer('INTERCEPTION-CAPTEE');
+    const qualRes = await fetch(`${baseUrl}/api/anomalies/${interAno.id}/qualify`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${scooterCentreToken}`,
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({
+        coordinates: { lat: 36.768, lng: 3.053 },
+        location: 'Place Audin, Alger-Centre',
+        photoBefore: `data:image/jpeg;base64,${beforeJpg.toString('base64')}`,
+      }),
+    });
+    expect(qualRes.status).toBe(200);
+    const qualAno = ((await qualRes.json()) as {
+      anomaly: { reportNature: string; status: string; photosAvant: { id: number }[] };
+    }).anomaly;
+    expect(qualAno.reportNature).toBe('signalement');
+    expect(qualAno.status).toBe('untreated');
+    expect(qualAno.photosAvant.length).toBeGreaterThanOrEqual(1);
+
+    // 3. Scooter uploads photoAfter and directly treats
+    const afterJpg = await createSampleJpegBuffer('TRAITE-APRES');
+    const fdAfter = new FormData();
+    fdAfter.append('kind', 'apres');
+    fdAfter.append(
+      'photo',
+      new Blob([new Uint8Array(afterJpg)], { type: 'image/jpeg' }),
+      'apres.jpg'
+    );
+    const upAfter = await fetch(`${baseUrl}/api/anomalies/${interAno.id}/photos`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${scooterCentreToken}`,
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: fdAfter,
+    });
+    expect(upAfter.status).toBe(201);
+
+    const treatRes = await fetch(`${baseUrl}/api/anomalies/${interAno.id}/status`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${scooterCentreToken}`,
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({ status: 'treated', comment: 'Nettoyage complet' }),
+    });
+    expect(treatRes.status).toBe(200);
+    const treatedAno = ((await treatRes.json()) as {
+      anomaly: { status: string; validationStatus: string };
+    }).anomaly;
+    expect(treatedAno.status).toBe('treated');
+    expect(treatedAno.validationStatus).toBe('en_attente');
+
+    // 4. Chef validates
+    const valRes = await fetch(`${baseUrl}/api/anomalies/${interAno.id}/validate`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${chefCentreToken}`,
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({ decision: 'valide', comment: 'Validé terrain' }),
+    });
+    expect(valRes.status).toBe(200);
+
+    // 5. Scooter sends live GPS telemetry + connects WebSocket
+    const hbRes = await fetch(`${baseUrl}/api/telemetry/heartbeat`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${scooterCentreToken}`,
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({
+        batteryLevel: 84,
+        isCharging: false,
+        currentSpeedKmh: 28,
+        connectionState: 'online',
+        signalQuality: 'good',
+        lat: 36.7681,
+        lng: 3.0532,
+        gpsStatus: 'granted',
+        gpsAccuracyM: 8,
+      }),
+    });
+    expect(hbRes.status).toBe(200);
+    const hbJson = (await hbRes.json()) as {
+      unit: { gpsStatus: string; coordinates: { lat: number; lng: number } };
+    };
+    expect(hbJson.unit.gpsStatus).toBe('granted');
+    expect(hbJson.unit.coordinates.lat).toBeCloseTo(36.7681, 3);
+
+    // Verify WebSocket telemetry stream for admin
+    const wsMessage = await new Promise<{ type: string }>((resolve, reject) => {
+      const ws = new WebSocket(
+        `${wsBaseUrl}/api/telemetry/ws?token=${encodeURIComponent(adminToken)}`
+      );
+      const timer = setTimeout(() => {
+        ws.close();
+        reject(new Error('WS timeout'));
+      }, 4000);
+      ws.on('message', (raw) => {
+        clearTimeout(timer);
+        const parsed = JSON.parse(raw.toString('utf8')) as { type: string };
+        ws.close();
+        resolve(parsed);
+      });
+      ws.on('error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+    expect(wsMessage.type).toBe('telemetry:snapshot');
+  });
+});

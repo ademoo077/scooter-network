@@ -569,19 +569,30 @@ export function createAnomalyRouter(db: QueryableDb): Router {
       let storedBefore: Awaited<ReturnType<typeof saveDataUrlAsPhotoFile>> = null;
       let storedAfter: Awaited<ReturnType<typeof saveDataUrlAsPhotoFile>> = null;
 
-      if (d.photoBefore) {
-        if (d.photoBefore.startsWith('data:')) {
-          storedBefore = await saveDataUrlAsPhotoFile(d.photoBefore, cfg.uploadDir);
-        } else if (/^https?:\/\//i.test(d.photoBefore)) {
-          legacyBeforeUrl = d.photoBefore;
+      try {
+        if (d.photoBefore) {
+          if (d.photoBefore.startsWith('data:')) {
+            storedBefore = await saveDataUrlAsPhotoFile(d.photoBefore, cfg.uploadDir);
+          } else if (/^https?:\/\//i.test(d.photoBefore)) {
+            legacyBeforeUrl = d.photoBefore;
+          }
         }
-      }
-      if (d.photoAfter) {
-        if (d.photoAfter.startsWith('data:')) {
-          storedAfter = await saveDataUrlAsPhotoFile(d.photoAfter, cfg.uploadDir);
-        } else if (/^https?:\/\//i.test(d.photoAfter)) {
-          legacyAfterUrl = d.photoAfter;
+        if (d.photoAfter) {
+          if (d.photoAfter.startsWith('data:')) {
+            storedAfter = await saveDataUrlAsPhotoFile(d.photoAfter, cfg.uploadDir);
+          } else if (/^https?:\/\//i.test(d.photoAfter)) {
+            legacyAfterUrl = d.photoAfter;
+          }
         }
+      } catch (err) {
+        res.status(400).json({
+          code: 'INVALID_IMAGE',
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Impossible de traiter la photo envoyée.',
+        });
+        return;
       }
 
       const hasBeforePhoto = Boolean(storedBefore || legacyBeforeUrl);
@@ -1089,9 +1100,18 @@ export function createAnomalyRouter(db: QueryableDb): Router {
       const d = parsed.data;
       const cfg = getServerConfig();
       let storedBefore: Awaited<ReturnType<typeof saveDataUrlAsPhotoFile>> = null;
-      if (d.photoBefore) {
-        if (d.photoBefore.startsWith('data:')) {
+      if (d.photoBefore && d.photoBefore.startsWith('data:')) {
+        try {
           storedBefore = await saveDataUrlAsPhotoFile(d.photoBefore, cfg.uploadDir);
+        } catch (err) {
+          res.status(400).json({
+            code: 'INVALID_IMAGE',
+            error:
+              err instanceof Error
+                ? err.message
+                : 'Impossible de traiter la photo envoyée.',
+          });
+          return;
         }
       }
 
@@ -1363,6 +1383,7 @@ export function createAnomalyRouter(db: QueryableDb): Router {
       }
 
       res.setHeader('Content-Type', row.mime);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cache-Control', 'private, max-age=300');
       res.sendFile(absPath);
     })

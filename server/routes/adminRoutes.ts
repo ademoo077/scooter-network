@@ -128,6 +128,11 @@ const bulkAssignSchema = z.object({
   assignedTo: z.number().int().positive().nullable(),
 });
 
+function parsePositiveInt(raw: unknown): number | null {
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
 export function createAdminRouter(db: AppDatabase): Router {
   const router = Router();
   const requireAuth = createAuthMiddleware(db);
@@ -273,6 +278,20 @@ export function createAdminRouter(db: AppDatabase): Router {
         return;
       }
 
+      if (d.sectionId !== undefined && d.sectionId !== null) {
+        const sec = await db.get<{ id: number }>(
+          'SELECT id FROM sections WHERE id = $1',
+          [d.sectionId]
+        );
+        if (!sec) {
+          res.status(400).json({
+            code: 'INVALID_SECTION',
+            error: 'Section introuvable.',
+          });
+          return;
+        }
+      }
+
       const settings = await getAppSettings(db);
       const rawPassword =
         d.temporaryPassword?.trim() ||
@@ -340,7 +359,11 @@ export function createAdminRouter(db: AppDatabase): Router {
     requireAuth,
     requireRole('admin'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
-      const targetId = Number(req.params.id);
+      const targetId = parsePositiveInt(req.params.id);
+      if (!targetId) {
+        res.status(400).json({ code: 'INVALID_ID', error: 'Identifiant utilisateur invalide.' });
+        return;
+      }
       const existing = await db.get<{
         id: number;
         username: string;
@@ -368,6 +391,16 @@ export function createAdminRouter(db: AppDatabase): Router {
           error: 'Vous ne pouvez pas désactiver votre propre compte administrateur.',
         });
         return;
+      }
+      if (d.sectionId !== undefined && d.sectionId !== null) {
+        const sec = await db.get<{ id: number }>(
+          'SELECT id FROM sections WHERE id = $1',
+          [d.sectionId]
+        );
+        if (!sec) {
+          res.status(400).json({ code: 'INVALID_SECTION', error: 'Section introuvable.' });
+          return;
+        }
       }
 
       const nextActive =
@@ -476,7 +509,11 @@ export function createAdminRouter(db: AppDatabase): Router {
     requireAuth,
     requireRole('admin'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
-      const targetId = Number(req.params.id);
+      const targetId = parsePositiveInt(req.params.id);
+      if (!targetId) {
+        res.status(400).json({ code: 'INVALID_ID', error: 'Identifiant utilisateur invalide.' });
+        return;
+      }
       const user = await db.get<{ id: number; username: string }>(
         'SELECT id, username FROM users WHERE id = $1',
         [targetId]
@@ -514,7 +551,11 @@ export function createAdminRouter(db: AppDatabase): Router {
     requireAuth,
     requireRole('admin'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
-      const targetId = Number(req.params.id);
+      const targetId = parsePositiveInt(req.params.id);
+      if (!targetId) {
+        res.status(400).json({ code: 'INVALID_ID', error: 'Identifiant utilisateur invalide.' });
+        return;
+      }
       const user = await db.get<{ id: number; username: string }>(
         'SELECT id, username FROM users WHERE id = $1',
         [targetId]
@@ -545,7 +586,18 @@ export function createAdminRouter(db: AppDatabase): Router {
     requireAuth,
     requireRole('admin', 'chef_section'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
-      const targetId = Number(req.params.id);
+      const targetId = parsePositiveInt(req.params.id);
+      if (!targetId) {
+        res.status(400).json({ code: 'INVALID_ID', error: 'Identifiant utilisateur invalide.' });
+        return;
+      }
+      if (
+        req.authUser!.role === 'chef_section' &&
+        !req.authScope!.sectionScooterIds.has(targetId)
+      ) {
+        res.status(404).json({ code: 'NOT_FOUND', error: 'Agent introuvable.' });
+        return;
+      }
       const rows = await db.all<{
         id: number;
         user_id: number;
@@ -589,7 +641,11 @@ export function createAdminRouter(db: AppDatabase): Router {
     requireAuth,
     requireRole('admin'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
-      const targetId = Number(req.params.id);
+      const targetId = parsePositiveInt(req.params.id);
+      if (!targetId) {
+        res.status(400).json({ code: 'INVALID_ID', error: 'Identifiant utilisateur invalide.' });
+        return;
+      }
       const targetUser = await db.get<{
         id: number;
         username: string;
@@ -720,7 +776,18 @@ export function createAdminRouter(db: AppDatabase): Router {
     requireAuth,
     requireRole('admin', 'chef_section'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
-      const targetId = Number(req.params.id);
+      const targetId = parsePositiveInt(req.params.id);
+      if (!targetId) {
+        res.status(400).json({ code: 'INVALID_ID', error: 'Identifiant utilisateur invalide.' });
+        return;
+      }
+      if (
+        req.authUser!.role === 'chef_section' &&
+        !req.authScope!.sectionScooterIds.has(targetId)
+      ) {
+        res.status(404).json({ code: 'NOT_FOUND', error: 'Agent introuvable.' });
+        return;
+      }
       const rows = await db.all<{
         id: number;
         user_id: number;
@@ -764,7 +831,11 @@ export function createAdminRouter(db: AppDatabase): Router {
     requireAuth,
     requireRole('admin'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
-      const fromUserId = Number(req.params.id);
+      const fromUserId = parsePositiveInt(req.params.id);
+      if (!fromUserId) {
+        res.status(400).json({ code: 'INVALID_ID', error: 'Identifiant utilisateur invalide.' });
+        return;
+      }
       const parsed = transferAssignmentsSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ code: 'VALIDATION_ERROR', error: 'Paramètres de transfert invalides.' });
@@ -774,6 +845,18 @@ export function createAdminRouter(db: AppDatabase): Router {
       const { toUserId, reason, tempUntil, includeOpenAnomalies } = parsed.data;
       if (fromUserId === toUserId) {
         res.status(400).json({ code: 'SAME_USER', error: 'Sélectionnez un scooter destinataire différent.' });
+        return;
+      }
+
+      const targetUser = await db.get<{ id: number; active: number }>(
+        'SELECT id, active FROM users WHERE id = $1',
+        [toUserId]
+      );
+      if (!targetUser || targetUser.active !== 1) {
+        res.status(404).json({
+          code: 'TARGET_NOT_FOUND',
+          error: 'Compte destinataire introuvable ou désactivé.',
+        });
         return;
       }
 
@@ -1011,7 +1094,11 @@ export function createAdminRouter(db: AppDatabase): Router {
     requireAuth,
     requireRole('admin'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
-      const sectionId = Number(req.params.id);
+      const sectionId = parsePositiveInt(req.params.id);
+      if (!sectionId) {
+        res.status(400).json({ code: 'INVALID_ID', error: 'Identifiant de section invalide.' });
+        return;
+      }
       const existing = await db.get<{
         id: number;
         name: string;
@@ -1068,7 +1155,11 @@ export function createAdminRouter(db: AppDatabase): Router {
     requireAuth,
     requireRole('admin'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
-      const sectionId = Number(req.params.id);
+      const sectionId = parsePositiveInt(req.params.id);
+      if (!sectionId) {
+        res.status(400).json({ code: 'INVALID_ID', error: 'Identifiant de section invalide.' });
+        return;
+      }
       const existing = await db.get<{ id: number; name: string }>(
         'SELECT id, name FROM sections WHERE id = $1',
         [sectionId]
@@ -1206,7 +1297,11 @@ export function createAdminRouter(db: AppDatabase): Router {
     requireAuth,
     requireRole('admin'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
-      const proposalId = Number(req.params.id);
+      const proposalId = parsePositiveInt(req.params.id);
+      if (!proposalId) {
+        res.status(400).json({ code: 'INVALID_ID', error: 'Identifiant de proposition invalide.' });
+        return;
+      }
       const parsed = proposalResolveSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ code: 'VALIDATION_ERROR', error: 'Décision invalide.' });
