@@ -53,6 +53,8 @@ interface SatellitePointsNoirsViewProps {
   anomalies: AnomalyRecord[];
   focusedAnomalyId?: string | null;
   onClearFocusedAnomaly?: () => void;
+  extraMarkers?: OsMapMarker[];
+  focusedPoint?: { lat: number; lng: number; zoom?: number; seq: number } | null;
   onToggleStatus: (id: string) => void;
   onAssignCoordinates: (
     id: string,
@@ -76,6 +78,8 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
   anomalies,
   focusedAnomalyId,
   onClearFocusedAnomaly,
+  extraMarkers = [],
+  focusedPoint = null,
   onToggleStatus,
   onAssignCoordinates,
   onOpenNewWithLocation,
@@ -257,8 +261,11 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
         color: 'blue',
       });
     }
+    if (extraMarkers.length > 0) {
+      spots.push(...extraMarkers);
+    }
     return spots;
-  }, [markerSpots, searchedPlace]);
+  }, [markerSpots, searchedPlace, extraMarkers]);
 
   const geolocatedCount = useMemo(
     () => filteredAnomalies.filter((a) => getResolvedPoint(a) !== null).length,
@@ -303,6 +310,15 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
       onClearFocusedAnomaly?.();
     }
   }, [focusedAnomalyId, anomalies, statusFilter, focusAnomalyOnSatellite, onClearFocusedAnomaly]);
+
+  useEffect(() => {
+    if (!focusedPoint || !mapRef.current?.getMap()) return;
+    mapRef.current.panTo(
+      focusedPoint.lat,
+      focusedPoint.lng,
+      focusedPoint.zoom ?? 15
+    );
+  }, [focusedPoint]);
 
   const handleSelectSuggestion = (suggestion: OsmSearchResult) => {
     const position = { lat: suggestion.lat, lng: suggestion.lng };

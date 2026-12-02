@@ -13,9 +13,13 @@ import {
   EpicCode,
   PhotoRecord,
   ReportNature,
+  ScooterTelemetrySnapshot,
+  ScooterTelemetryUnit,
   SectionRecord,
   SocialPageRecord,
   SocialPlatform,
+  TelemetryConnectionState,
+  TelemetrySignalQuality,
   UserRecord,
   UserRole,
   WeekId,
@@ -34,12 +38,43 @@ export class ApiError extends Error {
   }
 }
 
+const SESSION_TOKEN_KEY = 'wilaya_session_token_v1';
+let memorySessionToken: string | null = null;
+
+export function setFallbackSessionToken(token: string | null): void {
+  memorySessionToken = token;
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      if (token) window.sessionStorage.setItem(SESSION_TOKEN_KEY, token);
+      else window.sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    }
+  } catch {
+    // sessionStorage unavailable in restricted mode
+  }
+}
+
+export function getFallbackSessionToken(): string | null {
+  if (memorySessionToken) return memorySessionToken;
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      return window.sessionStorage.getItem(SESSION_TOKEN_KEY);
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 export async function apiFetch<T>(
   url: string,
   options: RequestInit & { json?: unknown } = {}
 ): Promise<T> {
   const headers = new Headers(options.headers || {});
   headers.set('X-Requested-With', 'XMLHttpRequest');
+  const token = getFallbackSessionToken();
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
 
   let body = options.body;
   if (options.json !== undefined) {
@@ -53,6 +88,10 @@ export async function apiFetch<T>(
     body,
     credentials: 'include',
   });
+
+  if (res.status === 401 && url !== '/api/auth/login') {
+    setFallbackSessionToken(null);
+  }
 
   const contentType = res.headers.get('content-type') || '';
   if (!res.ok) {
@@ -254,28 +293,50 @@ export interface ScooterLeaderboardItem {
 export const api = {
   getBootstrapStatus: () =>
     apiFetch<BootstrapStatusResponse>('/api/auth/bootstrap-status'),
-  bootstrapAdmin: (payload: {
+  bootstrapAdmin: async (payload: {
     username: string;
     fullName: string;
     password: string;
     seedDemoTeam: boolean;
-  }) =>
-    apiFetch<{ user: UserRecord; seededAccounts: SeededAccountInfo[] }>(
-      '/api/auth/bootstrap',
-      { method: 'POST', json: payload }
-    ),
-  login: (username: string, password: string) =>
-    apiFetch<{ user: UserRecord; scope: EffectiveScopePayload }>(
-      '/api/auth/login',
-      { method: 'POST', json: { username, password } }
-    ),
-  logout: () => apiFetch<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+  }) => {
+    const res = await apiFetch<{
+      user: UserRecord;
+      seededAccounts: SeededAccountInfo[];
+      sessionToken?: string;
+    }>('/api/auth/bootstrap', { method: 'POST', json: payload });
+    if (res.sessionToken) setFallbackSessionToken(res.sessionToken);
+    return res;
+  },
+  login: async (username: string, password: string) => {
+    const res = await apiFetch<{
+      user: UserRecord;
+      scope: EffectiveScopePayload;
+      sessionToken?: string;
+    }>('/api/auth/login', { method: 'POST', json: { username, password } });
+    if (res.sessionToken) setFallbackSessionToken(res.sessionToken);
+    return res;
+  },
+  logout: async () => {
+    try {
+      return await apiFetch<{ ok: boolean }>('/api/auth/logout', {
+        method: 'POST',
+      });
+    } finally {
+      setFallbackSessionToken(null);
+    }
+  },
   me: () => apiFetch<AuthMeResponse>('/api/auth/me'),
-  changePassword: (currentPassword: string, newPassword: string) =>
-    apiFetch<{ ok: boolean }>('/api/auth/change-password', {
-      method: 'POST',
-      json: { currentPassword, newPassword },
-    }),
+  changePassword: async (currentPassword: string, newPassword: string) => {
+    const res = await apiFetch<{ ok: boolean; sessionToken?: string }>(
+      '/api/auth/change-password',
+      {
+        method: 'POST',
+        json: { currentPassword, newPassword },
+      }
+    );
+    if (res.sessionToken) setFallbackSessionToken(res.sessionToken);
+    return res;
+  },
 
   getReferentiel: () => apiFetch<ReferentielResponse>('/api/referentiel'),
   getTaxonomy: () =>
@@ -669,4 +730,29 @@ export const api = {
       '/api/admin/import-legacy',
       { method: 'POST', json: { anomalies, socialPages } }
     ),
+
+  getScooterTelemetry: () =>
+    apiFetch<ScooterTelemetrySnapshot>('/api/telemetry/scooters'),
+
+  sendTelemetryHeartbeat: (payload: {
+    batteryLevel?: number | null;
+    isCharging?: boolean | null;
+    currentSpeedKmh?: number | null;
+    avgSpeedKmh?: number | null;
+    connectionState?: TelemetryConnectionState | null;
+    signalQuality?: TelemetrySignalQuality | null;
+    lat?: number | null;
+    lng?: number | null;
+  }) =>
+    apiFetch<{ ok: boolean; unit: ScooterTelemetryUnit }>(
+      '/api/telemetry/heartbeat',
+      { method: 'POST', json: payload }
+    ),
+
+  pingScooterTelemetry: () =>
+    apiFetch<{
+      ok: boolean;
+      pingedSockets: number;
+      snapshot: ScooterTelemetrySnapshot;
+    }>('/api/telemetry/ping', { method: 'POST' }),
 };

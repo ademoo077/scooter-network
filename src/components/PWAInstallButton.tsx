@@ -22,25 +22,26 @@ export const PWAInstallButton: React.FC = () => {
             setShowIosTip((s) => !s);
           }
         }}
-        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-emerald-600/30 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+        className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control)] border border-emerald/30 bg-emerald/10 px-2.5 py-1.5 text-xs font-semibold text-emerald hover:bg-emerald/15 cursor-pointer"
       >
         <Download className="h-3.5 w-3.5" />
         <span>{t('installApp')}</span>
       </button>
 
       {showIosTip && (
-        <div className="absolute right-0 top-11 z-50 w-64 rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-700 shadow-lg">
-          <div className="mb-1 flex items-center justify-between font-semibold text-slate-900">
+        <div className="absolute end-0 top-12 z-50 w-64 rounded-2xl border border-line bg-surface p-3.5 text-xs text-ink shadow-3">
+          <div className="mb-1 flex items-center justify-between font-bold text-ink">
             <span>Installation iOS</span>
             <button
               type="button"
               onClick={() => setShowIosTip(false)}
-              className="rounded p-0.5 text-slate-400 hover:text-slate-700"
+              aria-label={t('close')}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
-          <p className="leading-relaxed">
+          <p className="leading-relaxed text-muted">
             Appuyez sur le bouton Partager de Safari puis sélectionnez « Sur
             l&apos;écran d&apos;accueil ».
           </p>
@@ -54,27 +55,30 @@ export const OfflineIndicator: React.FC<{
   pendingCount: number;
   isSyncing: boolean;
   onSyncNow?: () => void;
-}> = ({ pendingCount, isSyncing, onSyncNow }) => {
+  compact?: boolean;
+}> = ({ pendingCount, isSyncing, onSyncNow, compact = false }) => {
   const online = useOnlineStatus();
   const { t } = useI18n();
 
   return (
     <div className="flex items-center gap-1.5">
       <span
-        className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium ${
+        className={`inline-flex items-center gap-1 rounded-[var(--radius-control)] border px-2 py-1 text-[11px] font-semibold ${
           online
-            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-            : 'bg-amber-50 text-amber-800 border border-amber-300'
+            ? 'border-emerald/25 bg-emerald/10 text-emerald'
+            : 'border-amber/30 bg-amber/10 text-amber'
         }`}
       >
         {online ? (
-          <Wifi className="h-3 w-3" />
+          <Wifi className="h-3 w-3 shrink-0" />
         ) : (
-          <WifiOff className="h-3 w-3" />
+          <WifiOff className="h-3 w-3 shrink-0" />
         )}
-        <span className="hidden sm:inline">
-          {online ? t('online') : t('offline')}
-        </span>
+        {!compact && (
+          <span className="hidden sm:inline">
+            {online ? t('online') : t('offline')}
+          </span>
+        )}
       </span>
 
       {pendingCount > 0 && (
@@ -82,14 +86,16 @@ export const OfflineIndicator: React.FC<{
           type="button"
           onClick={onSyncNow}
           disabled={!online || isSyncing}
-          className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-50"
+          className="inline-flex min-h-9 items-center gap-1 rounded-[var(--radius-control)] border border-primary/25 bg-primary/10 px-2 py-1 text-[11px] font-semibold text-primary hover:bg-primary/15 disabled:opacity-50 cursor-pointer"
           title={t('syncPending')}
         >
           <RefreshCw
             className={`h-3 w-3 ${isSyncing ? 'animate-spin' : ''}`}
           />
           <span className="tabular-nums">{pendingCount}</span>
-          <span className="hidden md:inline">{t('syncNow')}</span>
+          {!compact && (
+            <span className="hidden md:inline">{t('syncNow')}</span>
+          )}
         </button>
       )}
     </div>

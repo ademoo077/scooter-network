@@ -309,4 +309,26 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 4,
+    name: '004_scooter_telemetry',
+    up: async (db) => {
+      await db.exec(`
+        CREATE TABLE IF NOT EXISTS scooter_telemetry (
+          user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+          battery_level INTEGER NOT NULL DEFAULT 100,
+          is_charging BOOLEAN NOT NULL DEFAULT false,
+          avg_speed_kmh DOUBLE PRECISION NOT NULL DEFAULT 0,
+          current_speed_kmh DOUBLE PRECISION NOT NULL DEFAULT 0,
+          connection_state TEXT NOT NULL DEFAULT 'offline',
+          signal_quality TEXT NOT NULL DEFAULT 'none',
+          lat DOUBLE PRECISION NULL,
+          lng DOUBLE PRECISION NULL,
+          source TEXT NOT NULL DEFAULT 'fleet',
+          last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+      `);
+    },
+  },
 ];

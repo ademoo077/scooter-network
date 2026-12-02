@@ -39,6 +39,16 @@ const SCOOTER_DISTRIBUTION: {
   phone: string;
   sectionIndex: 0 | 1;
   circonscriptions: CirconscriptionId[];
+  initialTelemetry: {
+    batteryLevel: number;
+    isCharging: boolean;
+    avgSpeedKmh: number;
+    currentSpeedKmh: number;
+    connectionState: 'online' | 'charging' | 'idle' | 'offline';
+    signalQuality: 'good' | 'fair' | 'poor' | 'none';
+    lat: number;
+    lng: number;
+  };
 }[] = [
   {
     username: 'scooter.centre',
@@ -46,6 +56,16 @@ const SCOOTER_DISTRIBUTION: {
     phone: '0550 11 22 01',
     sectionIndex: 0,
     circonscriptions: ['sidi_mhamed', 'bab_el_oued'],
+    initialTelemetry: {
+      batteryLevel: 84,
+      isCharging: false,
+      avgSpeedKmh: 28.4,
+      currentSpeedKmh: 31.2,
+      connectionState: 'online',
+      signalQuality: 'good',
+      lat: 36.7689,
+      lng: 3.0525,
+    },
   },
   {
     username: 'scooter.ouest',
@@ -53,6 +73,16 @@ const SCOOTER_DISTRIBUTION: {
     phone: '0550 11 22 02',
     sectionIndex: 0,
     circonscriptions: ['bouzareah', 'cheraga'],
+    initialTelemetry: {
+      batteryLevel: 61,
+      isCharging: false,
+      avgSpeedKmh: 24.6,
+      currentSpeedKmh: 18.5,
+      connectionState: 'online',
+      signalQuality: 'good',
+      lat: 36.7812,
+      lng: 2.9718,
+    },
   },
   {
     username: 'scooter.littoral',
@@ -60,6 +90,16 @@ const SCOOTER_DISTRIBUTION: {
     phone: '0550 11 22 03',
     sectionIndex: 0,
     circonscriptions: ['zeralda', 'sidi_abdallah', 'draria'],
+    initialTelemetry: {
+      batteryLevel: 21,
+      isCharging: false,
+      avgSpeedKmh: 33.1,
+      currentSpeedKmh: 0,
+      connectionState: 'idle',
+      signalQuality: 'fair',
+      lat: 36.7124,
+      lng: 2.9465,
+    },
   },
   {
     username: 'scooter.hussein',
@@ -67,6 +107,16 @@ const SCOOTER_DISTRIBUTION: {
     phone: '0550 11 22 04',
     sectionIndex: 1,
     circonscriptions: ['hussein_dey', 'bir_mourad_rais'],
+    initialTelemetry: {
+      batteryLevel: 92,
+      isCharging: true,
+      avgSpeedKmh: 22.8,
+      currentSpeedKmh: 0,
+      connectionState: 'charging',
+      signalQuality: 'good',
+      lat: 36.7422,
+      lng: 3.0894,
+    },
   },
   {
     username: 'scooter.harrach',
@@ -74,6 +124,16 @@ const SCOOTER_DISTRIBUTION: {
     phone: '0550 11 22 05',
     sectionIndex: 1,
     circonscriptions: ['el_harrach', 'baraki', 'birtouta'],
+    initialTelemetry: {
+      batteryLevel: 73,
+      isCharging: false,
+      avgSpeedKmh: 29.7,
+      currentSpeedKmh: 27.4,
+      connectionState: 'online',
+      signalQuality: 'good',
+      lat: 36.7165,
+      lng: 3.1378,
+    },
   },
   {
     username: 'scooter.est',
@@ -81,6 +141,16 @@ const SCOOTER_DISTRIBUTION: {
     phone: '0550 11 22 06',
     sectionIndex: 1,
     circonscriptions: ['dar_el_beida', 'rouiba'],
+    initialTelemetry: {
+      batteryLevel: 18,
+      isCharging: false,
+      avgSpeedKmh: 26.2,
+      currentSpeedKmh: 0,
+      connectionState: 'offline',
+      signalQuality: 'none',
+      lat: 36.7189,
+      lng: 3.2141,
+    },
   },
 ];
 
@@ -268,6 +338,25 @@ export async function seedDemoDataset(
         }
       });
     }
+
+    await db.run(
+      `INSERT INTO scooter_telemetry (
+         user_id, battery_level, is_charging, avg_speed_kmh, current_speed_kmh,
+         connection_state, signal_quality, lat, lng, source, last_seen_at, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'fleet', now(), now())
+       ON CONFLICT (user_id) DO NOTHING`,
+      [
+        scooterId,
+        sc.initialTelemetry.batteryLevel,
+        sc.initialTelemetry.isCharging,
+        sc.initialTelemetry.avgSpeedKmh,
+        sc.initialTelemetry.currentSpeedKmh,
+        sc.initialTelemetry.connectionState,
+        sc.initialTelemetry.signalQuality,
+        sc.initialTelemetry.lat,
+        sc.initialTelemetry.lng,
+      ]
+    );
 
     for (const circId of sc.circonscriptions) {
       scooterIdByCirc.set(circId, scooterId);
