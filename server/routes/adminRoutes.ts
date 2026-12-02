@@ -102,13 +102,30 @@ const proposalResolveSchema = z.object({
 });
 
 const settingsSchema = z.object({
-  validationRequired: z.boolean(),
-  overdueDaysCritique: z.number().int().min(1).max(60),
-  overdueDaysHaute: z.number().int().min(1).max(60),
-  overdueDaysNormale: z.number().int().min(1).max(90),
-  maxPhotoMb: z.number().int().min(1).max(25),
-  minPasswordLength: z.number().int().min(6).max(32),
-  sessionHours: z.number().int().min(1).max(24),
+  validationRequired: z.boolean().optional(),
+  overdueDaysCritique: z.number().int().min(1).max(60).optional(),
+  overdueDaysHaute: z.number().int().min(1).max(60).optional(),
+  overdueDaysNormale: z.number().int().min(1).max(90).optional(),
+  maxPhotoMb: z.number().int().min(1).max(25).optional(),
+  minPasswordLength: z.number().int().min(6).max(32).optional(),
+  sessionHours: z.number().int().min(1).max(24).optional(),
+  scooterCanCreateAnomaly: z.boolean().optional(),
+  scooterCanQualifyInterception: z.boolean().optional(),
+  scooterCanEditLocation: z.boolean().optional(),
+  requireBeforePhoto: z.boolean().optional(),
+  requireAfterPhoto: z.boolean().optional(),
+  requireGpsOnTreatment: z.boolean().optional(),
+  allowOfflineQueue: z.boolean().optional(),
+  telemetryEnabled: z.boolean().optional(),
+  telemetryIntervalSec: z.number().int().min(10).max(120).optional(),
+  lowBatteryAlertPct: z.number().int().min(5).max(50).optional(),
+  maxSpeedAlertKmh: z.number().int().min(20).max(120).optional(),
+  defaultScooterSort: z.enum(['priority', 'nearest']).optional(),
+});
+
+const bulkAssignSchema = z.object({
+  anomalyIds: z.array(z.string().trim().min(1).max(120)).min(1).max(200),
+  assignedTo: z.number().int().positive().nullable(),
 });
 
 export function createAdminRouter(db: AppDatabase): Router {
@@ -488,6 +505,37 @@ export function createAdminRouter(db: AppDatabase): Router {
       });
 
       res.json({ temporaryPassword: tempPwd });
+    })
+  );
+
+  // Revoke all active mobile/web sessions for a user (admin only)
+  router.post(
+    '/users/:id/revoke-sessions',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const targetId = Number(req.params.id);
+      const user = await db.get<{ id: number; username: string }>(
+        'SELECT id, username FROM users WHERE id = $1',
+        [targetId]
+      );
+      if (!user) {
+        res.status(404).json({ code: 'NOT_FOUND', error: 'Compte introuvable.' });
+        return;
+      }
+
+      await revokeUserSessions(db, targetId);
+
+      await writeAuditLog(db, {
+        userId: req.authUser!.id,
+        action: 'REVOKE_SESSIONS',
+        entity: 'user',
+        entityId: targetId,
+        details: { username: user.username },
+        ip: getClientIp(req),
+      });
+
+      res.json({ ok: true });
     })
   );
 
@@ -1014,6 +1062,42 @@ export function createAdminRouter(db: AppDatabase): Router {
     })
   );
 
+  // Delete a section safely (unlinks users first)
+  router.delete(
+    '/sections/:id',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const sectionId = Number(req.params.id);
+      const existing = await db.get<{ id: number; name: string }>(
+        'SELECT id, name FROM sections WHERE id = $1',
+        [sectionId]
+      );
+      if (!existing) {
+        res.status(404).json({ code: 'NOT_FOUND', error: 'Section introuvable.' });
+        return;
+      }
+
+      await db.transaction(async (tx) => {
+        await tx.run('UPDATE users SET section_id = NULL WHERE section_id = $1', [
+          sectionId,
+        ]);
+        await tx.run('DELETE FROM sections WHERE id = $1', [sectionId]);
+      });
+
+      await writeAuditLog(db, {
+        userId: req.authUser!.id,
+        action: 'DELETE_SECTION',
+        entity: 'section',
+        entityId: sectionId,
+        details: { name: existing.name },
+        ip: getClientIp(req),
+      });
+
+      res.json({ ok: true });
+    })
+  );
+
   // Assignment proposals (chef_section proposes, admin approves/rejects)
   router.get(
     '/assignment-proposals',
@@ -1332,7 +1416,9 @@ export function createAdminRouter(db: AppDatabase): Router {
         res.status(400).json({ code: 'VALIDATION_ERROR', error: 'Paramètres invalides.' });
         return;
       }
-      const saved = await saveAppSettings(db, parsed.data);
+      const current = await getAppSettings(db);
+      const merged = { ...current, ...parsed.data };
+      const saved = await saveAppSettings(db, merged);
       await writeAuditLog(db, {
         userId: req.authUser!.id,
         action: 'UPDATE_SETTINGS',
@@ -1341,6 +1427,65 @@ export function createAdminRouter(db: AppDatabase): Router {
         ip: getClientIp(req),
       });
       res.json({ settings: saved });
+    })
+  );
+
+  // Bulk assign/unassign open anomalies to a scooter (admin dispatch)
+  router.post(
+    '/admin/anomalies/bulk-assign',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const parsed = bulkAssignSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          code: 'VALIDATION_ERROR',
+          error: parsed.error.issues[0]?.message || 'Données de réaffectation invalides.',
+        });
+        return;
+      }
+
+      const { anomalyIds, assignedTo } = parsed.data;
+      if (assignedTo !== null) {
+        const target = await db.get<{ id: number; role: string; active: number }>(
+          'SELECT id, role, active FROM users WHERE id = $1',
+          [assignedTo]
+        );
+        if (!target || target.active !== 1) {
+          res.status(404).json({
+            code: 'TARGET_NOT_FOUND',
+            error: 'Scooter destinataire introuvable ou inactif.',
+          });
+          return;
+        }
+      }
+
+      let updatedCount = 0;
+      await db.transaction(async (tx) => {
+        for (const anomalyId of anomalyIds) {
+          const result = await tx.run(
+            `UPDATE anomalies
+             SET assigned_to = $1, updated_at = now()
+             WHERE id = $2 AND deleted_at IS NULL AND status != 'treated'`,
+            [assignedTo, anomalyId]
+          );
+          if (result.rowCount > 0) updatedCount++;
+        }
+      });
+
+      await writeAuditLog(db, {
+        userId: req.authUser!.id,
+        action: 'BULK_ASSIGN_ANOMALIES',
+        entity: 'anomaly',
+        details: {
+          assignedTo,
+          requestedCount: anomalyIds.length,
+          updatedCount,
+        },
+        ip: getClientIp(req),
+      });
+
+      res.json({ ok: true, updatedCount });
     })
   );
 

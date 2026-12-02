@@ -23,6 +23,18 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   maxPhotoMb: 10,
   minPasswordLength: 8,
   sessionHours: 8,
+  scooterCanCreateAnomaly: true,
+  scooterCanQualifyInterception: true,
+  scooterCanEditLocation: true,
+  requireBeforePhoto: true,
+  requireAfterPhoto: true,
+  requireGpsOnTreatment: false,
+  allowOfflineQueue: true,
+  telemetryEnabled: true,
+  telemetryIntervalSec: 25,
+  lowBatteryAlertPct: 20,
+  maxSpeedAlertKmh: 75,
+  defaultScooterSort: 'priority',
 };
 
 export interface QueryableDb {

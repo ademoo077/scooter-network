@@ -1,15 +1,21 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
+  BatteryCharging,
+  BatteryFull,
+  BatteryLow,
   CheckCircle2,
   Download,
+  Gauge,
   Globe,
   LogOut,
   MapPin,
   Moon,
   RefreshCw,
   ShieldCheck,
+  SlidersHorizontal,
   Smartphone,
   Sun,
+  Trash2,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -17,8 +23,11 @@ import { CIRCONSCRIPTIONS } from '../../data/anomaliesData';
 import { useAuth } from '../../context/AuthContext';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
+import type { LocalScooterDeviceTelemetry } from '../../hooks/useScooterTelemetryReporter';
 import { useI18n } from '../../i18n';
+import type { AnomalyRecord } from '../../types/anomaly';
 import { useOfflineQueue } from '../../utils/offlineQueue';
+import { WilayaLogo } from '../WilayaLogo';
 
 interface ScooterProfileTabProps {
   darkMode: boolean;
@@ -26,6 +35,8 @@ interface ScooterProfileTabProps {
   onSynced?: () => void;
   canExitPreview?: boolean;
   onExitPreview?: () => void;
+  anomalies?: AnomalyRecord[];
+  deviceTelemetry?: LocalScooterDeviceTelemetry;
 }
 
 export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
@@ -34,17 +45,35 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
   onSynced,
   canExitPreview = false,
   onExitPreview,
+  anomalies = [],
+  deviceTelemetry,
 }) => {
-  const { user, scope, logout } = useAuth();
+  const { user, scope, settings, logout } = useAuth();
   const { lang, toggleLang, t } = useI18n();
   const online = useOnlineStatus();
   const { canInstall, isIOS, isInstalled, install } = usePWAInstall();
-  const { pendingOps, pendingCount, isSyncing, triggerSync } =
+  const { pendingOps, pendingCount, isSyncing, triggerSync, removeOfflineOp } =
     useOfflineQueue(onSynced);
 
   const circLabels = (scope?.circonscriptions ?? []).map(
     (id) => CIRCONSCRIPTIONS.find((c) => c.id === id)?.label ?? id
   );
+
+  const personalStats = useMemo(() => {
+    const mine = anomalies.filter(
+      (a) => a.treatedBy === user?.id || a.createdBy === user?.id
+    );
+    const treated = mine.filter((a) => a.status === 'treated').length;
+    const validated = mine.filter((a) => a.validationStatus === 'valide').length;
+    const pending = mine.filter(
+      (a) => a.status === 'treated' && a.validationStatus === 'en_attente'
+    ).length;
+    const rejected = mine.filter((a) => a.validationStatus === 'rejete').length;
+    return { treated, validated, pending, rejected };
+  }, [anomalies, user?.id]);
+
+  const allowOffline = settings?.allowOfflineQueue ?? true;
+  const lowBatThreshold = settings?.lowBatteryAlertPct ?? 20;
 
   return (
     <div className="space-y-4">
@@ -52,9 +81,7 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
       <section className="ui-card p-4 sm:p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-primary-solid to-primary-solid-bright text-white shadow-sm">
-              <ShieldCheck className="h-6 w-6" strokeWidth={1.75} />
-            </div>
+            <WilayaLogo size="md" />
             <div className="min-w-0">
               <p className="text-[11px] font-bold uppercase tracking-wider text-emerald">
                 {user?.role === 'admin'
@@ -92,6 +119,184 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
             </p>
           )}
         </div>
+      </section>
+
+      {/* Personal Performance Snapshot */}
+      <section className="ui-card p-4 sm:p-5">
+        <h3 className="mb-3 text-xs font-bold uppercase tracking-wider text-muted">
+          Mon activité terrain
+        </h3>
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <div className="rounded-xl border border-line bg-canvas-soft p-3">
+            <div className="font-mono-tabular text-xl font-extrabold text-ink">
+              {personalStats.treated}
+            </div>
+            <div className="text-[11px] font-medium text-muted">Traitées</div>
+          </div>
+          <div className="rounded-xl border border-line bg-canvas-soft p-3">
+            <div className="font-mono-tabular text-xl font-extrabold text-emerald">
+              {personalStats.validated}
+            </div>
+            <div className="text-[11px] font-medium text-muted">Validées</div>
+          </div>
+          <div className="rounded-xl border border-line bg-canvas-soft p-3">
+            <div className="font-mono-tabular text-xl font-extrabold text-amber">
+              {personalStats.pending}
+            </div>
+            <div className="text-[11px] font-medium text-muted">En attente</div>
+          </div>
+          <div className="rounded-xl border border-line bg-canvas-soft p-3">
+            <div className="font-mono-tabular text-xl font-extrabold text-ruby">
+              {personalStats.rejected}
+            </div>
+            <div className="text-[11px] font-medium text-muted">Rejetées</div>
+          </div>
+        </div>
+      </section>
+
+      {/* Active Admin Policy & Device Diagnostics */}
+      <section className="ui-card p-4 sm:p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <SlidersHorizontal className="h-4 w-4 text-primary" />
+            <h3 className="text-sm font-bold text-ink">
+              Options &amp; Règles Admin actives
+            </h3>
+          </div>
+          {deviceTelemetry && (
+            <div className="flex items-center gap-2 text-xs font-mono-tabular font-bold">
+              {deviceTelemetry.batteryLevel !== null && (
+                <span
+                  className={`inline-flex items-center gap-1 ${
+                    deviceTelemetry.batteryLevel <= lowBatThreshold &&
+                    !deviceTelemetry.isCharging
+                      ? 'text-ruby'
+                      : 'text-emerald'
+                  }`}
+                >
+                  {deviceTelemetry.isCharging ? (
+                    <BatteryCharging className="h-4 w-4 text-primary" />
+                  ) : deviceTelemetry.batteryLevel <= lowBatThreshold ? (
+                    <BatteryLow className="h-4 w-4" />
+                  ) : (
+                    <BatteryFull className="h-4 w-4" />
+                  )}
+                  {deviceTelemetry.batteryLevel}%
+                </span>
+              )}
+              {deviceTelemetry.currentSpeedKmh !== null && (
+                <span className="inline-flex items-center gap-1 text-muted">
+                  <Gauge className="h-3.5 w-3.5" />
+                  {deviceTelemetry.currentSpeedKmh} km/h
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs">
+          {[
+            {
+              label: 'Création de signalements',
+              enabled: settings?.scooterCanCreateAnomaly ?? true,
+            },
+            {
+              label: 'Capture des interceptions',
+              enabled: settings?.scooterCanQualifyInterception ?? true,
+            },
+            {
+              label: 'Édition manuelle adresse/carte',
+              enabled: settings?.scooterCanEditLocation ?? true,
+            },
+            {
+              label: 'Photo APRÈS obligatoire',
+              enabled: settings?.requireAfterPhoto ?? true,
+            },
+            {
+              label: 'GPS requis au traitement',
+              enabled: settings?.requireGpsOnTreatment ?? false,
+            },
+            {
+              label: 'File hors ligne activée',
+              enabled: allowOffline,
+            },
+          ].map((rule) => (
+            <div
+              key={rule.label}
+              className="flex items-center justify-between rounded-xl border border-line bg-canvas-soft px-3 py-2"
+            >
+              <span className="text-ink font-medium">{rule.label}</span>
+              <span
+                className={`font-bold ${
+                  rule.enabled ? 'text-emerald' : 'text-muted'
+                }`}
+              >
+                {rule.enabled ? 'Oui' : 'Non'}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        <p className="text-[11px] text-muted">
+          Télémétrie :{' '}
+          {settings?.telemetryEnabled ?? true
+            ? `Active (ping toutes les ${settings?.telemetryIntervalSec ?? 25}s · alerte batterie ≤ ${lowBatThreshold}%)`
+            : 'Désactivée par l’administration'}{' '}
+          · Tri par défaut :{' '}
+          {settings?.defaultScooterSort === 'nearest'
+            ? 'Proximité GPS'
+            : 'Priorité'}
+        </p>
+
+        {deviceTelemetry && (
+          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-line bg-canvas-soft p-3 text-xs">
+            <div className="min-w-0">
+              <div className="font-bold text-ink">
+                Suivi GPS en direct :{' '}
+                <span
+                  className={
+                    deviceTelemetry.lat !== null
+                      ? 'text-emerald'
+                      : deviceTelemetry.gpsStatus === 'denied'
+                        ? 'text-ruby'
+                        : 'text-amber'
+                  }
+                >
+                  {deviceTelemetry.lat !== null
+                    ? `Actif (${deviceTelemetry.lat.toFixed(5)}, ${deviceTelemetry.lng?.toFixed(5)})`
+                    : deviceTelemetry.gpsStatus === 'denied'
+                      ? 'Autorisation refusée'
+                      : 'En attente de position'}
+                </span>
+              </div>
+              {deviceTelemetry.accuracyMeters !== null && (
+                <div className="text-[11px] text-muted">
+                  Précision : ±{deviceTelemetry.accuracyMeters} m
+                </div>
+              )}
+              {deviceTelemetry.gpsError && (
+                <div className="mt-0.5 text-[11px] text-ruby">
+                  {deviceTelemetry.gpsError}
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={deviceTelemetry.gpsRequesting}
+              onClick={() => void deviceTelemetry.requestGpsNow()}
+              className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-bold text-white hover:brightness-110 disabled:opacity-60 cursor-pointer"
+            >
+              <MapPin className="h-3.5 w-3.5" />
+              <span>
+                {deviceTelemetry.gpsRequesting
+                  ? 'Localisation…'
+                  : deviceTelemetry.lat !== null
+                    ? 'Actualiser GPS'
+                    : 'Activer GPS'}
+              </span>
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Offline Queue & Network Sync */}
@@ -138,6 +343,13 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
           </button>
         </div>
 
+        {!allowOffline && (
+          <p className="mt-2.5 rounded-xl border border-amber/30 bg-amber/10 px-3 py-2 text-[11px] font-medium text-amber">
+            Le mode hors ligne est actuellement restreint par l&apos;administrateur
+            pour les nouvelles saisies.
+          </p>
+        )}
+
         {pendingOps.length > 0 && (
           <ul className="mt-3 divide-y divide-line rounded-xl border border-line bg-canvas-soft">
             {pendingOps.map((op) => (
@@ -145,24 +357,40 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
                 key={op.id}
                 className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs"
               >
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="font-semibold text-ink truncate">
                     {op.kind === 'create_anomaly'
                       ? `Signalement · ${op.payload.commune}`
-                      : `Clôture / Statut · ${op.status}`}
+                      : op.kind === 'qualify_interception'
+                        ? `Capture interception · ${op.anomalyId}`
+                        : `Traitement · ${op.status}`}
                   </div>
                   <div className="text-[11px] text-muted truncate">
                     {op.kind === 'create_anomaly'
                       ? op.payload.location
-                      : op.comment || op.anomalyId}
+                      : op.kind === 'qualify_interception'
+                        ? op.location ||
+                          `${op.coordinates.lat.toFixed(4)}, ${op.coordinates.lng.toFixed(4)}`
+                        : op.comment || op.anomalyId}
                   </div>
                 </div>
-                <span className="shrink-0 font-mono-tabular text-[11px] text-muted">
-                  {new Date(op.createdAt).toLocaleTimeString('fr-FR', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                </span>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className="font-mono-tabular text-[11px] text-muted">
+                    {new Date(op.createdAt).toLocaleTimeString('fr-FR', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void removeOfflineOp(op.id)}
+                    title="Supprimer de la file locale"
+                    aria-label="Supprimer de la file locale"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-surface text-ruby hover:bg-ruby/10 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </li>
             ))}
           </ul>

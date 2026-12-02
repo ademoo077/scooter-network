@@ -461,6 +461,21 @@ export const api = {
       json: payload,
     }),
 
+  qualifyInterception: (
+    id: string,
+    payload: {
+      coordinates: { lat: number; lng: number };
+      placeId?: string;
+      location?: string;
+      notes?: string;
+      photoBefore?: string;
+    }
+  ) =>
+    apiFetch<{ anomaly: AnomalyRecord }>(
+      `/api/anomalies/${encodeURIComponent(id)}/qualify`,
+      { method: 'POST', json: payload }
+    ),
+
   updateAnomalyStatus: (
     id: string,
     status: AnomalyStatus,
@@ -569,6 +584,10 @@ export const api = {
       method: 'POST',
       json: newPassword ? { newPassword } : {},
     }),
+  revokeUserSessions: (id: number) =>
+    apiFetch<{ ok: boolean }>(`/api/users/${id}/revoke-sessions`, {
+      method: 'POST',
+    }),
   deleteUser: (id: number) =>
     apiFetch<{ ok: boolean }>(`/api/users/${id}`, { method: 'DELETE' }),
 
@@ -661,7 +680,7 @@ export const api = {
     }),
   patchSection: (
     id: number,
-    payload: { name?: string; nameAr?: string; chefUserId?: number | null }
+    payload: { name?: string; nameAr?: string | null; chefUserId?: number | null }
   ) =>
     apiFetch<{ section: SectionRecord }>(`/api/sections/${id}`, {
       method: 'PATCH',
@@ -719,11 +738,17 @@ export const api = {
   },
 
   getSettings: () => apiFetch<{ settings: AppSettings }>('/api/settings'),
-  updateSettings: (settings: AppSettings) =>
+  updateSettings: (settings: Partial<AppSettings>) =>
     apiFetch<{ settings: AppSettings }>('/api/settings', {
       method: 'PATCH',
       json: settings,
     }),
+
+  bulkAssignAnomalies: (anomalyIds: string[], assignedTo: number | null) =>
+    apiFetch<{ ok: boolean; updatedCount: number }>(
+      '/api/admin/anomalies/bulk-assign',
+      { method: 'POST', json: { anomalyIds, assignedTo } }
+    ),
 
   importLegacyData: (anomalies: unknown[], socialPages: unknown[]) =>
     apiFetch<{ importedAnomalies: number; importedPages: number }>(
@@ -743,6 +768,8 @@ export const api = {
     signalQuality?: TelemetrySignalQuality | null;
     lat?: number | null;
     lng?: number | null;
+    gpsStatus?: 'granted' | 'prompt' | 'denied' | 'unavailable' | 'unknown' | null;
+    gpsAccuracyM?: number | null;
   }) =>
     apiFetch<{ ok: boolean; unit: ScooterTelemetryUnit }>(
       '/api/telemetry/heartbeat',

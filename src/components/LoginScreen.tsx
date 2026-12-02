@@ -7,13 +7,13 @@ import {
   EyeOff,
   Globe,
   Lock,
-  ShieldCheck,
   User,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../i18n';
 import { ApiError } from '../utils/api';
 import { PWAInstallButton } from './PWAInstallButton';
+import { WilayaLogo } from './WilayaLogo';
 import { Button } from './ui';
 
 const KEY_FIGURES = [
@@ -79,10 +79,8 @@ export const LoginScreen: React.FC = () => {
   return (
     <div className="flex min-h-screen flex-col bg-canvas text-ink">
       <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-5 sm:px-6">
-        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-primary">
-          <span className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-control)] bg-gradient-to-br from-primary-solid to-primary-solid-bright text-white shadow-sm">
-            <ShieldCheck className="h-4 w-4" strokeWidth={1.75} />
-          </span>
+        <div className="flex items-center gap-2.5 text-xs font-bold uppercase tracking-[0.14em] text-primary">
+          <WilayaLogo size="sm" />
           <span>Wilaya d&apos;Alger · 16</span>
         </div>
         <div className="flex items-center gap-2">
@@ -126,9 +124,13 @@ export const LoginScreen: React.FC = () => {
           </svg>
 
           <div className="relative">
-            <span className="inline-flex items-center rounded-[var(--radius-pill)] border border-white/20 bg-white/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.14em] text-white">
-              Centre de commandement civique
-            </span>
+            <div className="flex items-center gap-3.5">
+              <WilayaLogo size="lg" className="shadow-md ring-white/30" />
+              <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/80">
+                <div>République Algérienne Démocratique et Populaire</div>
+                <div className="mt-0.5 text-white">Wilaya d&apos;Alger · Supervision 16</div>
+              </div>
+            </div>
             <h2 className="font-display mt-7 max-w-lg text-3xl font-extrabold leading-tight tracking-tight">
               Pilotage environnemental de la Wilaya d&apos;Alger.
             </h2>
@@ -159,8 +161,11 @@ export const LoginScreen: React.FC = () => {
           className="ui-card flex flex-col justify-center p-6 shadow-3 sm:p-8"
         >
           <div className="mb-6">
-            <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] bg-primary/10 text-primary ring-1 ring-primary/15">
-              <ShieldCheck className="h-5 w-5" strokeWidth={1.75} />
+            <div className="mb-4 flex items-center gap-3 lg:hidden">
+              <WilayaLogo size="md" />
+              <div className="text-xs font-bold text-muted">
+                Direction de l&apos;Environnement · Wilaya 16
+              </div>
             </div>
             <h1 className="font-display text-xl font-extrabold tracking-tight text-ink sm:text-2xl">
               {needsSetup ? t('firstSetupTitle') : t('loginTitle')}
