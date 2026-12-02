@@ -53,6 +53,8 @@ interface SatellitePointsNoirsViewProps {
   anomalies: AnomalyRecord[];
   focusedAnomalyId?: string | null;
   onClearFocusedAnomaly?: () => void;
+  extraMarkers?: OsMapMarker[];
+  focusedPoint?: { lat: number; lng: number; zoom?: number; seq: number } | null;
   onToggleStatus: (id: string) => void;
   onAssignCoordinates: (
     id: string,
@@ -76,6 +78,8 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
   anomalies,
   focusedAnomalyId,
   onClearFocusedAnomaly,
+  extraMarkers = [],
+  focusedPoint = null,
   onToggleStatus,
   onAssignCoordinates,
   onOpenNewWithLocation,
@@ -257,8 +261,11 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
         color: 'blue',
       });
     }
+    if (extraMarkers.length > 0) {
+      spots.push(...extraMarkers);
+    }
     return spots;
-  }, [markerSpots, searchedPlace]);
+  }, [markerSpots, searchedPlace, extraMarkers]);
 
   const geolocatedCount = useMemo(
     () => filteredAnomalies.filter((a) => getResolvedPoint(a) !== null).length,
@@ -303,6 +310,15 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
       onClearFocusedAnomaly?.();
     }
   }, [focusedAnomalyId, anomalies, statusFilter, focusAnomalyOnSatellite, onClearFocusedAnomaly]);
+
+  useEffect(() => {
+    if (!focusedPoint || !mapRef.current?.getMap()) return;
+    mapRef.current.panTo(
+      focusedPoint.lat,
+      focusedPoint.lng,
+      focusedPoint.zoom ?? 15
+    );
+  }, [focusedPoint]);
 
   const handleSelectSuggestion = (suggestion: OsmSearchResult) => {
     const position = { lat: suggestion.lat, lng: suggestion.lng };
@@ -457,16 +473,11 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
     <div className="max-w-[1280px] mx-auto space-y-4 pb-10">
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-[var(--radius-card)] border border-line bg-surface p-4 shadow-2">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-display text-lg font-bold text-slate-900">
-              Carte des Points Noirs · Vue satellite · {weekLabel}
-            </h2>
-            <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
-              Sans clé API
-            </span>
-          </div>
-          <p className="text-xs text-slate-500 mt-0.5 tabular-nums flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+          <h2 className="font-display text-lg font-bold text-ink">
+            Carte des Points Noirs · Vue satellite · {weekLabel}
+          </h2>
+          <p className="text-xs text-muted mt-0.5 tabular-nums flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 font-semibold text-emerald">
               <ShieldCheck className="w-3.5 h-3.5" />
               Périmètre : Wilaya d&apos;Alger (16)
             </span>
@@ -482,7 +493,7 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+          <div className="inline-flex items-center gap-1 p-1 bg-canvas-soft rounded-lg border border-line">
             {(
               [
                 { id: 'plan', label: 'Plan' },
@@ -495,8 +506,8 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
                 onClick={() => setTileLayer(option.id)}
                 className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                   tileLayer === option.id
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-surface text-ink shadow-sm'
+                    : 'text-muted hover:text-ink'
                 }`}
               >
                 <Layers className="w-3.5 h-3.5" />
@@ -513,8 +524,8 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
             }}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
               pickMode === 'create'
-                ? 'bg-[#e11d48] border-[#be123c] text-white'
-                : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-50'
+                ? 'bg-ruby border-ruby text-white'
+                : 'bg-surface border-line text-ink hover:bg-canvas-soft'
             }`}
           >
             <Crosshair className="w-3.5 h-3.5" />
@@ -524,7 +535,7 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
           <button
             type="button"
             onClick={handleFitAlgiers}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-ink bg-surface border border-line hover:bg-canvas-soft rounded-lg cursor-pointer"
           >
             <LocateFixed className="w-3.5 h-3.5" />
             Vue Wilaya d&apos;Alger
@@ -534,15 +545,15 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
 
       <div className="grid grid-cols-1 lg:grid-cols-[380px_1fr] gap-4 items-stretch">
         <aside className="ui-glass flex h-[620px] flex-col overflow-hidden rounded-[var(--radius-card)] shadow-3">
-          <div className="p-3.5 border-b border-slate-200 space-y-2.5">
+          <div className="p-3.5 border-b border-line space-y-2.5">
             <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-muted absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="Rechercher une rue ou commune d'Alger (OSM)..."
-                className="w-full rounded-[var(--radius-control)] border border-line bg-canvas-soft py-2 ps-9 pe-3 text-xs focus:bg-surface focus:outline-none focus:ring-2 focus:ring-primary-bright/25"
+                className="w-full rounded-[var(--radius-control)] border border-line bg-canvas-soft py-2 ps-9 pe-3 text-xs text-ink placeholder:text-muted focus:bg-surface focus:outline-none focus:ring-2 focus:ring-primary-bright/25"
               />
               {suggestions.length > 0 && (
                 <ul className="absolute inset-x-0 top-full z-[1000] mt-1 max-h-52 overflow-y-auto divide-y divide-line rounded-[var(--radius-control)] border border-line bg-surface shadow-4">
@@ -553,10 +564,10 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
                         onClick={() => handleSelectSuggestion(suggestion)}
                         className="w-full px-3 py-2 text-start text-xs hover:bg-canvas-soft cursor-pointer"
                       >
-                        <div className="font-medium text-slate-900 truncate">
+                        <div className="font-medium text-ink truncate">
                           {suggestion.shortName}
                         </div>
-                        <div className="text-[10px] text-slate-500 truncate">
+                        <div className="text-[10px] text-muted truncate">
                           {suggestion.displayName}
                         </div>
                       </button>
@@ -565,17 +576,17 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
                 </ul>
               )}
               {searchError && (
-                <p className="text-[10px] text-slate-500 mt-1">{searchError}</p>
+                <p className="text-[10px] text-muted mt-1">{searchError}</p>
               )}
             </div>
 
             {searchedPlace && (
-              <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-2.5 flex items-center justify-between gap-2">
+              <div className="bg-emerald/10 border border-emerald/25 rounded-lg p-2.5 flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold text-slate-900 truncate">
+                  <div className="text-xs font-semibold text-ink truncate">
                     {searchedPlace.name}
                   </div>
-                  <div className="text-[10px] font-mono-tabular text-slate-600">
+                  <div className="text-[10px] font-mono-tabular text-muted">
                     {searchedPlace.position.lat.toFixed(5)},{' '}
                     {searchedPlace.position.lng.toFixed(5)}
                   </div>
@@ -593,7 +604,7 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
                       placeId: searchedPlace.placeId,
                     })
                   }
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-emerald hover:brightness-110 rounded-md cursor-pointer"
                 >
                   <Plus className="w-3 h-3" />
                   Signaler ici
@@ -601,7 +612,7 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
               </div>
             )}
 
-            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+            <div className="flex items-center gap-1 p-1 bg-canvas-soft rounded-lg border border-line">
               {(
                 [
                   { id: 'untreated', label: 'Points noirs' },
@@ -615,8 +626,8 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
                   onClick={() => setStatusFilter(tab.id)}
                   className={`flex-1 px-2 py-1.5 text-[11px] font-medium rounded-md cursor-pointer ${
                     statusFilter === tab.id
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-surface text-ink shadow-sm'
+                      : 'text-muted hover:text-ink'
                   }`}
                 >
                   {tab.label}
@@ -633,7 +644,7 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
                   )
                 }
                 aria-label="Filtrer par circonscription"
-                className="flex-1 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="flex-1 px-2.5 py-1.5 text-xs bg-surface text-ink border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald"
               >
                 <option value="all">
                   Toutes circonscriptions ({CIRCONSCRIPTIONS.length})
@@ -648,30 +659,30 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
                 type="button"
                 disabled={isLocating}
                 onClick={() => void handleLocateVisibleBatch()}
-                className="px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer disabled:opacity-50"
+                className="px-2.5 py-1.5 text-[11px] font-semibold text-emerald bg-emerald/10 hover:bg-emerald/15 border border-emerald/25 rounded-lg cursor-pointer disabled:opacity-50"
               >
                 {isLocating ? 'Localisation...' : 'Localiser (+6)'}
               </button>
             </div>
 
             {locationMessage && (
-              <div className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5">
+              <div className="text-[11px] text-muted bg-canvas-soft border border-line rounded px-2.5 py-1.5">
                 {locationMessage}
               </div>
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+          <div className="flex-1 overflow-y-auto divide-y divide-line">
             {filteredAnomalies.length === 0 ? (
               <div className="p-6 text-center space-y-2">
-                <p className="text-xs font-medium text-slate-700">
+                <p className="text-xs font-medium text-ink">
                   Aucune anomalie enregistrée pour ce filtre.
                 </p>
                 {circFilter !== 'all' && (
                   <button
                     type="button"
                     onClick={() => onOpenNewWithLocation({ circonscription: circFilter })}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-semibold text-white bg-emerald hover:brightness-110 rounded-lg cursor-pointer"
                   >
                     <Plus className="w-3 h-3" />
                     Signaler dans {circById[circFilter]}
@@ -689,7 +700,7 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
                   <div
                     key={item.id}
                     className={`p-3 transition-colors ${
-                      isActive ? 'bg-emerald-50/70' : 'hover:bg-slate-50'
+                      isActive ? 'bg-emerald/10' : 'hover:bg-canvas-soft/60'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -698,8 +709,8 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
                         onClick={() => void focusAnomalyOnSatellite(item)}
                         className="text-left min-w-0 flex-1 cursor-pointer"
                       >
-                        <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
-                          <span className="font-mono-tabular font-semibold text-slate-900">
+                        <div className="flex items-center gap-1.5 text-[11px] text-muted">
+                          <span className="font-mono-tabular font-semibold text-ink">
                             {item.reference}
                           </span>
                           <span aria-hidden="true">·</span>
@@ -707,17 +718,17 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
                             dir={item.epic === 'COMMUNES' ? 'rtl' : undefined}
                             className={`${
                               item.epic === 'COMMUNES' ? 'font-arabic' : 'font-mono-tabular'
-                            } font-semibold text-emerald-700`}
+                            } font-semibold text-emerald`}
                           >
                             {getEpicDisplayCode(item.epic)}
                           </span>
                           <span aria-hidden="true">·</span>
                           <span className="truncate">{circById[item.circonscription]}</span>
                         </div>
-                        <div className="text-xs font-semibold text-slate-900 mt-0.5">
+                        <div className="text-xs font-semibold text-ink mt-0.5">
                           {item.location}
                         </div>
-                        <div className="text-[11px] text-slate-600 mt-0.5 flex items-center gap-1.5">
+                        <div className="text-[11px] text-muted mt-0.5 flex items-center gap-1.5">
                           <span className="truncate">
                             {item.domaineAr
                               ? `${item.domaineAr}${item.subTypeAr ? ` · ${item.subTypeAr}` : ''}`
@@ -726,16 +737,16 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
                           {point ? (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span className="font-mono-tabular text-emerald-700">
+                              <span className="font-mono-tabular text-emerald">
                                 {point.lat.toFixed(4)}, {point.lng.toFixed(4)}
                               </span>
                             </>
                           ) : (
-                            <span className="text-slate-400">· Cliquer pour localiser</span>
+                            <span className="text-muted/70">· Cliquer pour localiser</span>
                           )}
                         </div>
                         {isTreated && item.treatedByName && (
-                          <div className="text-[11px] font-medium text-emerald-700 mt-0.5">
+                          <div className="text-[11px] font-medium text-emerald mt-0.5">
                             {t('treatedBy')} : {item.treatedByName} ·{' '}
                             {formatTreatmentRole(item.treatedByRole, t)} ·{' '}
                             {formatTreatmentDateTime(
@@ -752,8 +763,8 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
                           onClick={() => onToggleStatus(item.id)}
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer ${
                             isTreated
-                              ? 'bg-teal-50 border-teal-200 text-teal-700'
-                              : 'bg-rose-50 border-rose-200 text-rose-700'
+                              ? 'bg-emerald/10 border-emerald/25 text-emerald'
+                              : 'bg-ruby/10 border-ruby/25 text-ruby'
                           }`}
                         >
                           {isTreated ? (
@@ -774,7 +785,7 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
                             setRepositionTargetId(item.id);
                             setPickMode('reposition');
                           }}
-                          className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500 hover:text-emerald-700 cursor-pointer"
+                          className="inline-flex items-center gap-1 text-[10px] font-medium text-muted hover:text-emerald cursor-pointer"
                           title="Placer la position exacte sur la carte OpenStreetMap"
                         >
                           <MapPin className="w-3 h-3" />
@@ -858,7 +869,7 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
             </span>
             <span className="inline-flex items-center gap-1.5 font-medium">
               <span className="w-2.5 h-2.5 rounded-full bg-[#1d4ed8]" />
-              Lieu recherché
+              {extraMarkers.length > 0 ? 'Scooter GPS / Lieu' : 'Lieu recherché'}
             </span>
           </div>
         </div>

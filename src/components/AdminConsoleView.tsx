@@ -11,10 +11,15 @@ import {
   History,
   KeyRound,
   Layers,
+  LogOut,
   MapPin,
+  Pencil,
   Plus,
+  Radio,
+  Search,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Upload,
@@ -31,19 +36,24 @@ import {
   AssignmentRecord,
   AuditLogRecord,
   CirconscriptionId,
+  ScooterTelemetrySnapshot,
   SectionRecord,
   UserRecord,
   UserRole,
   WeekId,
 } from '../types/anomaly';
 import { api, ApiError, ScooterLeaderboardItem } from '../utils/api';
+import { AdminOptionsPanel } from './AdminOptionsPanel';
+import { AdminScooterFleetPanel } from './AdminScooterFleetPanel';
 import { TaxonomyControlPanel } from './TaxonomyControlPanel';
 
 type AdminSubTab =
   | 'supervision'
+  | 'scooters'
   | 'users'
   | 'assignments'
   | 'sections'
+  | 'options'
   | 'taxonomy'
   | 'audit';
 
@@ -58,7 +68,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   onRefreshData,
   onOpenExpert,
 }) => {
-  const { user: currentUser } = useAuth();
+  const { user: currentUser, refreshMe } = useAuth();
   const [subTab, setSubTab] = useState<AdminSubTab>('supervision');
   const [users, setUsers] = useState<
     (UserRecord & { activeAssignments: AssignmentRecord[] })[]
@@ -87,6 +97,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
   const [auditFilter, setAuditFilter] = useState('');
   const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [telemetry, setTelemetry] = useState<ScooterTelemetrySnapshot | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
@@ -102,6 +113,16 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   const [newSectionId, setNewSectionId] = useState<string>('');
   const [newPhone, setNewPhone] = useState('');
 
+  // Users filter & edit modal state
+  const [userSearch, setUserSearch] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState<'all' | UserRole>('all');
+  const [editingAccount, setEditingAccount] = useState<UserRecord | null>(null);
+  const [accFullName, setAccFullName] = useState('');
+  const [accPhone, setAccPhone] = useState('');
+  const [accRole, setAccRole] = useState<UserRole>('scooter');
+  const [accSectionId, setAccSectionId] = useState('');
+  const [accActive, setAccActive] = useState(true);
+
   // Assignments editor state
   const [editUserId, setEditUserId] = useState<number | ''>('');
   const [selectedPairs, setSelectedPairs] = useState<Set<string>>(new Set());
@@ -114,14 +135,18 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   const [transferToId, setTransferToId] = useState<number | ''>('');
   const [transferReason, setTransferReason] = useState('');
 
-  // Section create state
+  // Section create & edit state
   const [secName, setSecName] = useState('');
   const [secNameAr, setSecNameAr] = useState('');
   const [secChefId, setSecChefId] = useState<string>('');
+  const [editingSection, setEditingSection] = useState<SectionRecord | null>(null);
+  const [editSecName, setEditSecName] = useState('');
+  const [editSecNameAr, setEditSecNameAr] = useState('');
+  const [editSecChefId, setEditSecChefId] = useState('');
 
   const loadAll = async () => {
     try {
-      const [uRes, sRes, pRes, stRes, covRes, setRes, audRes] =
+      const [uRes, sRes, pRes, stRes, covRes, setRes, audRes, telRes] =
         await Promise.all([
           api.listUsers(),
           api.listSections(),
@@ -130,6 +155,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
           api.getCoverage(),
           api.getSettings(),
           api.listAuditLogs({ limit: 80 }),
+          api.getScooterTelemetry().catch(() => null),
         ]);
       setUsers(uRes.users);
       setSections(sRes.sections);
@@ -140,6 +166,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
       setCoverage(covRes);
       setSettings(setRes.settings);
       setAuditLogs(audRes.logs);
+      if (telRes) setTelemetry(telRes);
 
       const editableUsers = uRes.users.filter(
         (u) => u.role === 'scooter' || u.role === 'chef_section'
@@ -381,6 +408,73 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
     }
   };
 
+  const handleRevokeSessions = async (u: UserRecord) => {
+    setBusy(true);
+    try {
+      await api.revokeUserSessions(u.id);
+      setBanner(
+        `Toutes les sessions actives de ${u.username} ont été révoquées.`
+      );
+      await loadAll();
+    } catch (err) {
+      setBanner(
+        err instanceof ApiError ? err.message : 'Révocation impossible.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePingFleet = async () => {
+    setBusy(true);
+    try {
+      const res = await api.pingScooterTelemetry();
+      setTelemetry(res.snapshot);
+      setBanner(
+        `Télémétrie flotte actualisée (${res.pingedSockets} appareil(s) sollicité(s)).`
+      );
+    } catch (err) {
+      setBanner(
+        err instanceof ApiError ? err.message : 'Actualisation impossible.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openAccountEditModal = (u: UserRecord) => {
+    setEditingAccount(u);
+    setAccFullName(u.fullName);
+    setAccPhone(u.phone || '');
+    setAccRole(u.role);
+    setAccSectionId(u.sectionId ? String(u.sectionId) : '');
+    setAccActive(u.active);
+  };
+
+  const handleSaveAccountEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingAccount) return;
+    setBusy(true);
+    try {
+      await api.patchUser(editingAccount.id, {
+        fullName: accFullName.trim(),
+        phone: accPhone.trim() || null,
+        role: accRole,
+        sectionId: accSectionId ? Number(accSectionId) : null,
+        active: accActive,
+      });
+      setEditingAccount(null);
+      await Promise.all([loadAll(), onRefreshData()]);
+      setBanner(`Compte ${editingAccount.username} mis à jour.`);
+    } catch (err) {
+      setBanner(
+        err instanceof ApiError ? err.message : 'Mise à jour impossible.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleDecideProposal = async (
     id: number,
     decision: 'approved' | 'rejected'
@@ -424,6 +518,57 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
     }
   };
 
+  const openSectionEdit = (s: SectionRecord) => {
+    setEditingSection(s);
+    setEditSecName(s.name);
+    setEditSecNameAr(s.nameAr || '');
+    setEditSecChefId(s.chefUserId ? String(s.chefUserId) : '');
+  };
+
+  const handleSaveSectionEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingSection) return;
+    setBusy(true);
+    try {
+      await api.patchSection(editingSection.id, {
+        name: editSecName.trim(),
+        nameAr: editSecNameAr.trim() || null,
+        chefUserId: editSecChefId ? Number(editSecChefId) : null,
+      });
+      setEditingSection(null);
+      await loadAll();
+      setBanner('Section mise à jour.');
+    } catch (err) {
+      setBanner(
+        err instanceof ApiError ? err.message : 'Erreur modification section.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteSection = async (s: SectionRecord) => {
+    if (
+      !window.confirm(
+        `Supprimer la section "${s.name}" ? Les utilisateurs rattachés seront simplement détachés de cette section.`
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.deleteSection(s.id);
+      await loadAll();
+      setBanner(`Section "${s.name}" supprimée.`);
+    } catch (err) {
+      setBanner(
+        err instanceof ApiError ? err.message : 'Erreur suppression section.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!settings) return;
@@ -431,7 +576,10 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
     try {
       const res = await api.updateSettings(settings);
       setSettings(res.settings);
-      setBanner('Paramètres système enregistrés.');
+      await refreshMe();
+      setBanner(
+        'Options & paramètres système enregistrés et appliqués immédiatement à la flotte.'
+      );
     } catch (err) {
       setBanner(
         err instanceof ApiError ? err.message : 'Erreur sauvegarde paramètres.'
@@ -540,6 +688,11 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             label: 'Supervision & Classement',
             icon: Activity,
           },
+          {
+            id: 'scooters' as const,
+            label: `Flotte Scooters (${scooters.length})`,
+            icon: Radio,
+          },
           { id: 'users' as const, label: 'Comptes', icon: Users },
           {
             id: 'assignments' as const,
@@ -547,6 +700,11 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             icon: MapPin,
           },
           { id: 'sections' as const, label: 'Sections', icon: Layers },
+          {
+            id: 'options' as const,
+            label: 'Options & Contrôle',
+            icon: SlidersHorizontal,
+          },
           {
             id: 'taxonomy' as const,
             label: 'Point de contrôle',
@@ -565,7 +723,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               key={item.id}
               type="button"
               onClick={() => setSubTab(item.id)}
-              className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+              className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
                 active
                   ? 'bg-slate-900 text-white'
                   : 'text-slate-700 hover:bg-slate-100'
@@ -580,7 +738,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
           <button
             type="button"
             onClick={onOpenExpert}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-emerald-600 bg-emerald-600/10 px-3.5 py-2 text-xs font-bold text-emerald-900 hover:bg-emerald-600/20"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-emerald-600 bg-emerald-600/10 px-3.5 py-2 text-xs font-bold text-emerald-900 hover:bg-emerald-600/20 cursor-pointer"
           >
             <Sparkles className="h-3.5 w-3.5" />
             <span>Nav Expert</span>
@@ -805,6 +963,30 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
         </div>
       )}
 
+      {/* TAB 1B: FLOTTE SCOOTERS */}
+      {subTab === 'scooters' && (
+        <AdminScooterFleetPanel
+          users={users}
+          sections={sections}
+          leaderboard={leaderboard}
+          telemetry={telemetry}
+          settings={settings}
+          busy={busy}
+          onRefreshAll={async () => {
+            await Promise.all([loadAll(), onRefreshData()]);
+          }}
+          onOpenAssignmentsForUser={(userId) => {
+            selectUserForEdit(userId);
+            setSubTab('assignments');
+          }}
+          onResetPassword={handleResetPwd}
+          onToggleUserActive={handleToggleUserActive}
+          onRevokeSessions={handleRevokeSessions}
+          onPingFleet={handlePingFleet}
+          onNotify={(msg) => setBanner(msg)}
+        />
+      )}
+
       {/* TAB 2: USERS */}
       {subTab === 'users' && (
         <div className="grid gap-5 lg:grid-cols-12">
@@ -869,9 +1051,35 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
           </section>
 
           <section className="lg:col-span-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <h3 className="mb-3 text-sm font-bold text-slate-900">
-              Comptes utilisateurs ({users.length})
-            </h3>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900">
+                Comptes utilisateurs ({users.length})
+              </h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="search"
+                    value={userSearch}
+                    onChange={(e) => setUserSearch(e.target.value)}
+                    placeholder="Rechercher…"
+                    className="min-h-9 rounded-lg border border-slate-300 pl-8 pr-2.5 text-xs"
+                  />
+                </div>
+                <select
+                  value={userRoleFilter}
+                  onChange={(e) =>
+                    setUserRoleFilter(e.target.value as 'all' | UserRole)
+                  }
+                  className="min-h-9 rounded-lg border border-slate-300 px-2.5 text-xs"
+                >
+                  <option value="all">Tous rôles</option>
+                  <option value="scooter">Scooters</option>
+                  <option value="chef_section">Chefs de section</option>
+                  <option value="admin">Admins</option>
+                </select>
+              </div>
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-200 text-[11px] uppercase text-slate-500">
@@ -883,11 +1091,26 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {users.map((u) => (
-                    <tr key={u.id}>
+                  {users
+                    .filter((u) => {
+                      if (userRoleFilter !== 'all' && u.role !== userRoleFilter)
+                        return false;
+                      const q = userSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return `${u.fullName} ${u.username} ${u.phone || ''} ${u.sectionName || ''}`
+                        .toLowerCase()
+                        .includes(q);
+                    })
+                    .map((u) => (
+                    <tr key={u.id} className={!u.active ? 'opacity-60' : ''}>
                       <td className="py-2.5 pr-2">
                         <div className="font-semibold text-slate-900">
                           {u.fullName}
+                          {!u.active && (
+                            <span className="ml-1.5 text-[10px] font-bold text-rose-600">
+                              (Désactivé)
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-slate-500">
                           {u.username} {u.phone ? `· ${u.phone}` : ''}
@@ -922,20 +1145,36 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                             : 'Section complète'}
                       </td>
                       <td className="py-2.5 text-right">
-                        <div className="inline-flex items-center gap-1.5">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openAccountEditModal(u)}
+                            title="Modifier le profil"
+                            className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => void handleResetPwd(u)}
                             title="Réinitialiser mot de passe"
-                            className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
+                            className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100 cursor-pointer"
                           >
                             <KeyRound className="h-3.5 w-3.5" />
                           </button>
                           <button
                             type="button"
+                            onClick={() => void handleRevokeSessions(u)}
+                            title="Déconnecter les sessions actives"
+                            className="rounded-lg border border-slate-200 p-1.5 text-amber-700 hover:bg-amber-50 cursor-pointer"
+                          >
+                            <LogOut className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => void handleToggleUserActive(u)}
                             title={u.active ? 'Désactiver' : 'Réactiver'}
-                            className={`rounded-lg border p-1.5 ${
+                            className={`rounded-lg border p-1.5 cursor-pointer ${
                               u.active
                                 ? 'border-rose-200 text-rose-700 hover:bg-rose-50'
                                 : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
@@ -956,7 +1195,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                                 ? 'Votre propre compte ne peut pas être supprimé'
                                 : 'Supprimer définitivement le compte'
                             }
-                            className="rounded-lg border border-rose-200 p-1.5 text-rose-700 hover:bg-rose-50 disabled:opacity-40"
+                            className="rounded-lg border border-rose-200 p-1.5 text-rose-700 hover:bg-rose-50 disabled:opacity-40 cursor-pointer"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -1275,6 +1514,24 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                       · {s.scooterCount ?? 0} scooter(s)
                     </div>
                   </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openSectionEdit(s)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      <span>Éditer</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleDeleteSection(s)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 font-semibold text-rose-700 hover:bg-rose-50 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -1282,160 +1539,43 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
         </div>
       )}
 
-      {/* TAB 5: AUDIT, SETTINGS, BACKUP & IMPORT */}
+      {/* TAB 4B: OPTIONS & CONTROLE */}
+      {subTab === 'options' && settings && (
+        <AdminOptionsPanel
+          settings={settings}
+          busy={busy}
+          onChange={setSettings}
+          onSave={handleSaveSettings}
+        />
+      )}
+
+      {/* TAB 5: AUDIT, BACKUP & IMPORT */}
       {subTab === 'audit' && (
         <div className="space-y-5">
           <div className="grid gap-5 lg:grid-cols-2">
-            {/* Settings */}
-            {settings && (
-              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-                <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-900">
-                  <ShieldCheck className="h-4 w-4 text-emerald-700" />
-                  <span>Paramètres & Règles métier</span>
+            {/* Quick link to full Options & Contrôle center */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col justify-between gap-4">
+              <div>
+                <h3 className="mb-1 flex items-center gap-2 text-sm font-bold text-slate-900">
+                  <SlidersHorizontal className="h-4 w-4 text-emerald-700" />
+                  <span>Options &amp; Contrôle Flotte Scooters</span>
                 </h3>
-                <form onSubmit={handleSaveSettings} className="space-y-3 text-xs">
-                  <label className="flex items-center gap-2 rounded-xl border border-slate-200 p-2.5">
-                    <input
-                      type="checkbox"
-                      checked={settings.validationRequired}
-                      onChange={(e) =>
-                        setSettings({
-                          ...settings,
-                          validationRequired: e.target.checked,
-                        })
-                      }
-                      className="h-4 w-4 accent-emerald-700"
-                    />
-                    <span className="font-semibold text-slate-800">
-                      Validation obligatoire par le Chef de Section après
-                      traitement scooter
-                    </span>
-                  </label>
-
-                  <div className="grid grid-cols-3 gap-2">
-                    <div>
-                      <label className="mb-1 block text-[11px] text-slate-600">
-                        Délai Critique (j)
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={30}
-                        value={settings.overdueDaysCritique}
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            overdueDaysCritique: Number(e.target.value),
-                          })
-                        }
-                        className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] text-slate-600">
-                        Délai Haute (j)
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={30}
-                        value={settings.overdueDaysHaute}
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            overdueDaysHaute: Number(e.target.value),
-                          })
-                        }
-                        className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] text-slate-600">
-                        Délai Normale (j)
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={30}
-                        value={settings.overdueDaysNormale}
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            overdueDaysNormale: Number(e.target.value),
-                          })
-                        }
-                        className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2">
-                    <div>
-                      <label className="mb-1 block text-[11px] text-slate-600">
-                        Max Photo (Mo)
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={25}
-                        value={settings.maxPhotoMb}
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            maxPhotoMb: Number(e.target.value),
-                          })
-                        }
-                        className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] text-slate-600">
-                        Min Mot de passe
-                      </label>
-                      <input
-                        type="number"
-                        min={8}
-                        max={32}
-                        value={settings.minPasswordLength}
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            minPasswordLength: Number(e.target.value),
-                          })
-                        }
-                        className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] text-slate-600">
-                        Durée Session (h)
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={24}
-                        value={settings.sessionHours}
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            sessionHours: Number(e.target.value),
-                          })
-                        }
-                        className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
-                      />
-                    </div>
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="min-h-10 rounded-xl bg-slate-900 px-4 font-bold text-white hover:bg-slate-800"
-                  >
-                    Enregistrer les paramètres
-                  </button>
-                </form>
-              </section>
-            )}
+                <p className="text-xs leading-relaxed text-slate-600">
+                  Gérez les permissions des inspecteurs (création, capture
+                  d&apos;interceptions, modification carte/adresse, mode hors
+                  ligne), les preuves photo/GPS obligatoires, la télémétrie en
+                  direct, les seuils batterie/vitesse et les délais SLA.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSubTab('options')}
+                className="inline-flex min-h-10 w-fit items-center gap-2 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>Ouvrir Options &amp; Contrôle</span>
+              </button>
+            </section>
 
             {/* Backup & Legacy Import */}
             <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
@@ -1614,6 +1754,204 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Account Edit Modal */}
+      {editingAccount && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setEditingAccount(null);
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
+            <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Modifier le compte
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  @{editingAccount.username}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingAccount(null)}
+                className="rounded-lg p-1 text-slate-400 hover:text-slate-700"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveAccountEdit} className="space-y-3 text-xs">
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700">
+                  Nom complet
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={accFullName}
+                  onChange={(e) => setAccFullName(e.target.value)}
+                  className="w-full min-h-10 rounded-xl border border-slate-300 px-3"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700">
+                  Téléphone
+                </label>
+                <input
+                  type="text"
+                  value={accPhone}
+                  onChange={(e) => setAccPhone(e.target.value)}
+                  className="w-full min-h-10 rounded-xl border border-slate-300 px-3"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">
+                    Rôle
+                  </label>
+                  <select
+                    value={accRole}
+                    onChange={(e) => setAccRole(e.target.value as UserRole)}
+                    className="w-full min-h-10 rounded-xl border border-slate-300 px-3"
+                  >
+                    <option value="scooter">Inspecteur Scooter</option>
+                    <option value="chef_section">Chef de Section</option>
+                    <option value="admin">Administrateur</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">
+                    Section
+                  </label>
+                  <select
+                    value={accSectionId}
+                    onChange={(e) => setAccSectionId(e.target.value)}
+                    className="w-full min-h-10 rounded-xl border border-slate-300 px-3"
+                  >
+                    <option value="">Aucune</option>
+                    {sections.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <label className="flex items-center gap-2 rounded-xl border border-slate-200 p-2.5">
+                <input
+                  type="checkbox"
+                  checked={accActive}
+                  onChange={(e) => setAccActive(e.target.checked)}
+                  className="h-4 w-4 accent-emerald-700"
+                />
+                <span className="font-semibold text-slate-800">
+                  Compte actif
+                </span>
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingAccount(null)}
+                  className="min-h-10 rounded-xl border border-slate-200 px-4 font-semibold text-slate-700"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="min-h-10 rounded-xl bg-emerald-700 px-4 font-bold text-white hover:bg-emerald-800"
+                >
+                  Enregistrer
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Section Edit Modal */}
+      {editingSection && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setEditingSection(null);
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
+            <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-bold text-slate-900">
+                Modifier la section
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingSection(null)}
+                className="rounded-lg p-1 text-slate-400 hover:text-slate-700"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveSectionEdit} className="space-y-3 text-xs">
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700">
+                  Nom (FR)
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editSecName}
+                  onChange={(e) => setEditSecName(e.target.value)}
+                  className="w-full min-h-10 rounded-xl border border-slate-300 px-3"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700">
+                  Nom arabe
+                </label>
+                <input
+                  type="text"
+                  value={editSecNameAr}
+                  onChange={(e) => setEditSecNameAr(e.target.value)}
+                  className="w-full min-h-10 rounded-xl border border-slate-300 px-3"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700">
+                  Chef de section
+                </label>
+                <select
+                  value={editSecChefId}
+                  onChange={(e) => setEditSecChefId(e.target.value)}
+                  className="w-full min-h-10 rounded-xl border border-slate-300 px-3"
+                >
+                  <option value="">-- Aucun --</option>
+                  {chefs.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.fullName} ({c.username})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingSection(null)}
+                  className="min-h-10 rounded-xl border border-slate-200 px-4 font-semibold text-slate-700"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="min-h-10 rounded-xl bg-emerald-700 px-4 font-bold text-white hover:bg-emerald-800"
+                >
+                  Enregistrer
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

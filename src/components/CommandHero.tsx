@@ -10,6 +10,7 @@ import { WEEKS } from '../data/anomaliesData';
 import { AnomalyRecord, WeekId } from '../types/anomaly';
 import { computeWeeklyReport, WeeklyReportMetrics } from '../utils/aggregateReport';
 import { StatCard } from './ui';
+import { WilayaLogo } from './WilayaLogo';
 
 interface CommandHeroProps {
   metrics: WeeklyReportMetrics;
@@ -111,9 +112,9 @@ export const CommandHero: React.FC<CommandHeroProps> = ({
 
         <div className="relative flex flex-wrap items-center justify-between gap-5">
           <div className="min-w-0">
-            <div className="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-white/70">
-              <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#5eead4]" />
-              Centre de commandement civique · Wilaya 16
+            <div className="mb-2.5 flex items-center gap-2.5 text-[10px] font-bold uppercase tracking-[0.18em] text-white/75">
+              <WilayaLogo size="xs" className="ring-white/30" />
+              <span>Direction de l&apos;Environnement · Wilaya d&apos;Alger (16)</span>
             </div>
             <h1 className="font-display text-xl font-extrabold leading-tight tracking-tight sm:text-2xl">
               Synthèse hebdomadaire environnementale
@@ -123,7 +124,7 @@ export const CommandHero: React.FC<CommandHeroProps> = ({
               anomalies par circonscription, typologie et EPIC.
             </p>
             <div className="mt-3 flex items-center gap-3">
-              <span className="font-mono-tabular rounded-[var(--radius-pill)] border border-white/25 bg-white/10 px-2.5 py-0.5 text-[11px] font-bold tabular-nums">
+              <span className="font-mono-tabular rounded-[var(--radius-control)] bg-white/15 px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-white">
                 {weekId}
               </span>
               <Sparkline values={trio.map((m) => m.total)} />

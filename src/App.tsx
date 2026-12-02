@@ -22,8 +22,10 @@ import {
   Plus,
   Printer,
   Moon,
+  RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Sun,
   UserCheck,
@@ -32,11 +34,17 @@ import {
 } from 'lucide-react';
 import { A4ReportView, StandardSectionId } from './components/A4ReportView';
 import { AdminConsoleView } from './components/AdminConsoleView';
-import { AnomalyEvidenceModal } from './components/AnomalyEvidenceModal';
+import {
+  AnomalyDetailModal,
+  AnomalyModalTab,
+} from './components/AnomalyDetailModal';
 import {
   AnomalyRegistryView,
   RegistryFilters,
 } from './components/AnomalyRegistryView';
+import { ScooterLogo } from './components/ScooterLogo';
+import { WilayaLogo } from './components/WilayaLogo';
+import { ChefSectionView } from './components/ChefSectionView';
 import { CommandHero } from './components/CommandHero';
 import { CustomSynthesisView } from './components/CustomSynthesisView';
 import { DrilldownDrawer } from './components/DrilldownDrawer';
@@ -202,7 +210,35 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('report');
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [fieldTab, setFieldTab] = useState<ScooterTab>('perimeter');
+  const [fieldTab, setFieldTab] = useState<ScooterTab>(() => {
+    if (typeof window === 'undefined') return 'todo';
+    const param = new URLSearchParams(window.location.search).get('tab');
+    if (
+      param === 'todo' ||
+      param === 'perimeter' ||
+      param === 'mine' ||
+      param === 'map' ||
+      param === 'profile'
+    ) {
+      return param;
+    }
+    return 'todo';
+  });
+  const [shortcutNewReport, setShortcutNewReport] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      new URLSearchParams(window.location.search).get('action') === 'new-report'
+    );
+  });
+  const [scooterMobileMode, setScooterMobileMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      new URLSearchParams(window.location.search).get('mode') === 'scooter'
+    );
+  });
+  const [chefViewMode, setChefViewMode] = useState<'field' | 'validation'>(
+    'field'
+  );
   const [selectedWeek, setSelectedWeek] = useState<WeekId>('S48');
   const [customSynthesisConfig, setCustomSynthesisConfig] =
     useState<SynthesisCustomConfig>(() =>
@@ -217,6 +253,8 @@ export default function App() {
   const [modalPrefill, setModalPrefill] =
     useState<AnomalyModalPrefill | null>(null);
   const [evidenceRecordId, setEvidenceRecordId] = useState<string | null>(null);
+  const [detailModalTab, setDetailModalTab] =
+    useState<AnomalyModalTab>('details');
   const [focusedSatelliteId, setFocusedSatelliteId] = useState<string | null>(
     null
   );
@@ -379,6 +417,7 @@ export default function App() {
         setActionError(
           `${err.message} Veuillez joindre la photo justificative dans la fiche ci-dessous.`
         );
+        setDetailModalTab('edit');
         setEvidenceRecordId(id);
       } else {
         setActionError(
@@ -657,9 +696,9 @@ export default function App() {
   // Gate 1: Auth hydrating
   if (authLoading) {
     return (
-      <div className="min-h-screen bg-slate-100 flex items-center justify-center p-6">
-        <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-6 py-4 shadow-sm text-sm font-semibold text-slate-700">
-          <Loader2 className="h-5 w-5 animate-spin text-emerald-700" />
+      <div className="min-h-screen bg-canvas flex items-center justify-center p-6">
+        <div className="flex items-center gap-3 rounded-2xl border border-line bg-surface px-6 py-4 shadow-sm text-sm font-semibold text-ink">
+          <Loader2 className="h-5 w-5 animate-spin text-emerald" />
           <span>{t('loading')}</span>
         </div>
       </div>
@@ -674,7 +713,7 @@ export default function App() {
   // Gate 3: Forced password change on first login / admin reset
   if (user.mustChangePassword) {
     return (
-      <div className="min-h-screen bg-slate-100">
+      <div className="min-h-screen bg-canvas">
         <ForcePasswordChangeModal />
       </div>
     );
@@ -727,114 +766,156 @@ export default function App() {
     </div>
   );
 
-  // Gate 4: Field workspace — identical for inspectors and section chiefs
-  if (user.role === 'scooter' || user.role === 'chef_section') {
+  // Gate 4: Dedicated Mobile Scooter App Shell (for scooter, chef_section, or admin preview)
+  if (
+    user.role === 'scooter' ||
+    user.role === 'chef_section' ||
+    scooterMobileMode
+  ) {
+    const canSwitchChefValidation = user.role === 'chef_section';
+    const isAdminPreview = user.role === 'admin' && scooterMobileMode;
+    const mobileHeaderTitle =
+      canSwitchChefValidation && chefViewMode === 'validation'
+        ? t('tabChef')
+        : fieldTab === 'todo'
+          ? t('tabTodo')
+          : fieldTab === 'perimeter'
+            ? t('tabPerimeter')
+            : fieldTab === 'mine'
+              ? t('tabMyDone')
+              : fieldTab === 'map'
+                ? t('tabMap')
+                : t('tabProfile');
+
     return (
-      <div className="min-h-screen bg-slate-100 text-slate-900 xl:pl-[17rem] print:pl-0">
-        <PlatformSidebar
-          open={sidebarOpen}
-          onClose={() => setSidebarOpen(false)}
-          title="Espace Terrain · Wilaya 16"
-          subtitle={user.fullName}
-          activeId={fieldTab}
-          onNavigate={(id) => setFieldTab(id as ScooterTab)}
-          groups={[
-            {
-              title: 'Intervention',
-              items: [
-                {
-                  id: 'perimeter',
-                  label: t('tabPerimeter'),
-                  icon: ShieldCheck,
-                },
-                { id: 'todo', label: t('tabTodo'), icon: ListTodo },
-                { id: 'mine', label: t('tabMyDone'), icon: Check },
-                { id: 'map', label: t('tabMap'), icon: MapPin },
-              ],
-            },
-          ]}
-          footer={
-            <div className="flex items-center gap-1.5">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald" />
-              <span>Signalement · traitement · photo APRÈS</span>
-            </div>
-          }
-        />
-        <header className="no-print sticky top-0 z-30 border-b border-line bg-surface/85 backdrop-blur-xl shadow-sm">
-          <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-2 px-3 sm:px-5">
-            <div className="flex items-center gap-2 min-w-0">
-              <ShieldCheck className="h-5 w-5 shrink-0 text-emerald-700" />
+      <div className="min-h-dvh bg-canvas text-ink">
+        <header className="no-print sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur-md pt-[env(safe-area-inset-top)]">
+          <div className="mx-auto flex h-[54px] max-w-6xl items-center justify-between gap-2 px-3 sm:px-5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              {canSwitchChefValidation && chefViewMode === 'validation' ? (
+                <WilayaLogo size="sm" />
+              ) : (
+                <ScooterLogo size="sm" />
+              )}
               <div className="min-w-0">
-                <div className="truncate font-display text-sm font-extrabold text-slate-900">
-                  {t('appTitle')}
+                <div className="truncate font-display text-sm font-extrabold leading-tight text-ink">
+                  {mobileHeaderTitle}
                 </div>
-                <div className="truncate text-[11px] text-slate-500">
-                  {user.fullName} ({user.username})
+                <div className="truncate text-[11px] leading-tight text-muted">
+                  {user.fullName} ·{' '}
+                  {scope?.all
+                    ? 'Wilaya 16'
+                    : `${scope?.communes.length || 0} commune(s)`}
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setSidebarOpen(true)}
-                aria-label="Ouvrir la navigation de la plateforme"
-                title="Navigation de la plateforme"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-control)] border border-line bg-surface text-muted hover:bg-canvas-soft hover:text-primary xl:hidden cursor-pointer"
-              >
-                <Menu className="h-4 w-4" />
-              </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {canSwitchChefValidation && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setChefViewMode((m) =>
+                      m === 'field' ? 'validation' : 'field'
+                    )
+                  }
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/10 px-2.5 text-xs font-bold text-primary hover:bg-primary/15 cursor-pointer"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">
+                    {chefViewMode === 'field'
+                      ? t('tabChef')
+                      : t('modeMobileScooter')}
+                  </span>
+                </button>
+              )}
+
+              {isAdminPreview && (
+                <button
+                  type="button"
+                  onClick={() => setScooterMobileMode(false)}
+                  className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-primary/25 bg-primary/10 px-2.5 text-xs font-bold text-primary hover:bg-primary/15 cursor-pointer"
+                >
+                  <span>{t('backToAdmin')}</span>
+                </button>
+              )}
+
               <OfflineIndicator
+                compact
                 pendingCount={pendingCount}
                 isSyncing={isSyncing}
                 onSyncNow={() => void triggerSync()}
               />
-              <PWAInstallButton />
-              <ThemeToggle
-                dark={darkMode}
-                onToggle={() => setDarkMode((v) => !v)}
-                label={t(darkMode ? 'themeLight' : 'themeDark')}
-              />
+
               <button
                 type="button"
-                onClick={toggleLang}
-                aria-label="FR / العربية"
-                className="inline-flex min-h-9 items-center gap-1 rounded-[var(--radius-control)] border border-line bg-surface px-2.5 text-xs font-semibold text-muted hover:bg-canvas-soft hover:text-primary cursor-pointer"
-                title="FR / العربية"
+                onClick={() => void refreshData()}
+                disabled={dataLoading}
+                aria-label="Actualiser les données"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-line bg-surface text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer"
               >
-                <Globe className="h-3.5 w-3.5 text-emerald-700" />
-                <span>{lang === 'fr' ? 'العربية' : 'FR'}</span>
+                <RefreshCw
+                  className={`h-4 w-4 ${dataLoading ? 'animate-spin' : ''}`}
+                />
               </button>
-              <button
-                type="button"
-                onClick={() => void logout()}
-                title={t('logout')}
-                className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{t('logout')}</span>
-              </button>
+
+              <div className="hidden lg:flex items-center gap-1.5">
+                <PWAInstallButton />
+                <ThemeToggle
+                  dark={darkMode}
+                  onToggle={() => setDarkMode((v) => !v)}
+                  label={t(darkMode ? 'themeLight' : 'themeDark')}
+                />
+                <button
+                  type="button"
+                  onClick={toggleLang}
+                  aria-label="FR / العربية"
+                  className="inline-flex min-h-9 items-center gap-1 rounded-[var(--radius-control)] border border-line bg-surface px-2.5 text-xs font-semibold text-muted hover:bg-canvas-soft hover:text-primary cursor-pointer"
+                  title="FR / العربية"
+                >
+                  <Globe className="h-3.5 w-3.5 text-emerald" />
+                  <span>{lang === 'fr' ? 'العربية' : 'FR'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void logout()}
+                  title={t('logout')}
+                  className="inline-flex min-h-9 items-center gap-1 rounded-[var(--radius-control)] border border-line bg-surface px-2.5 text-xs font-semibold text-ink hover:bg-ruby/10 hover:text-ruby cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>{t('logout')}</span>
+                </button>
+              </div>
             </div>
           </div>
         </header>
 
         {bootstrapCredentialsBanner}
 
-        <main className="mx-auto max-w-4xl px-3 py-4 sm:px-5">
-          <ScooterWorkspace
-            anomalies={anomalies}
-            socialPages={socialPages}
-            selectedWeek={selectedWeek}
-            onRefresh={refreshData}
-            activeTab={fieldTab}
-            onTabChange={setFieldTab}
-          />
+        <main className="mx-auto max-w-6xl px-3 py-3.5 sm:px-5 sm:py-5">
+          {canSwitchChefValidation && chefViewMode === 'validation' ? (
+            <ChefSectionView anomalies={anomalies} onRefresh={refreshData} />
+          ) : (
+            <ScooterWorkspace
+              anomalies={anomalies}
+              socialPages={socialPages}
+              selectedWeek={selectedWeek}
+              onRefresh={refreshData}
+              activeTab={fieldTab}
+              onTabChange={setFieldTab}
+              darkMode={darkMode}
+              onToggleDarkMode={() => setDarkMode((v) => !v)}
+              initialOpenCreate={shortcutNewReport}
+              canExitPreview={isAdminPreview}
+              onExitPreview={() => setScooterMobileMode(false)}
+            />
+          )}
         </main>
       </div>
     );
   }
 
-  // Gate 5: Chef de Section & Administrateur Institutional Workspace
+  // Gate 5: Administrateur Institutional Workspace
   const navTabs: { id: ActiveTab; label: string }[] = [
     { id: 'report', label: t('tabReport') },
     { id: 'satellite', label: t('tabSatellite') },
@@ -872,12 +953,16 @@ export default function App() {
                 id: 'expert',
                 label: t('tabExpert'),
                 icon: Sparkles,
-                badge: 'Expert',
               },
               {
                 id: 'admin',
                 label: t('tabAdmin'),
                 icon: Settings,
+              },
+              {
+                id: 'scooter_mobile',
+                label: t('modeMobileScooter'),
+                icon: Smartphone,
               },
             ],
           },
@@ -894,7 +979,13 @@ export default function App() {
         subtitle={user.fullName}
         groups={managementSidebarGroups}
         activeId={activeTab}
-        onNavigate={(id) => setActiveTab(id as ActiveTab)}
+        onNavigate={(id) => {
+          if (id === 'scooter_mobile') {
+            setScooterMobileMode(true);
+            return;
+          }
+          setActiveTab(id as ActiveTab);
+        }}
         quickAction={{
           label: t('reportNew'),
           icon: Plus,
@@ -918,14 +1009,12 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveTab('report')}
-            className="font-display text-sm sm:text-base font-extrabold tracking-tight text-ink whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-2"
+            className="font-display text-sm sm:text-base font-extrabold tracking-tight text-ink whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-2.5"
           >
-            <span className="hidden h-8 w-8 items-center justify-center rounded-[var(--radius-control)] bg-gradient-to-br from-primary-solid to-primary-solid-bright text-white shadow-sm sm:inline-flex">
-              <ShieldCheck className="h-4 w-4" strokeWidth={1.75} />
-            </span>
+            <WilayaLogo size="sm" className="hidden sm:inline-flex" />
             <span className="hidden md:inline">{t('appTitle')}</span>
-            <span className="font-mono-tabular rounded-[var(--radius-pill)] border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary tabular-nums">
-              {selectedWeek}
+            <span className="font-mono-tabular text-[11px] font-bold text-primary tabular-nums">
+              · {selectedWeek}
             </span>
           </button>
 
@@ -1004,10 +1093,10 @@ export default function App() {
               disabled={zipStatus === 'building'}
               aria-live="polite"
               title="Télécharger le code source complet au format ZIP"
-              className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 disabled:cursor-wait ${
+              className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[var(--radius-control)] border transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 disabled:cursor-wait ${
                 zipStatus === 'done'
-                  ? 'bg-teal-50 border-teal-200 text-[#0f766e]'
-                  : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-50'
+                  ? 'bg-emerald/10 border-emerald/25 text-emerald'
+                  : 'bg-surface border-line text-ink hover:bg-canvas-soft'
               }`}
             >
               {zipStatus === 'building' ? (
@@ -1040,9 +1129,9 @@ export default function App() {
               <span className="hidden sm:inline">Signaler</span>
             </button>
 
-            <div className="hidden xl:flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs">
-              <UserCheck className="h-3.5 w-3.5 text-emerald-700" />
-              <span className="font-semibold text-slate-800 max-w-[110px] truncate">
+            <div className="hidden xl:flex items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-canvas-soft px-2.5 py-1 text-xs">
+              <UserCheck className="h-3.5 w-3.5 text-emerald" />
+              <span className="font-semibold text-ink max-w-[110px] truncate">
                 {user.fullName}
               </span>
             </div>
@@ -1051,7 +1140,7 @@ export default function App() {
               type="button"
               onClick={() => void logout()}
               title={t('logout')}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-[var(--radius-control)] border border-line bg-surface text-muted hover:bg-ruby/10 hover:text-ruby cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
             </button>
@@ -1181,7 +1270,7 @@ export default function App() {
       {!isManagementTab && (
         <div className="no-print max-w-[1280px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg">
+            <div className="inline-flex items-center gap-1 p-1 bg-surface border border-line rounded-[var(--radius-control)]">
               {WEEKS.map((w) => {
                 const isSelected =
                   customSynthesisConfig.dateRangeMode === 'week' &&
@@ -1201,8 +1290,8 @@ export default function App() {
                     }}
                     className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       isSelected
-                        ? 'bg-slate-900 text-white'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                        ? 'bg-primary text-white'
+                        : 'text-muted hover:text-ink hover:bg-canvas-soft'
                     }`}
                   >
                     {w.id} · {w.periodLabel}
@@ -1212,7 +1301,7 @@ export default function App() {
             </div>
 
             {activeTab === 'report' && (
-              <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg flex-wrap">
+              <div className="inline-flex items-center gap-1 p-1 bg-surface border border-line rounded-[var(--radius-control)] flex-wrap">
                 {(
                   [
                     { days: 2, label: '2 jours' },
@@ -1239,8 +1328,8 @@ export default function App() {
                       }}
                       className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                         isActive
-                          ? 'bg-[#1d4ed8] text-white'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                          ? 'bg-primary text-white'
+                          : 'text-muted hover:text-ink hover:bg-canvas-soft'
                       }`}
                     >
                       {preset.label}
@@ -1262,8 +1351,8 @@ export default function App() {
                   }}
                   className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                     customSynthesisConfig.dateRangeMode === 'custom_dates'
-                      ? 'bg-slate-900 text-white'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                      ? 'bg-ink text-surface'
+                      : 'text-muted hover:text-ink hover:bg-canvas-soft'
                   }`}
                 >
                   <CalendarRange className="w-3.5 h-3.5" />
@@ -1283,9 +1372,9 @@ export default function App() {
                           dateFrom: e.target.value,
                         }))
                       }
-                      className="px-1.5 py-1 text-[11px] border border-slate-200 rounded bg-slate-50"
+                      className="px-1.5 py-1 text-[11px] border border-line rounded bg-canvas-soft text-ink"
                     />
-                    <span className="text-slate-400">→</span>
+                    <span className="text-muted">→</span>
                     <input
                       type="date"
                       aria-label="Date fin"
@@ -1297,7 +1386,7 @@ export default function App() {
                           dateTo: e.target.value,
                         }))
                       }
-                      className="px-1.5 py-1 text-[11px] border border-slate-200 rounded bg-slate-50"
+                      className="px-1.5 py-1 text-[11px] border border-line rounded bg-canvas-soft text-ink"
                     />
                   </div>
                 )}
@@ -1307,7 +1396,7 @@ export default function App() {
 
           <div className="flex items-center gap-2.5 flex-wrap">
             {activeTab === 'report' && (
-              <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg">
+              <div className="inline-flex items-center gap-1 p-1 bg-surface border border-line rounded-[var(--radius-control)]">
                 <button
                   type="button"
                   onClick={() => {
@@ -1319,8 +1408,8 @@ export default function App() {
                   }}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                     !customSynthesisConfig.enabled
-                      ? 'bg-[#1d4ed8] text-white'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-primary text-white'
+                      : 'text-muted hover:text-ink'
                   }`}
                 >
                   <FileText className="w-3.5 h-3.5" />
@@ -1565,7 +1654,10 @@ export default function App() {
                         });
                         setActiveTab('registry');
                       }}
-                      onOpenEvidence={(id) => setEvidenceRecordId(id)}
+                      onOpenEvidence={(id) => {
+                        setDetailModalTab('details');
+                        setEvidenceRecordId(id);
+                      }}
                     />
                   </>
                 )}
@@ -1603,7 +1695,14 @@ export default function App() {
                   setModalPrefill(null);
                   setIsNewModalOpen(true);
                 }}
-                onOpenEvidence={(rec) => setEvidenceRecordId(rec.id)}
+                onOpenDetails={(rec) => {
+                  setDetailModalTab('details');
+                  setEvidenceRecordId(rec.id);
+                }}
+                onOpenEvidence={(rec) => {
+                  setDetailModalTab('edit');
+                  setEvidenceRecordId(rec.id);
+                }}
                 onExportCsv={() =>
                   exportAnomaliesCsv(anomalies, selectedWeek, socialPages)
                 }
@@ -1687,15 +1786,24 @@ export default function App() {
         onToggleStatus={(id) => void handleToggleStatus(id)}
         onOpenInRegistry={handleOpenInRegistry}
         onLocateOnSatellite={handleLocateOnSatellite}
-        onOpenEvidence={(rec) => setEvidenceRecordId(rec.id)}
+        onOpenEvidence={(rec) => {
+          setDetailModalTab('details');
+          setEvidenceRecordId(rec.id);
+        }}
       />
 
-      {/* Before/After Evidence & Social Source Modal */}
-      <AnomalyEvidenceModal
+      {/* Rich Anomaly Detail & Before/After Evidence Modal */}
+      <AnomalyDetailModal
         record={evidenceRecord}
+        initialTab={detailModalTab}
         socialPages={socialPages}
         onClose={() => setEvidenceRecordId(null)}
         onSaveEvidence={(id, updates) => void handleSaveEvidence(id, updates)}
+        onToggleStatus={(id) => void handleToggleStatus(id)}
+        onLocateOnSatellite={(id) => {
+          setEvidenceRecordId(null);
+          handleLocateOnSatellite(id);
+        }}
       />
 
       {/* New Anomaly Modal */}

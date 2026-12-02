@@ -148,7 +148,7 @@ export function createAuthRouter(db: AppDatabase): Router {
         ip: getClientIp(req),
       });
 
-      await issueSessionCookie(db, req, res, adminId);
+      const sessionToken = await issueSessionCookie(db, req, res, adminId);
 
       res.status(201).json({
         user: {
@@ -160,6 +160,7 @@ export function createAuthRouter(db: AppDatabase): Router {
           mustChangePassword: false,
         },
         seededAccounts,
+        sessionToken,
       });
     })
   );
@@ -203,7 +204,7 @@ export function createAuthRouter(db: AppDatabase): Router {
           const hash = await hashPassword(cfg.adminInitialPassword);
           await db.run(
             `INSERT INTO users (username, full_name, role, password_hash, must_change_password, active)
-             VALUES ('admin', 'Administrateur Wilaya', $1, 0, 1)`,
+             VALUES ('admin', 'Administrateur Wilaya', 'admin', $1, 0, 1)`,
             [hash]
           );
         }
@@ -281,7 +282,7 @@ export function createAuthRouter(db: AppDatabase): Router {
         [userRow.id]
       );
 
-      await issueSessionCookie(db, req, res, userRow.id);
+      const sessionToken = await issueSessionCookie(db, req, res, userRow.id);
 
       await writeAuditLog(db, {
         userId: userRow.id,
@@ -314,6 +315,7 @@ export function createAuthRouter(db: AppDatabase): Router {
           circonscriptions: Array.from(scope.circonscriptions),
           communes: Array.from(scope.communes),
         },
+        sessionToken,
       });
     })
   );
@@ -403,7 +405,7 @@ export function createAuthRouter(db: AppDatabase): Router {
       );
 
       await revokeUserSessions(db, req.authUser!.id);
-      await issueSessionCookie(db, req, res, req.authUser!.id);
+      const sessionToken = await issueSessionCookie(db, req, res, req.authUser!.id);
 
       await writeAuditLog(db, {
         userId: req.authUser!.id,
@@ -413,7 +415,7 @@ export function createAuthRouter(db: AppDatabase): Router {
         ip: getClientIp(req),
       });
 
-      res.json({ ok: true });
+      res.json({ ok: true, sessionToken });
     })
   );
 

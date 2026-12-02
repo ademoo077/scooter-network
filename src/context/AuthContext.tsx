@@ -11,6 +11,7 @@ import {
   ApiError,
   EffectiveScopePayload,
   SeededAccountInfo,
+  setFallbackSessionToken,
 } from '../utils/api';
 
 interface AuthContextValue {
@@ -21,7 +22,7 @@ interface AuthContextValue {
   needsSetup: boolean;
   bootstrapAccounts: SeededAccountInfo[];
   clearBootstrapAccounts: () => void;
-  refreshMe: () => Promise<void>;
+  refreshMe: () => Promise<boolean>;
   login: (username: string, password: string) => Promise<void>;
   bootstrapAdmin: (payload: {
     username: string;
@@ -47,13 +48,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     []
   );
 
-  const refreshMe = useCallback(async () => {
+  const refreshMe = useCallback(async (): Promise<boolean> => {
     try {
       const data = await api.me();
       setUser(data.user);
       setScope(data.scope);
       setSettings(data.settings);
       setNeedsSetup(false);
+      return true;
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setUser(null);
@@ -65,6 +67,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           setNeedsSetup(false);
         }
       }
+      return false;
     } finally {
       setLoading(false);
     }
@@ -75,8 +78,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [refreshMe]);
 
   const login = async (username: string, password: string) => {
-    await api.login(username, password);
-    await refreshMe();
+    try {
+      await api.login(username, password);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        try {
+          const status = await api.getBootstrapStatus();
+          if (status.needsSetup) {
+            setNeedsSetup(true);
+            throw new Error(
+              'La base en mémoire a été réinitialisée : créez votre compte administrateur ci-dessous.'
+            );
+          }
+        } catch (innerErr) {
+          if (innerErr instanceof Error && !(innerErr instanceof ApiError)) {
+            throw innerErr;
+          }
+        }
+      }
+      throw err;
+    }
+
+    const ok = await refreshMe();
+    if (!ok) {
+      throw new Error(
+        'Connexion validée mais session refusée. Rechargez la page et réessayez.'
+      );
+    }
   };
 
   const bootstrapAdmin = async (payload: {
@@ -87,7 +115,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   }) => {
     const res = await api.bootstrapAdmin(payload);
     setBootstrapAccounts(res.seededAccounts || []);
-    await refreshMe();
+    const ok = await refreshMe();
+    if (!ok) {
+      throw new Error(
+        'Compte créé mais la session n’a pas pu être ouverte. Reconnectez-vous.'
+      );
+    }
     return res.seededAccounts || [];
   };
 
@@ -95,6 +128,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     try {
       await api.logout();
     } finally {
+      setFallbackSessionToken(null);
       setUser(null);
       setScope(null);
     }

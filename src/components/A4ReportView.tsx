@@ -34,6 +34,7 @@ import {
   HorizontalStackedChart,
   VerticalStackedChart,
 } from './charts/ReportCharts';
+import { WilayaLogo } from './WilayaLogo';
 
 export type StandardSectionId = 'circonscriptions' | 'types' | 'epics';
 
@@ -1094,23 +1095,26 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
             }`}
             style={{ borderColor: appearance.textColor }}
           >
-            <div>
-              <div
-                className={`font-bold tracking-[0.08em] uppercase mb-1 ${
-                  isA5 ? 'text-[8.5px]' : 'text-[10px]'
-                }`}
-                style={{ color: appearance.accentColor }}
-              >
-                {appearance.eyebrowText}
+            <div className="flex items-center gap-3">
+              <WilayaLogo size={isA5 ? 'sm' : 'md'} />
+              <div>
+                <div
+                  className={`font-bold tracking-[0.08em] uppercase mb-1 ${
+                    isA5 ? 'text-[8.5px]' : 'text-[10px]'
+                  }`}
+                  style={{ color: appearance.accentColor }}
+                >
+                  {appearance.eyebrowText}
+                </div>
+                <h1
+                  className={`font-display font-extrabold tracking-[-0.02em] leading-[1.15] ${
+                    isA5 ? 'text-[16px]' : 'text-[22px]'
+                  }`}
+                  style={{ color: appearance.textColor }}
+                >
+                  {appearance.reportTitle}
+                </h1>
               </div>
-              <h1
-                className={`font-display font-extrabold tracking-[-0.02em] leading-[1.15] ${
-                  isA5 ? 'text-[16px]' : 'text-[22px]'
-                }`}
-                style={{ color: appearance.textColor }}
-              >
-                {appearance.reportTitle}
-              </h1>
             </div>
             <div className="text-right flex flex-col items-end gap-1 shrink-0">
               <div
