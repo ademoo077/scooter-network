@@ -67,6 +67,7 @@ import { AnomalyLocationPicker } from './AnomalyLocationPicker';
 import { BeforeAfterSlider } from './BeforeAfterSlider';
 import { FieldTreatmentModal } from './FieldTreatmentModal';
 import { SatellitePointsNoirsView } from './SatellitePointsNoirsView';
+import { SCOOTER_LOGO_SRC, ScooterLogo } from './ScooterLogo';
 import { ScooterProfileTab } from './scooter/ScooterProfileTab';
 
 export type ScooterTab = 'todo' | 'perimeter' | 'mine' | 'map' | 'profile';
@@ -1112,16 +1113,8 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
       ) : tab === 'map' ? (
         <div className="space-y-3">
           <div className="ui-card flex flex-wrap items-center justify-between gap-2.5 p-3">
-            <div className="flex items-center gap-2 text-xs">
-              <Compass
-                className={`h-4 w-4 shrink-0 ${
-                  deviceTelemetry.lat !== null || userGps
-                    ? 'text-emerald'
-                    : deviceTelemetry.gpsStatus === 'denied'
-                      ? 'text-ruby'
-                      : 'text-amber'
-                }`}
-              />
+            <div className="flex items-center gap-2.5 text-xs">
+              <ScooterLogo size="sm" shape="circle" />
               <div>
                 <div className="font-bold text-ink">
                   {deviceTelemetry.lat !== null && deviceTelemetry.lng !== null
@@ -1183,6 +1176,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                         }`,
                         color: 'blue',
                         badge: 'MOI',
+                        iconUrl: SCOOTER_LOGO_SRC,
                       },
                     ]
                   : userGps
@@ -1194,6 +1188,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                           label: `Ma position (${user?.fullName ?? 'Scooter'})`,
                           color: 'blue',
                           badge: 'MOI',
+                          iconUrl: SCOOTER_LOGO_SRC,
                         },
                       ]
                     : []

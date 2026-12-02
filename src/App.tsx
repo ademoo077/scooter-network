@@ -42,6 +42,7 @@ import {
   AnomalyRegistryView,
   RegistryFilters,
 } from './components/AnomalyRegistryView';
+import { ScooterLogo } from './components/ScooterLogo';
 import { WilayaLogo } from './components/WilayaLogo';
 import { ChefSectionView } from './components/ChefSectionView';
 import { CommandHero } from './components/CommandHero';
@@ -791,7 +792,11 @@ export default function App() {
         <header className="no-print sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur-md pt-[env(safe-area-inset-top)]">
           <div className="mx-auto flex h-[54px] max-w-6xl items-center justify-between gap-2 px-3 sm:px-5">
             <div className="flex min-w-0 items-center gap-2.5">
-              <WilayaLogo size="sm" />
+              {canSwitchChefValidation && chefViewMode === 'validation' ? (
+                <WilayaLogo size="sm" />
+              ) : (
+                <ScooterLogo size="sm" />
+              )}
               <div className="min-w-0">
                 <div className="truncate font-display text-sm font-extrabold leading-tight text-ink">
                   {mobileHeaderTitle}
