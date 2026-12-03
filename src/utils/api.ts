@@ -20,6 +20,7 @@ import {
   SocialPlatform,
   TelemetryConnectionState,
   TelemetrySignalQuality,
+  TreatmentHistoryItem,
   UserRecord,
   UserRole,
   WeekId,
@@ -522,6 +523,16 @@ export const api = {
     apiFetch<{ events: AnomalyEventRecord[] }>(
       `/api/anomalies/${encodeURIComponent(id)}/events`
     ),
+
+  getTreatmentHistory: (params?: { mineOnly?: boolean; limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.mineOnly) qs.set('mineOnly', '1');
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const q = qs.toString();
+    return apiFetch<{ history: TreatmentHistoryItem[] }>(
+      `/api/anomalies/history${q ? `?${q}` : ''}`
+    );
+  },
 
   deleteAnomaly: (id: string) =>
     apiFetch<{ ok: boolean }>(`/api/anomalies/${encodeURIComponent(id)}`, {

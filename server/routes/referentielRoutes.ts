@@ -10,9 +10,9 @@ import {
 import { asyncHandler, type QueryableDb } from '../db';
 import {
   CIRCONSCRIPTIONS,
+  getCalendarWeeks,
   isValidCommuneInCirc,
   SOCIAL_PLATFORMS,
-  WEEKS,
 } from '../referentiel';
 import { loadTaxonomy } from '../taxonomyStore';
 import { CirconscriptionId } from '../../src/types/anomaly';
@@ -44,7 +44,7 @@ export function createReferentielRouter(db: QueryableDb): Router {
       res.json({
         circonscriptions: CIRCONSCRIPTIONS,
         epics: taxonomy.epics,
-        weeks: WEEKS,
+        weeks: getCalendarWeeks(),
         anomalyTypes: taxonomy.anomalyTypes,
         groups: taxonomy.groups,
         domains: taxonomy.domains,

@@ -360,9 +360,19 @@ describe('Public Launch Readiness: CORS, Proxy CSRF, Validation, Scope & Interce
       anomaly: { status: string; validationStatus: string };
     }).anomaly;
     expect(treatedAno.status).toBe('treated');
-    expect(treatedAno.validationStatus).toBe('en_attente');
+    expect(treatedAno.validationStatus).toBe('valide');
 
-    // 4. Chef validates
+    // 3b. Scooter treatment history endpoint returns scoped timeline entries
+    const histRes = await fetch(`${baseUrl}/api/anomalies/history?mineOnly=1`, {
+      headers: { Authorization: `Bearer ${scooterCentreToken}` },
+    });
+    expect(histRes.status).toBe(200);
+    const histJson = (await histRes.json()) as {
+      history: { anomalyId: string; event: string }[];
+    };
+    expect(histJson.history.some((h) => h.anomalyId === interAno.id && h.event === 'status_changed')).toBe(true);
+
+    // 4. Optional supervisor review endpoint remains accessible if needed
     const valRes = await fetch(`${baseUrl}/api/anomalies/${interAno.id}/validate`, {
       method: 'POST',
       headers: {

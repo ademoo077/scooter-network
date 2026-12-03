@@ -15,6 +15,15 @@ import {
 } from '../src/data/anomalyTaxonomy';
 import { INITIAL_SOCIAL_PAGES, SOCIAL_PLATFORMS } from '../src/data/socialPagesData';
 import { CirconscriptionId, EpicCode } from '../src/types/anomaly';
+import {
+  formatTodayFr,
+  getCalendarWeeks,
+  getCurrentWeekId,
+  getWeekIdForDate,
+  isValidWeekId,
+  isoToFrDate,
+  parseAnyDateToIso,
+} from '../src/utils/weekCalendar';
 
 export {
   ANOMALY_DOMAINS,
@@ -23,9 +32,16 @@ export {
   buildInitialAnomalies,
   CIRCONSCRIPTIONS,
   EPICS,
+  formatTodayFr,
+  getCalendarWeeks,
+  getCurrentWeekId,
   getDefaultTaxonomyForMacro,
   getSuggestedPriorityForDomain,
+  getWeekIdForDate,
   INITIAL_SOCIAL_PAGES,
+  isValidWeekId,
+  isoToFrDate,
+  parseAnyDateToIso,
   resolveAnomalyPriority,
   resolveEpicForDomainAndCirc,
   SOCIAL_PLATFORMS,

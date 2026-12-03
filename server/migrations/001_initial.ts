@@ -331,4 +331,31 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 5,
+    name: '005_disable_mandatory_chef_validation',
+    up: async (db) => {
+      const row = await db.get<{ value_json: string }>(
+        'SELECT value_json FROM app_settings WHERE key = $1',
+        ['global']
+      );
+      if (row?.value_json) {
+        try {
+          const parsed = JSON.parse(row.value_json) as Record<string, unknown>;
+          if (parsed.validationRequired !== false) {
+            parsed.validationRequired = false;
+            await db.run(
+              'UPDATE app_settings SET value_json = $1, updated_at = now() WHERE key = $2',
+              [JSON.stringify(parsed), 'global']
+            );
+          }
+        } catch {
+          // ignore invalid JSON
+        }
+      }
+      await db.run(
+        `UPDATE anomalies SET validation_status = 'valide', updated_at = now() WHERE status = 'treated' AND validation_status = 'en_attente'`
+      );
+    },
+  },
 ];

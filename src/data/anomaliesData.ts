@@ -12,6 +12,7 @@ import {
 } from '../types/anomaly';
 import { getDefaultTaxonomyForMacro } from './anomalyTaxonomy';
 import { INITIAL_SOCIAL_PAGES } from './socialPagesData';
+import { getCalendarWeeks } from '../utils/weekCalendar';
 
 function makeCirconscription(
   id: CirconscriptionId,
@@ -419,32 +420,7 @@ export function getEpicDisplayCode(code: EpicCode): string {
   return EPICS.find((e) => e.code === code)?.displayCode ?? code;
 }
 
-export const WEEKS: WeekMeta[] = [
-  {
-    id: 'S48',
-    label: 'Semaine 48',
-    periodLabel: '22/11/2026 → 28/11/2026',
-    consolidatedDate: '28/11/2026',
-    previousWeekId: 'S47',
-    previousWeekLabel: 'S47',
-  },
-  {
-    id: 'S47',
-    label: 'Semaine 47',
-    periodLabel: '15/11/2026 → 21/11/2026',
-    consolidatedDate: '21/11/2026',
-    previousWeekId: 'S46',
-    previousWeekLabel: 'S46',
-  },
-  {
-    id: 'S46',
-    label: 'Semaine 46',
-    periodLabel: '08/11/2026 → 14/11/2026',
-    consolidatedDate: '14/11/2026',
-    previousWeekId: null,
-    previousWeekLabel: null,
-  },
-];
+export const WEEKS: WeekMeta[] = getCalendarWeeks();
 
 const LOCATIONS_BY_CIRC: Record<CirconscriptionId, string[]> = {
   sidi_mhamed: [

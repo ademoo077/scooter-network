@@ -17,7 +17,7 @@ interface AdminOptionsPanelProps {
 }
 
 const DEFAULT_PRESET: AppSettings = {
-  validationRequired: true,
+  validationRequired: false,
   overdueDaysCritique: 2,
   overdueDaysHaute: 5,
   overdueDaysNormale: 7,
@@ -76,7 +76,7 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
   const applyStrictPreset = () => {
     onChange({
       ...settings,
-      validationRequired: true,
+      validationRequired: false,
       requireBeforePhoto: true,
       requireAfterPhoto: true,
       requireGpsOnTreatment: true,
@@ -90,7 +90,7 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
   const applyFastFieldPreset = () => {
     onChange({
       ...settings,
-      validationRequired: true,
+      validationRequired: false,
       scooterCanCreateAnomaly: true,
       scooterCanQualifyInterception: true,
       scooterCanEditLocation: true,
@@ -219,8 +219,8 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
             onChange={(val) =>
               onChange({ ...settings, validationRequired: val })
             }
-            title="Validation Chef de Section obligatoire"
-            description="Chaque traitement scooter passe en attente de validation par le Chef de Section."
+            title="Exiger la validation du Chef de Section"
+            description="Désactivé par défaut : les traitements scooter sont validés directement sans attente du Chef de Section."
           />
 
           <ToggleOption

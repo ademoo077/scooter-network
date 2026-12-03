@@ -6,9 +6,9 @@ import {
   ClipboardList,
   TrendingUp,
 } from 'lucide-react';
-import { WEEKS } from '../data/anomaliesData';
 import { AnomalyRecord, WeekId } from '../types/anomaly';
 import { computeWeeklyReport, WeeklyReportMetrics } from '../utils/aggregateReport';
+import { getCalendarWeeks } from '../utils/weekCalendar';
 import { StatCard } from './ui';
 import { WilayaLogo } from './WilayaLogo';
 
@@ -71,9 +71,16 @@ export const CommandHero: React.FC<CommandHeroProps> = ({
 }) => {
   const reduce = useReducedMotion();
   const trio = useMemo(() => {
-    const ids = WEEKS.slice(0, 3).map((week) => week.id);
+    const calendarWeeks = getCalendarWeeks(
+      new Date(),
+      anomalies.map((a) => a.week)
+    );
+    const ids = calendarWeeks.slice(0, 3).map((week) => week.id);
     if (!ids.includes(weekId)) ids.unshift(weekId);
-    return ids.slice(0, 3).map((id) => computeWeeklyReport(anomalies, id));
+    return ids
+      .slice(0, 3)
+      .reverse()
+      .map((id) => computeWeeklyReport(anomalies, id));
   }, [anomalies, weekId]);
 
   const rate = metrics.rate ?? 0;
@@ -125,7 +132,8 @@ export const CommandHero: React.FC<CommandHeroProps> = ({
             </p>
             <div className="mt-3 flex items-center gap-3">
               <span className="font-mono-tabular rounded-[var(--radius-control)] bg-white/15 px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-white">
-                {weekId}
+                {metrics.weekMeta.label}
+                {metrics.weekMeta.isCurrent ? ' · En cours' : ''}
               </span>
               <Sparkline values={trio.map((m) => m.total)} />
             </div>

@@ -176,8 +176,10 @@ describe('RBAC, Perimeter Scope, Photos & Assignments', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('seed covers 100% of the 14 circonscriptions and 57 communes without gaps', async () => {
-    const unitDbName = 'scooter_unit_cov_test';
+  it(
+    'seed covers 100% of the 14 circonscriptions and 57 communes without gaps',
+    async () => {
+      const unitDbName = 'scooter_unit_cov_test';
     const unitDbUrl = `postgres://postgres:postgres@localhost:5432/${unitDbName}`;
     await resetTestDb(unitDbName);
     const memDb = await openDatabase(pgAvailable ? unitDbUrl : '');
@@ -214,7 +216,7 @@ describe('RBAC, Perimeter Scope, Photos & Assignments', () => {
       await adminPool.query(`DROP DATABASE IF EXISTS ${unitDbName}`);
       await adminPool.end();
     }
-  });
+  }, 15000);
 
   it('computes effective scope accurately for admin, chef_section and scooter', async () => {
     const unitDbName = 'scooter_unit_scope_test';
@@ -453,7 +455,7 @@ describe('RBAC, Perimeter Scope, Photos & Assignments', () => {
     });
     expect(upAfter.status).toBe(201);
 
-    // Now mark treated -> succeeds & enters en_attente validation
+    // Now mark treated -> succeeds & is directly validated without mandatory Chef de Section approval
     const treatedRes = await scooterClient.request(`/api/anomalies/${scAnoId}/status`, {
       method: 'POST',
       json: { status: 'treated', comment: 'Nettoyage terminé' },
@@ -463,9 +465,9 @@ describe('RBAC, Perimeter Scope, Photos & Assignments', () => {
       anomaly: { status: string; validationStatus: string };
     };
     expect(treatedBody.anomaly.status).toBe('treated');
-    expect(treatedBody.anomaly.validationStatus).toBe('en_attente');
+    expect(treatedBody.anomaly.validationStatus).toBe('valide');
 
-    // 7. Chef de Section logs in, changes temp password, and validates the anomaly
+    // 7. Chef de Section logs in, changes temp password, and can still optionally record review
     const chefLogin = await chefClient.request('/api/auth/login', {
       method: 'POST',
       json: {

@@ -1,0 +1,373 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Camera,
+  CheckCircle2,
+  Clock,
+  Crosshair,
+  History,
+  Loader2,
+  Plus,
+  RefreshCw,
+} from 'lucide-react';
+import { useI18n } from '../../i18n';
+import { AnomalyRecord, TreatmentHistoryItem } from '../../types/anomaly';
+import { api } from '../../utils/api';
+
+interface ScooterHistorySectionProps {
+  anomalies: AnomalyRecord[];
+  userId?: number | null;
+  communeFilter: string;
+  search: string;
+  xlMode: boolean;
+  initialMineOnly?: boolean;
+  onOpenAnomaly: (id: string) => void;
+}
+
+type HistoryTypeFilter = 'all' | 'treated' | 'photos' | 'captures';
+
+function formatHistoryDate(isoOrFr: string, isAr: boolean): string {
+  if (!isoOrFr) return '';
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(isoOrFr)) return isoOrFr;
+  const parsed = new Date(isoOrFr);
+  if (Number.isNaN(parsed.getTime())) return isoOrFr;
+  return new Intl.DateTimeFormat(isAr ? 'ar-DZ' : 'fr-FR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(parsed);
+}
+
+function describeHistoryEvent(
+  item: TreatmentHistoryItem,
+  isAr: boolean
+): {
+  label: string;
+  toneClass: string;
+  icon: typeof CheckCircle2;
+  category: Exclude<HistoryTypeFilter, 'all'>;
+} {
+  if (item.event === 'status_changed' && item.toValue === 'treated') {
+    return {
+      label: isAr ? 'تم إنهاء المعالجة ✓' : 'Traitement clôturé ✓',
+      toneClass: 'text-emerald bg-emerald/12',
+      icon: CheckCircle2,
+      category: 'treated',
+    };
+  }
+  if (item.event === 'validated') {
+    return {
+      label: isAr ? 'تم اعتماد المعالجة ✓' : 'Traitement validé ✓',
+      toneClass: 'text-emerald bg-emerald/12',
+      icon: CheckCircle2,
+      category: 'treated',
+    };
+  }
+  if (item.event === 'qualified_interception') {
+    return {
+      label: isAr ? 'توثيق صورة قبل + GPS' : 'Capté réseaux → Signalé',
+      toneClass: 'text-amber bg-amber/12',
+      icon: Crosshair,
+      category: 'captures',
+    };
+  }
+  if (item.event === 'photo_uploaded') {
+    const isAfter = item.toValue === 'apres';
+    return {
+      label: isAfter
+        ? isAr
+          ? 'تمت إضافة صورة بعد'
+          : 'Photo APRÈS ajoutée'
+        : isAr
+          ? 'تمت إضافة صورة قبل'
+          : 'Photo AVANT ajoutée',
+      toneClass: isAfter
+        ? 'text-emerald bg-emerald/12'
+        : 'text-amber bg-amber/12',
+      icon: Camera,
+      category: 'photos',
+    };
+  }
+  if (item.event === 'created') {
+    return {
+      label: isAr ? 'تبليغ جديد مسجل' : 'Point enregistré',
+      toneClass: 'text-primary bg-primary/10',
+      icon: Plus,
+      category: 'captures',
+    };
+  }
+  return {
+    label: isAr ? 'تحديث الحالة' : 'Mise à jour dossier',
+    toneClass: 'text-primary bg-primary/10',
+    icon: Clock,
+    category: 'treated',
+  };
+}
+
+export const ScooterHistorySection: React.FC<ScooterHistorySectionProps> = ({
+  anomalies,
+  userId,
+  communeFilter,
+  search,
+  xlMode,
+  initialMineOnly = false,
+  onOpenAnomaly,
+}) => {
+  const { lang } = useI18n();
+  const isAr = lang === 'ar';
+
+  const [serverItems, setServerItems] = useState<TreatmentHistoryItem[] | null>(
+    null
+  );
+  const [loading, setLoading] = useState(false);
+  const [mineOnly, setMineOnly] = useState(initialMineOnly);
+  const [typeFilter, setTypeFilter] = useState<HistoryTypeFilter>('all');
+
+  const fetchHistory = async () => {
+    setLoading(true);
+    try {
+      const res = await api.getTreatmentHistory({ limit: 120 });
+      setServerItems(res.history);
+    } catch {
+      // Offline or unreachable: fallback builder below provides timeline seamlessly
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void fetchHistory();
+  }, [anomalies]);
+
+  const anomalyById = useMemo(() => {
+    const map = new Map<string, AnomalyRecord>();
+    for (const a of anomalies) map.set(a.id, a);
+    return map;
+  }, [anomalies]);
+
+  const fallbackItems = useMemo<TreatmentHistoryItem[]>(() => {
+    const out: TreatmentHistoryItem[] = [];
+    let syntheticId = -1;
+    for (const a of anomalies) {
+      if (a.status === 'treated') {
+        out.push({
+          id: syntheticId--,
+          anomalyId: a.id,
+          reference: a.reference,
+          circonscription: a.circonscription,
+          commune: a.commune,
+          location: a.location,
+          domaineAr: a.domaineAr,
+          subTypeAr: a.subTypeAr,
+          epic: a.epic,
+          status: a.status,
+          reportNature: a.reportNature,
+          userId: a.treatedBy,
+          userName: a.treatedByName || undefined,
+          userRole: a.treatedByRole || undefined,
+          event: 'status_changed',
+          fromValue: 'untreated',
+          toValue: 'treated',
+          comment: a.notes,
+          createdAt: a.updatedAt || a.resolvedAt || a.reportedAt,
+        });
+      }
+    }
+    return out;
+  }, [anomalies]);
+
+  const items = useMemo(() => {
+    const source = serverItems !== null ? serverItems : fallbackItems;
+    const q = search.trim().toLowerCase();
+    return source.filter((item) => {
+      if (communeFilter !== 'all' && item.commune !== communeFilter) {
+        return false;
+      }
+      if (mineOnly && userId && item.userId !== userId) {
+        return false;
+      }
+      const meta = describeHistoryEvent(item, isAr);
+      if (typeFilter !== 'all' && meta.category !== typeFilter) {
+        return false;
+      }
+      if (q) {
+        const hay =
+          `${item.reference} ${item.commune} ${item.location} ${item.domaineAr || ''} ${item.userName || ''} ${item.comment || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [
+    serverItems,
+    fallbackItems,
+    communeFilter,
+    mineOnly,
+    userId,
+    typeFilter,
+    isAr,
+    search,
+  ]);
+
+  return (
+    <div className="space-y-3">
+      {/* Scope & Action Type Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setMineOnly(false)}
+            className={`min-h-11 rounded-xl border px-3.5 text-xs font-bold transition-colors cursor-pointer ${
+              !mineOnly
+                ? 'border-primary bg-primary text-white'
+                : 'border-line bg-surface text-ink hover:bg-canvas-soft'
+            }`}
+          >
+            {isAr ? 'كل السجل' : 'Tout le secteur'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMineOnly(true)}
+            className={`min-h-11 rounded-xl border px-3.5 text-xs font-bold transition-colors cursor-pointer ${
+              mineOnly
+                ? 'border-primary bg-primary text-white'
+                : 'border-line bg-surface text-ink hover:bg-canvas-soft'
+            }`}
+          >
+            {isAr ? 'تدخلاتي فقط' : 'Mes actions'}
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void fetchHistory()}
+          disabled={loading}
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-bold text-ink hover:bg-canvas-soft cursor-pointer"
+        >
+          {loading ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <RefreshCw className="h-4 w-4 text-primary" />
+          )}
+          <span>{isAr ? 'تحديث السجل' : 'Actualiser'}</span>
+        </button>
+      </div>
+
+      <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+        {(
+          [
+            { id: 'all' as const, label: isAr ? 'الكل' : 'Toutes actions' },
+            {
+              id: 'treated' as const,
+              label: isAr ? 'المعالجات المنتهية' : 'Clôtures',
+            },
+            { id: 'photos' as const, label: isAr ? 'الصور' : 'Photos' },
+            {
+              id: 'captures' as const,
+              label: isAr ? 'التقاط وتبليغ' : 'Captures réseaux',
+            },
+          ] as const
+        ).map((opt) => (
+          <button
+            key={opt.id}
+            type="button"
+            onClick={() => setTypeFilter(opt.id)}
+            className={`min-h-11 shrink-0 rounded-xl border px-3.5 text-xs font-bold transition-colors cursor-pointer ${
+              typeFilter === opt.id
+                ? 'border-emerald bg-emerald text-white'
+                : 'border-line bg-surface text-ink hover:bg-canvas-soft'
+            }`}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Chronological Timeline List */}
+      {items.length === 0 ? (
+        <div className="ui-card p-8 text-center">
+          <History className="mx-auto mb-2 h-9 w-9 text-primary" />
+          <p className="text-sm font-bold text-ink">
+            {isAr
+              ? 'لا توجد عمليات مسجلة في السجل حالياً.'
+              : 'Aucune action enregistrée dans l’historique pour ce filtre.'}
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {items.map((item) => {
+            const meta = describeHistoryEvent(item, isAr);
+            const Icon = meta.icon;
+            const linked = anomalyById.get(item.anomalyId);
+            const afterThumb =
+              linked?.photosApres?.[0]?.url || linked?.photoAfter || null;
+            const beforeThumb =
+              linked?.photosAvant?.[0]?.url || linked?.photoBefore || null;
+            const thumb = afterThumb || beforeThumb;
+
+            return (
+              <button
+                key={`${item.id}-${item.anomalyId}`}
+                type="button"
+                onClick={() => onOpenAnomaly(item.anomalyId)}
+                className={`ui-card flex w-full items-start gap-3 text-start transition hover:border-primary/40 cursor-pointer ${
+                  xlMode ? 'p-4' : 'p-3.5'
+                }`}
+              >
+                <div
+                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${meta.toneClass}`}
+                >
+                  <Icon className="h-5 w-5" />
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-ink">
+                      {meta.label}
+                    </span>
+                    <span className="font-mono-tabular text-[11px] font-semibold text-muted">
+                      {formatHistoryDate(item.createdAt, isAr)}
+                    </span>
+                  </div>
+
+                  <p
+                    className={`mt-1 truncate font-bold text-ink ${
+                      xlMode ? 'text-base' : 'text-sm'
+                    }`}
+                  >
+                    {item.domaineAr
+                      ? `${item.domaineAr}${item.subTypeAr ? ` · ${item.subTypeAr}` : ''}`
+                      : item.location}
+                  </p>
+
+                  <p className="mt-0.5 truncate text-xs text-muted">
+                    {item.commune} · {item.location}
+                  </p>
+
+                  {item.comment && (
+                    <p className="mt-1 line-clamp-2 text-xs font-medium text-ink/90">
+                      « {item.comment} »
+                    </p>
+                  )}
+
+                  <p className="mt-1 truncate text-[11px] font-medium text-muted">
+                    {item.reference} · {item.epic}
+                    {item.userName ? ` · ${item.userName}` : ''}
+                  </p>
+                </div>
+
+                {thumb && (
+                  <img
+                    src={thumb}
+                    alt={item.reference}
+                    className="h-14 w-14 shrink-0 rounded-xl bg-canvas-soft object-cover"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};

@@ -2,13 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   AlertCircle,
-  Archive,
   BarChart3,
   CalendarRange,
   Check,
   Download,
   FileText,
   Globe,
+  HelpCircle,
   KeyRound,
   Loader2,
   LogOut,
@@ -74,10 +74,10 @@ import { StatsConfigPanel } from './components/StatsConfigPanel';
 import { SynthesisCustomizerPanel } from './components/SynthesisCustomizerPanel';
 import { WeeklySummaryCard } from './components/WeeklySummaryCard';
 import { useAuth } from './context/AuthContext';
-import { WEEKS } from './data/anomaliesData';
 import { useI18n } from './i18n';
 import {
   AnomalyRecord,
+  AnomalyTypeId,
   CirconscriptionId,
   EpicCode,
   FilterDimension,
@@ -86,23 +86,34 @@ import {
   SocialPageRecord,
   SocialPlatform,
   SynthesisCustomConfig,
+  SynthesisPreset,
   WeekId,
 } from './types/anomaly';
 import {
+  applySynthesisScopeFilters,
+  CalendarDatePreset,
   computeCustomSynthesis,
   computeReportForDateRange,
+  computeReportForWeeks,
   computeWeeklyReport,
   createDefaultCustomSynthesisConfig,
   exportAnomaliesCsv,
   filterRecordsByDateRange,
-  getPresetDateRange,
+  getCalendarPresetRange,
+  normalizeSynthesisCustomConfig,
+  SynthesisScopeFilter,
 } from './utils/aggregateReport';
+import {
+  formatTodayFr,
+  getCalendarWeeks,
+  getCurrentWeekId,
+  isValidWeekId,
+} from './utils/weekCalendar';
 import { api, ApiError } from './utils/api';
 import {
   buildCrossTabReport,
   downloadCrossTabReport,
 } from './utils/crossStats';
-import { downloadProjectSourceZip } from './utils/exportProjectZip';
 import { useOfflineQueue } from './utils/offlineQueue';
 import {
   applyPrintPageStyle,
@@ -133,6 +144,9 @@ const DEFAULT_FILTERS: RegistryFilters = {
   origin: 'all',
   sourcePageId: 'all',
 };
+
+const SYNTHESIS_CONFIG_STORAGE_KEY = 'wilaya_synthesis_config_v1';
+const SYNTHESIS_PRESETS_STORAGE_KEY = 'wilaya_synthesis_presets_v1';
 
 function dataUrlToBlob(dataUrl: string): Blob {
   const [meta, b64] = dataUrl.split(',');
@@ -239,13 +253,125 @@ export default function App() {
   const [chefViewMode, setChefViewMode] = useState<'field' | 'validation'>(
     'field'
   );
-  const [selectedWeek, setSelectedWeek] = useState<WeekId>('S48');
+  const [scooterGuideOpen, setScooterGuideOpen] = useState(false);
   const [customSynthesisConfig, setCustomSynthesisConfig] =
-    useState<SynthesisCustomConfig>(() =>
-      createDefaultCustomSynthesisConfig('S48')
-    );
+    useState<SynthesisCustomConfig>(() => {
+      const currentWeek = getCurrentWeekId();
+      try {
+        const raw = localStorage.getItem(SYNTHESIS_CONFIG_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Partial<SynthesisCustomConfig>;
+          const isStaleStaticDefault =
+            !parsed.enabled &&
+            parsed.dateRangeMode === 'week' &&
+            parsed.dateFrom === '2026-11-22' &&
+            parsed.dateTo === '2026-11-28' &&
+            Array.isArray(parsed.weeks) &&
+            parsed.weeks.length === 1 &&
+            parsed.weeks[0] === 'S48' &&
+            currentWeek !== 'S48';
+          if (isStaleStaticDefault) {
+            return createDefaultCustomSynthesisConfig(currentWeek);
+          }
+          return normalizeSynthesisCustomConfig(parsed, currentWeek);
+        }
+      } catch {
+        /* ignore malformed localStorage */
+      }
+      return createDefaultCustomSynthesisConfig(currentWeek);
+    });
+  const [selectedWeek, setSelectedWeek] = useState<WeekId>(() => {
+    const currentWeek = getCurrentWeekId();
+    if (
+      customSynthesisConfig.weeks.length === 1 &&
+      isValidWeekId(customSynthesisConfig.weeks[0])
+    ) {
+      return customSynthesisConfig.weeks[0];
+    }
+    return currentWeek;
+  });
+  const [synthesisPresets, setSynthesisPresets] = useState<SynthesisPreset[]>(
+    () => {
+      const currentWeek = getCurrentWeekId();
+      try {
+        const raw = localStorage.getItem(SYNTHESIS_PRESETS_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            return parsed.map((p) => ({
+              ...p,
+              config: normalizeSynthesisCustomConfig(p?.config, currentWeek),
+            }));
+          }
+        }
+      } catch {
+        /* ignore malformed localStorage */
+      }
+      return [];
+    }
+  );
   const [showStatsConfigPanel, setShowStatsConfigPanel] = useState(false);
   const [showStandardCustomizer, setShowStandardCustomizer] = useState(false);
+
+  useEffect(() => {
+    if (
+      customSynthesisConfig.dateRangeMode === 'week' &&
+      customSynthesisConfig.weeks.length === 1 &&
+      customSynthesisConfig.weeks[0] !== selectedWeek
+    ) {
+      setSelectedWeek(customSynthesisConfig.weeks[0]);
+    }
+  }, [
+    customSynthesisConfig.dateRangeMode,
+    customSynthesisConfig.weeks,
+    selectedWeek,
+  ]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        SYNTHESIS_CONFIG_STORAGE_KEY,
+        JSON.stringify(customSynthesisConfig)
+      );
+    } catch {
+      /* ignore storage errors */
+    }
+  }, [customSynthesisConfig]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        SYNTHESIS_PRESETS_STORAGE_KEY,
+        JSON.stringify(synthesisPresets)
+      );
+    } catch {
+      /* ignore storage errors */
+    }
+  }, [synthesisPresets]);
+
+  const handleSavePreset = (name: string) => {
+    const clean = name.trim();
+    if (!clean) return;
+    const preset: SynthesisPreset = {
+      id: `preset_${Date.now()}`,
+      name: clean,
+      updatedAt: new Date().toISOString(),
+      config: normalizeSynthesisCustomConfig(customSynthesisConfig, selectedWeek),
+    };
+    setSynthesisPresets((prev) => [preset, ...prev]);
+  };
+
+  const handleApplyPreset = (preset: SynthesisPreset) => {
+    const normalized = normalizeSynthesisCustomConfig(preset.config, selectedWeek);
+    setCustomSynthesisConfig((prev) => ({
+      ...normalized,
+      enabled: prev.enabled,
+    }));
+  };
+
+  const handleDeletePreset = (id: string) => {
+    setSynthesisPresets((prev) => prev.filter((p) => p.id !== id));
+  };
   const [paperFormat, setPaperFormat] = useState<PrintPaperFormat>('a4');
   const [activeDrilldown, setActiveDrilldown] =
     useState<FilterDimension | null>(null);
@@ -260,10 +386,6 @@ export default function App() {
   );
   const [registryFilters, setRegistryFilters] =
     useState<RegistryFilters>(DEFAULT_FILTERS);
-  const [zipStatus, setZipStatus] = useState<
-    'idle' | 'building' | 'done' | 'error'
-  >('idle');
-  const [zipError, setZipError] = useState<string | null>(null);
 
   const refreshData = useCallback(async () => {
     if (!user) return;
@@ -319,27 +441,57 @@ export default function App() {
     });
   };
 
+  const standardScopeFilter = useMemo<SynthesisScopeFilter>(
+    () => ({
+      circonscriptions: customSynthesisConfig.circonscriptions,
+      communes: customSynthesisConfig.communes,
+      groupes: customSynthesisConfig.groupes,
+      domaines: customSynthesisConfig.domaines,
+      macroTypes: customSynthesisConfig.macroTypes,
+      epics: customSynthesisConfig.epics,
+      priorities: customSynthesisConfig.priorities,
+      statuses: customSynthesisConfig.statuses,
+      socialFilter: customSynthesisConfig.socialFilter,
+      sourcePageIds: customSynthesisConfig.sourcePageIds,
+    }),
+    [
+      customSynthesisConfig.circonscriptions,
+      customSynthesisConfig.communes,
+      customSynthesisConfig.groupes,
+      customSynthesisConfig.domaines,
+      customSynthesisConfig.macroTypes,
+      customSynthesisConfig.epics,
+      customSynthesisConfig.priorities,
+      customSynthesisConfig.statuses,
+      customSynthesisConfig.socialFilter,
+      customSynthesisConfig.sourcePageIds,
+    ]
+  );
+
   const metrics = useMemo(() => {
     if (customSynthesisConfig.dateRangeMode === 'custom_dates') {
       return computeReportForDateRange(
         anomalies,
         customSynthesisConfig.dateFrom,
         customSynthesisConfig.dateTo,
-        customSynthesisConfig.tableSort
+        customSynthesisConfig.tableSort,
+        standardScopeFilter
       );
     }
-    return computeWeeklyReport(
+    return computeReportForWeeks(
       anomalies,
-      selectedWeek,
-      customSynthesisConfig.tableSort
+      customSynthesisConfig.weeks,
+      customSynthesisConfig.tableSort,
+      standardScopeFilter
     );
   }, [
     anomalies,
-    selectedWeek,
     customSynthesisConfig.dateRangeMode,
+    customSynthesisConfig.weeks,
     customSynthesisConfig.dateFrom,
     customSynthesisConfig.dateTo,
     customSynthesisConfig.tableSort,
+    standardScopeFilter,
   ]);
 
   const customMetrics = useMemo(
@@ -348,16 +500,29 @@ export default function App() {
     [anomalies, socialPages, customSynthesisConfig]
   );
 
+  const calendarWeeks = useMemo(
+    () =>
+      getCalendarWeeks(
+        new Date(),
+        anomalies.map((a) => a.week)
+      ),
+    [anomalies]
+  );
+
   const weekAnomalies = useMemo(() => {
-    if (
-      activeTab === 'report' &&
-      customSynthesisConfig.dateRangeMode === 'custom_dates'
-    ) {
-      return filterRecordsByDateRange(
-        anomalies,
-        customSynthesisConfig.dateFrom,
-        customSynthesisConfig.dateTo
-      );
+    if (activeTab === 'report') {
+      if (customSynthesisConfig.dateRangeMode === 'custom_dates') {
+        return filterRecordsByDateRange(
+          anomalies,
+          customSynthesisConfig.dateFrom,
+          customSynthesisConfig.dateTo
+        );
+      }
+      if (customSynthesisConfig.weeks.length === 0) {
+        return anomalies;
+      }
+      const weekSet = new Set(customSynthesisConfig.weeks);
+      return anomalies.filter((a) => weekSet.has(a.week));
     }
     return anomalies.filter((a) => a.week === selectedWeek);
   }, [
@@ -365,8 +530,21 @@ export default function App() {
     selectedWeek,
     activeTab,
     customSynthesisConfig.dateRangeMode,
+    customSynthesisConfig.weeks,
     customSynthesisConfig.dateFrom,
     customSynthesisConfig.dateTo,
+  ]);
+
+  const reportAnomalies = useMemo(() => {
+    if (customSynthesisConfig.enabled) {
+      return customMetrics.matchingRecords;
+    }
+    return applySynthesisScopeFilters(weekAnomalies, standardScopeFilter);
+  }, [
+    customSynthesisConfig.enabled,
+    customMetrics.matchingRecords,
+    weekAnomalies,
+    standardScopeFilter,
   ]);
 
   const standardSectionOrder = useMemo<StandardSectionId[]>(() => {
@@ -640,6 +818,15 @@ export default function App() {
       next.circonscription = filter.value;
     } else if (filter.kind === 'type') {
       next.type = filter.value;
+    } else if (filter.kind === 'domain') {
+      next.domaine = filter.value;
+    } else if (filter.kind === 'group') {
+      next.groupe = filter.value;
+    } else if (filter.kind === 'subtype') {
+      const [domStr, subLabel] = filter.value.split('::');
+      const domNum = Number(domStr);
+      if (Number.isFinite(domNum) && domNum > 0) next.domaine = domNum;
+      if (subLabel) next.search = subLabel;
     } else if (filter.kind === 'epic') {
       next.epic = filter.value;
     } else if (filter.kind === 'status') {
@@ -673,25 +860,7 @@ export default function App() {
     setActiveTab('registry');
   };
 
-  const handleExportProjectZip = async () => {
-    if (zipStatus === 'building') return;
-    setZipStatus('building');
-    setZipError(null);
-    try {
-      await downloadProjectSourceZip();
-      setZipStatus('done');
-      window.setTimeout(() => {
-        setZipStatus((current) => (current === 'done' ? 'idle' : current));
-      }, 2500);
-    } catch (err) {
-      setZipStatus('error');
-      setZipError(
-        err instanceof Error
-          ? err.message
-          : "Une erreur est survenue lors de la création de l'archive ZIP."
-      );
-    }
-  };
+
 
   // Gate 1: Auth hydrating
   if (authLoading) {
@@ -847,6 +1016,18 @@ export default function App() {
                 onSyncNow={() => void triggerSync()}
               />
 
+              {(!canSwitchChefValidation || chefViewMode === 'field') && (
+                <button
+                  type="button"
+                  onClick={() => setScooterGuideOpen(true)}
+                  aria-label={t('scooterGuideTitle')}
+                  title={t('scooterGuideTitle')}
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-line bg-surface text-primary hover:bg-primary/10 cursor-pointer"
+                >
+                  <HelpCircle className="h-4.5 w-4.5" />
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => void refreshData()}
@@ -908,6 +1089,8 @@ export default function App() {
               initialOpenCreate={shortcutNewReport}
               canExitPreview={isAdminPreview}
               onExitPreview={() => setScooterMobileMode(false)}
+              guideOpen={scooterGuideOpen}
+              onGuideOpenChange={setScooterGuideOpen}
             />
           )}
         </main>
@@ -1087,35 +1270,7 @@ export default function App() {
               <span>{lang === 'fr' ? 'AR' : 'FR'}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={handleExportProjectZip}
-              disabled={zipStatus === 'building'}
-              aria-live="polite"
-              title="Télécharger le code source complet au format ZIP"
-              className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[var(--radius-control)] border transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 disabled:cursor-wait ${
-                zipStatus === 'done'
-                  ? 'bg-emerald/10 border-emerald/25 text-emerald'
-                  : 'bg-surface border-line text-ink hover:bg-canvas-soft'
-              }`}
-            >
-              {zipStatus === 'building' ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  Export...
-                </>
-              ) : zipStatus === 'done' ? (
-                <>
-                  <Check className="w-3.5 h-3.5" />
-                  ZIP prêt
-                </>
-              ) : (
-                <>
-                  <Archive className="w-3.5 h-3.5" />
-                  ZIP
-                </>
-              )}
-            </button>
+
 
             <button
               type="button"
@@ -1147,34 +1302,7 @@ export default function App() {
           </div>
         </div>
 
-        {zipStatus === 'error' && zipError && (
-          <div
-            role="alert"
-            className="border-t border-rose-200 bg-rose-50 px-6 py-2 text-xs text-[#be123c] flex items-center justify-between gap-4"
-          >
-            <span>Échec de l&apos;exportation ZIP : {zipError}</span>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={handleExportProjectZip}
-                className="font-semibold underline hover:no-underline cursor-pointer"
-              >
-                Réessayer
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setZipStatus('idle');
-                  setZipError(null);
-                }}
-                aria-label="Fermer l'alerte"
-                className="p-0.5 rounded hover:bg-rose-100 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
+
 
       </header>
 
@@ -1270,15 +1398,19 @@ export default function App() {
       {!isManagementTab && (
         <div className="no-print max-w-[1280px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-1 p-1 bg-surface border border-line rounded-[var(--radius-control)]">
-              {WEEKS.map((w) => {
+            <div className="inline-flex items-center gap-1 p-1 bg-surface border border-line rounded-[var(--radius-control)] flex-wrap">
+              {calendarWeeks.slice(0, 3).map((w) => {
                 const isSelected =
-                  customSynthesisConfig.dateRangeMode === 'week' &&
-                  selectedWeek === w.id;
+                  activeTab === 'report'
+                    ? customSynthesisConfig.dateRangeMode === 'week' &&
+                      customSynthesisConfig.weeks.length === 1 &&
+                      customSynthesisConfig.weeks[0] === w.id
+                    : selectedWeek === w.id;
                 return (
                   <button
                     key={w.id}
                     type="button"
+                    title={`${w.label} : ${w.periodLabel}`}
                     onClick={() => {
                       setSelectedWeek(w.id);
                       setActiveDrilldown(null);
@@ -1288,34 +1420,110 @@ export default function App() {
                         weeks: [w.id],
                       }));
                     }}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
                       isSelected
                         ? 'bg-primary text-white'
                         : 'text-muted hover:text-ink hover:bg-canvas-soft'
                     }`}
                   >
-                    {w.id} · {w.periodLabel}
+                    <span>
+                      {w.id} · {w.shortPeriodLabel ?? w.periodLabel}
+                    </span>
+                    {w.isCurrent && (
+                      <span
+                        className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
+                          isSelected
+                            ? 'bg-white/20 text-white'
+                            : 'bg-emerald-50 text-emerald-700'
+                        }`}
+                      >
+                        En cours
+                      </span>
+                    )}
                   </button>
                 );
               })}
+
+              {calendarWeeks.length > 3 && (
+                <select
+                  aria-label="Semaines précédentes"
+                  value={
+                    calendarWeeks
+                      .slice(3)
+                      .some(
+                        (w) =>
+                          (activeTab === 'report'
+                            ? customSynthesisConfig.dateRangeMode === 'week' &&
+                              customSynthesisConfig.weeks.length === 1 &&
+                              customSynthesisConfig.weeks[0] === w.id
+                            : selectedWeek === w.id)
+                      )
+                      ? selectedWeek
+                      : ''
+                  }
+                  onChange={(e) => {
+                    const wid = e.target.value;
+                    if (!wid) return;
+                    setSelectedWeek(wid);
+                    setActiveDrilldown(null);
+                    setCustomSynthesisConfig((prev) => ({
+                      ...prev,
+                      dateRangeMode: 'week',
+                      weeks: [wid],
+                    }));
+                  }}
+                  className="px-2 py-1.5 text-xs font-medium rounded-md bg-canvas-soft border border-line text-ink cursor-pointer"
+                >
+                  <option value="">Plus…</option>
+                  {calendarWeeks.slice(3).map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.id} · {w.shortPeriodLabel ?? w.periodLabel}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {activeTab === 'report' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveDrilldown(null);
+                    setCustomSynthesisConfig((prev) => ({
+                      ...prev,
+                      dateRangeMode: 'week',
+                      weeks: [],
+                    }));
+                  }}
+                  className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    customSynthesisConfig.dateRangeMode === 'week' &&
+                    customSynthesisConfig.weeks.length === 0
+                      ? 'bg-primary text-white'
+                      : 'text-muted hover:text-ink hover:bg-canvas-soft'
+                  }`}
+                >
+                  Toutes
+                </button>
+              )}
             </div>
 
             {activeTab === 'report' && (
               <div className="inline-flex items-center gap-1 p-1 bg-surface border border-line rounded-[var(--radius-control)] flex-wrap">
                 {(
                   [
-                    { days: 2, label: '2 jours' },
-                    { days: 3, label: '3 jours' },
-                  ] as const
+                    { id: 'today', label: `Aujourd'hui (${formatTodayFr().slice(0, 5)})` },
+                    { id: 'last_7_days', label: '7 jours' },
+                    { id: 'current_month', label: 'Ce mois' },
+                    { id: 'previous_month', label: 'Mois préc.' },
+                  ] as { id: CalendarDatePreset; label: string }[]
                 ).map((preset) => {
-                  const target = getPresetDateRange(anomalies, preset.days);
+                  const target = getCalendarPresetRange(preset.id, anomalies);
                   const isActive =
                     customSynthesisConfig.dateRangeMode === 'custom_dates' &&
                     customSynthesisConfig.dateFrom === target.dateFrom &&
                     customSynthesisConfig.dateTo === target.dateTo;
                   return (
                     <button
-                      key={preset.days}
+                      key={preset.id}
                       type="button"
                       onClick={() => {
                         setActiveDrilldown(null);
@@ -1470,13 +1678,15 @@ export default function App() {
                 }`}
               >
                 <Palette className="w-3.5 h-3.5" />
-                Style &amp; Détails
+                Personnaliser la synthèse
               </button>
             )}
             <button
               type="button"
               onClick={() =>
-                exportAnomaliesCsv(anomalies, selectedWeek, socialPages)
+                activeTab === 'report'
+                  ? exportAnomaliesCsv(reportAnomalies, 'ALL', socialPages)
+                  : exportAnomaliesCsv(anomalies, selectedWeek, socialPages)
               }
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
@@ -1550,16 +1760,20 @@ export default function App() {
           >
             {activeTab === 'report' && (
               <>
-                <CommandHero
-                  metrics={metrics}
-                  anomalies={anomalies}
-                  weekId={selectedWeek}
-                />
-                <WeeklySummaryCard
-                  metrics={metrics}
-                  anomaliesInPeriod={weekAnomalies}
-                  accentColor={customSynthesisConfig.appearance.accentColor}
-                />
+                {customSynthesisConfig.appearance.showHeroBanner !== false && (
+                  <CommandHero
+                    metrics={metrics}
+                    anomalies={anomalies}
+                    weekId={selectedWeek}
+                  />
+                )}
+                {customSynthesisConfig.appearance.showNarrativeSummary !== false && (
+                  <WeeklySummaryCard
+                    metrics={metrics}
+                    anomaliesInPeriod={reportAnomalies}
+                    accentColor={customSynthesisConfig.appearance.accentColor}
+                  />
+                )}
                 {!customSynthesisConfig.enabled ? (
                   <>
                     {showStandardCustomizer && (
@@ -1568,8 +1782,12 @@ export default function App() {
                         allAnomalies={anomalies}
                         socialPages={socialPages}
                         matchedCount={metrics.total}
-                        initialTab="style"
+                        initialTab="scope"
                         standardOnly
+                        presets={synthesisPresets}
+                        onSavePreset={handleSavePreset}
+                        onApplyPreset={handleApplyPreset}
+                        onDeletePreset={handleDeletePreset}
                         onChange={setCustomSynthesisConfig}
                         onReset={() =>
                           setCustomSynthesisConfig(
@@ -1588,6 +1806,8 @@ export default function App() {
                       sectionOrder={standardSectionOrder}
                       tableSort={customSynthesisConfig.tableSort}
                       showKpis={customSynthesisConfig.showSections.kpis}
+                      customConfig={customSynthesisConfig}
+                      onUpdateConfig={setCustomSynthesisConfig}
                       onChangeCharts={(nextCharts) =>
                         setCustomSynthesisConfig((prev) => ({
                           ...prev,
@@ -1598,6 +1818,41 @@ export default function App() {
                       onOpenCustomizer={() =>
                         setShowStandardCustomizer((s) => !s)
                       }
+                      onQuickSwitchPeriod={(action) => {
+                        setActiveDrilldown(null);
+                        if (action === 'new_anomaly') {
+                          setModalPrefill(null);
+                          setIsNewModalOpen(true);
+                          return;
+                        }
+                        if (action === 'prev_week' && metrics.weekMeta.previousWeekId) {
+                          const prevId = metrics.weekMeta.previousWeekId;
+                          setSelectedWeek(prevId);
+                          setCustomSynthesisConfig((prev) => ({
+                            ...prev,
+                            dateRangeMode: 'week',
+                            weeks: [prevId],
+                          }));
+                          return;
+                        }
+                        if (action === 'all_weeks') {
+                          setCustomSynthesisConfig((prev) => ({
+                            ...prev,
+                            dateRangeMode: 'week',
+                            weeks: [],
+                          }));
+                          return;
+                        }
+                        if (action === 'last_30_days') {
+                          const range = getCalendarPresetRange('last_30_days', anomalies);
+                          setCustomSynthesisConfig((prev) => ({
+                            ...prev,
+                            dateRangeMode: 'custom_dates',
+                            dateFrom: range.dateFrom,
+                            dateTo: range.dateTo,
+                          }));
+                        }
+                      }}
                     />
                   </>
                 ) : (
@@ -1633,6 +1888,10 @@ export default function App() {
                         allAnomalies={anomalies}
                         socialPages={socialPages}
                         matchedCount={customMetrics.total}
+                        presets={synthesisPresets}
+                        onSavePreset={handleSavePreset}
+                        onApplyPreset={handleApplyPreset}
+                        onDeletePreset={handleDeletePreset}
                         onChange={setCustomSynthesisConfig}
                         onReset={() =>
                           setCustomSynthesisConfig({
@@ -1646,11 +1905,16 @@ export default function App() {
                       metrics={customMetrics}
                       config={customSynthesisConfig}
                       paperFormat={paperFormat}
+                      onUpdateConfig={setCustomSynthesisConfig}
+                      onDrilldown={(dim) => setActiveDrilldown(dim)}
                       onInspectInRegistry={(filter) => {
                         setRegistryFilters({
                           ...DEFAULT_FILTERS,
                           circonscription: filter.circonscription ?? 'all',
                           epic: filter.epic ?? 'all',
+                          domaine: filter.domaine ?? 'all',
+                          groupe: filter.groupe ?? 'all',
+                          type: filter.type ?? 'all',
                         });
                         setActiveTab('registry');
                       }}
@@ -1780,7 +2044,7 @@ export default function App() {
       {/* Drill-down Drawer */}
       <DrilldownDrawer
         filter={activeDrilldown}
-        anomalies={weekAnomalies}
+        anomalies={activeTab === 'report' ? reportAnomalies : weekAnomalies}
         socialPages={socialPages}
         onClose={() => setActiveDrilldown(null)}
         onToggleStatus={(id) => void handleToggleStatus(id)}

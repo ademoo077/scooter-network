@@ -16,7 +16,7 @@ import { INITIAL_SOCIAL_PAGES } from './referentiel';
 import { ensureTaxonomySeed } from './taxonomyStore';
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
-  validationRequired: true,
+  validationRequired: false,
   overdueDaysCritique: 2,
   overdueDaysHaute: 5,
   overdueDaysNormale: 7,
