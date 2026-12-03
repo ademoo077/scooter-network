@@ -1,5 +1,5 @@
 # scooter-network
-=======
+
 # Wilaya d'Alger (16) — Synthèse Environnementale & Contrôle Scooters
 
 Plateforme complète de suivi environnemental, synthèse hebdomadaire (A4/A5, stats croisées, export PDF/CSV/ZIP), cartographie **vue satellite par défaut + plan CARTO/OSM (gratuite, sans clé API)** et **contrôle terrain des scooters inspecteurs de voirie** pour la Cellule Technique de Numérisation de la Wilaya d'Alger (14 Circonscriptions Administratives / 57 Communes).
