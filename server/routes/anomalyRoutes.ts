@@ -23,8 +23,11 @@ import {
 } from '../photos';
 import {
   ALL_CIRCONSCRIPTION_IDS,
+  getCurrentWeekId,
   isValidCommuneInCirc,
-  WEEKS,
+  isValidWeekId,
+  isoToFrDate,
+  parseAnyDateToIso,
 } from '../referentiel';
 import { canEditAnomalyContent, isLocationInScope } from '../scope';
 import {
@@ -40,10 +43,8 @@ import {
   parseFrDateToIso,
 } from '../../src/utils/aggregateReport';
 
-const VALID_WEEKS = new Set(WEEKS.map((w) => w.id));
-
 const createAnomalySchema = z.object({
-  week: z.string().refine((w) => VALID_WEEKS.has(w as 'S48'), 'Semaine invalide'),
+  week: z.string().refine((w) => isValidWeekId(w), 'Semaine invalide'),
   circonscription: z
     .string()
     .refine(
@@ -430,6 +431,88 @@ export function createAnomalyRouter(db: QueryableDb): Router {
     })
   );
 
+  // Scoped treatment & field activity history across user's perimeter
+  router.get(
+    '/anomalies/history',
+    requireAuth,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const scope = req.authScope!;
+      const userId = req.authUser!.id;
+      const mineOnly =
+        req.query.mineOnly === '1' || req.query.mineOnly === 'true';
+      const rawLimit = Number(req.query.limit ?? 80);
+      const limit = Number.isFinite(rawLimit)
+        ? Math.min(Math.max(Math.trunc(rawLimit), 1), 150)
+        : 80;
+
+      const rows = await db.all<{
+        id: number;
+        anomaly_id: string;
+        user_id: number | null;
+        user_name: string | null;
+        user_role: string | null;
+        event: string;
+        from_value: string | null;
+        to_value: string | null;
+        comment: string | null;
+        created_at: Date | string;
+        reference: string;
+        circonscription: CirconscriptionId;
+        commune: string;
+        location: string;
+        domaine_ar: string | null;
+        sub_type_ar: string | null;
+        epic: string;
+        status: string;
+        report_nature: string | null;
+        deleted_at: Date | string | null;
+      }>(
+        `SELECT e.id, e.anomaly_id, e.user_id, u.full_name AS user_name, u.role AS user_role,
+                e.event, e.from_value, e.to_value, e.comment, e.created_at,
+                a.reference, a.circonscription, a.commune, a.location,
+                a.domaine_ar, a.sub_type_ar, a.epic, a.status, a.report_nature, a.deleted_at
+         FROM anomaly_events e
+         LEFT JOIN anomalies a ON a.id = e.anomaly_id
+         LEFT JOIN users u ON u.id = e.user_id
+         ORDER BY e.created_at DESC, e.id DESC`
+      );
+
+      const scoped = rows
+        .filter(
+          (r) =>
+            !r.deleted_at &&
+            Boolean(r.reference) &&
+            isLocationInScope(r.circonscription, r.commune, scope) &&
+            (!mineOnly || r.user_id === userId)
+        )
+        .slice(0, limit);
+
+      res.json({
+        history: scoped.map((ev) => ({
+          id: ev.id,
+          anomalyId: ev.anomaly_id,
+          reference: ev.reference,
+          circonscription: ev.circonscription,
+          commune: ev.commune,
+          location: ev.location,
+          domaineAr: ev.domaine_ar,
+          subTypeAr: ev.sub_type_ar,
+          epic: ev.epic,
+          status: ev.status,
+          reportNature: ev.report_nature ?? 'signalement',
+          userId: ev.user_id,
+          userName: ev.user_name,
+          userRole: ev.user_role,
+          event: ev.event,
+          fromValue: ev.from_value,
+          toValue: ev.to_value,
+          comment: ev.comment,
+          createdAt: toIso(ev.created_at),
+        })),
+      });
+    })
+  );
+
   // Create new anomaly (scooter strictly inside their assigned communes)
   router.post(
     '/anomalies',
@@ -553,7 +636,11 @@ export function createAnomalyRouter(db: QueryableDb): Router {
         .slice(2, 5)
         .toUpperCase()}`;
       const id = `CUSTOM-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      const reportedAt = d.reportedAt?.trim() || formatTodayFr();
+      const rawReported = d.reportedAt?.trim();
+      const parsedReportedIso = rawReported ? parseAnyDateToIso(rawReported) : null;
+      const reportedAt = parsedReportedIso
+        ? isoToFrDate(parsedReportedIso)
+        : rawReported || formatTodayFr();
       const settings = await getAppSettings(db);
 
       const isTreated = d.status === 'treated';
@@ -1558,7 +1645,8 @@ export function createAnomalyRouter(db: QueryableDb): Router {
     requireAuth,
     asyncHandler(async (req: AuthenticatedRequest, res) => {
       const scope = req.authScope!;
-      const week = (req.query.week as 'S48' | 'S47' | 'S46') || 'S48';
+      const rawWeek = typeof req.query.week === 'string' ? req.query.week.trim() : '';
+      const week = isValidWeekId(rawWeek) ? rawWeek : getCurrentWeekId();
       const rows = await db.all<RawAnomalyRow>(
         `${ANOMALY_SELECT} WHERE a.deleted_at IS NULL`
       );
@@ -1567,10 +1655,7 @@ export function createAnomalyRouter(db: QueryableDb): Router {
         isLocationInScope(r.circonscription, r.commune, scope)
       );
       const hydrated = await hydrateAnomalies(db, scopedRows);
-      const weeklyReport = computeWeeklyReport(
-        hydrated,
-        VALID_WEEKS.has(week) ? week : 'S48'
-      );
+      const weeklyReport = computeWeeklyReport(hydrated, week);
 
       const settings = await getAppSettings(db);
       const now = Date.now();

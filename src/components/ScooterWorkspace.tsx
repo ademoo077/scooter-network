@@ -6,38 +6,55 @@ import {
   BatteryCharging,
   BatteryFull,
   BatteryLow,
+  BookOpen,
   Camera,
   CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Compass,
+  Construction,
   Crosshair,
+  Droplets,
   ExternalLink,
-  Gauge,
+  Hammer,
+  History,
+  Layers,
+  Lightbulb,
   ListChecks,
   Loader2,
   Map as MapIcon,
   MapPin,
+  Mic,
+  MicOff,
   Navigation,
   Plus,
+  RefreshCw,
   Search,
   Send,
   Share2,
   ShieldAlert,
+  Trash2,
+  Trees,
   User,
+  Waves,
   Wifi,
   WifiOff,
   X,
   Zap,
 } from 'lucide-react';
-import { CIRCONSCRIPTIONS, WEEKS } from '../data/anomaliesData';
+import { CIRCONSCRIPTIONS } from '../data/anomaliesData';
 import {
   getSuggestedPriorityForDomain,
   resolveEpicForDomainAndCirc,
 } from '../data/anomalyTaxonomy';
+import { formatTodayFr, getCurrentWeekId } from '../utils/weekCalendar';
 import { useAuth } from '../context/AuthContext';
 import { useTaxonomy } from '../context/TaxonomyContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useScooterTelemetryReporter } from '../hooks/useScooterTelemetryReporter';
+import { useVoiceDictation } from '../hooks/useVoiceDictation';
 import { useI18n } from '../i18n';
 import {
   AnomalyEventRecord,
@@ -56,7 +73,7 @@ import {
   extractExifGps,
   readImageAsCompressedDataUrl,
 } from '../utils/imageUpload';
-import { enqueueOfflineOp } from '../utils/offlineQueue';
+import { enqueueOfflineOp, useOfflineQueue } from '../utils/offlineQueue';
 import {
   formatOsmStreet,
   isInAlgiers,
@@ -68,12 +85,42 @@ import { BeforeAfterSlider } from './BeforeAfterSlider';
 import { FieldTreatmentModal } from './FieldTreatmentModal';
 import { SatellitePointsNoirsView } from './SatellitePointsNoirsView';
 import { SCOOTER_LOGO_SRC, ScooterLogo } from './ScooterLogo';
+import { ScooterGuideModal } from './scooter/ScooterGuideModal';
+import { ScooterHistorySection } from './scooter/ScooterHistorySection';
 import { ScooterProfileTab } from './scooter/ScooterProfileTab';
+import {
+  matchQuickCategoryDomain,
+  QUICK_TREATMENT_PRESETS,
+  QuickCategoryIconKey,
+  readScooterXlPreference,
+  SCOOTER_QUICK_CATEGORIES,
+  writeScooterXlPreference,
+} from './scooter/scooterQuickHelpers';
 
 export type ScooterTab = 'todo' | 'perimeter' | 'mine' | 'map' | 'profile';
-type TodoQuickFilter = 'all' | 'interceptions' | 'ready' | 'urgent' | 'rejected';
-type MineValidationFilter = 'all' | 'en_attente' | 'valide' | 'rejete';
+type ScooterStage = 'captured' | 'reported' | 'treated' | 'history';
 type SortMode = 'priority' | 'nearest';
+
+function renderQuickCategoryIcon(icon: QuickCategoryIconKey) {
+  switch (icon) {
+    case 'trash':
+      return Trash2;
+    case 'gravats':
+      return Hammer;
+    case 'decharge':
+      return Layers;
+    case 'egout':
+      return Droplets;
+    case 'eau':
+      return Waves;
+    case 'route':
+      return Construction;
+    case 'eclairage':
+      return Lightbulb;
+    case 'arbres':
+      return Trees;
+  }
+}
 
 interface ScooterWorkspaceProps {
   anomalies: AnomalyRecord[];
@@ -87,6 +134,8 @@ interface ScooterWorkspaceProps {
   initialOpenCreate?: boolean;
   canExitPreview?: boolean;
   onExitPreview?: () => void;
+  guideOpen?: boolean;
+  onGuideOpenChange?: (open: boolean) => void;
 }
 
 function haversineMeters(
@@ -129,12 +178,34 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
   initialOpenCreate = false,
   canExitPreview = false,
   onExitPreview,
+  guideOpen,
+  onGuideOpenChange,
 }) => {
   const { user, scope, settings } = useAuth();
   const { groups, domains, epics } = useTaxonomy();
   const { lang, t, formatValidation } = useI18n();
+  const isAr = lang === 'ar';
   const online = useOnlineStatus();
   const reduceMotion = useReducedMotion();
+  const { pendingCount, isSyncing, triggerSync } = useOfflineQueue(() => {
+    void onRefresh();
+  });
+
+  const [xlMode, setXlMode] = useState<boolean>(() => readScooterXlPreference());
+  const toggleXlMode = () => {
+    setXlMode((prev) => {
+      const next = !prev;
+      writeScooterXlPreference(next);
+      return next;
+    });
+  };
+
+  const [internalGuideOpen, setInternalGuideOpen] = useState(false);
+  const showGuide = guideOpen ?? internalGuideOpen;
+  const setShowGuide = (next: boolean) => {
+    setInternalGuideOpen(next);
+    onGuideOpenChange?.(next);
+  };
 
   const canCreate =
     user?.role !== 'scooter' || (settings?.scooterCanCreateAnomaly ?? true);
@@ -143,7 +214,6 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     (settings?.scooterCanQualifyInterception ?? true);
   const canEditLocation =
     user?.role !== 'scooter' || (settings?.scooterCanEditLocation ?? true);
-  const requireBeforePhoto = settings?.requireBeforePhoto ?? true;
   const requireAfterPhoto = settings?.requireAfterPhoto ?? true;
   const requireGpsOnTreatment = settings?.requireGpsOnTreatment ?? false;
   const allowOfflineQueue = settings?.allowOfflineQueue ?? true;
@@ -164,9 +234,10 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
   const [search, setSearch] = useState('');
   const [communeFilter, setCommuneFilter] = useState<string>('all');
   const [natureFilter, setNatureFilter] = useState<'all' | ReportNature>('all');
-  const [quickFilter, setQuickFilter] = useState<TodoQuickFilter>('all');
-  const [mineStatusFilter, setMineStatusFilter] =
-    useState<MineValidationFilter>('all');
+  const [stage, setStage] = useState<ScooterStage>('reported');
+  const stageAutoPickedRef = useRef(false);
+  const [reportedUrgentOnly, setReportedUrgentOnly] = useState(false);
+  const [treatedMineOnly, setTreatedMineOnly] = useState(false);
   const [sortMode, setSortMode] = useState<SortMode>(
     settings?.defaultScooterSort ?? 'priority'
   );
@@ -247,7 +318,6 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
   const [commune, setCommune] = useState<string>(
     () => allowedCommunes[0] || ''
   );
-  const [captureOrigin, setCaptureOrigin] = useState<AnomalyOrigin>('terrain');
   const [selectedDomainOrder, setSelectedDomainOrder] = useState<number>(1);
   const [selectedSubTypeOrder, setSelectedSubTypeOrder] = useState<number>(1);
   const [priority, setPriority] = useState<AnomalyPriority>('haute');
@@ -267,6 +337,19 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
   const [createBusy, setCreateBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
+  const [createStep, setCreateStep] = useState<1 | 2>(1);
+  const [showAllDomains, setShowAllDomains] = useState(false);
+  const [showSocialDetails, setShowSocialDetails] = useState(false);
+
+  const createAddressVoice = useVoiceDictation(lang, (spoken) => {
+    setLocation((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken));
+  });
+  const createNotesVoice = useVoiceDictation(lang, (spoken) => {
+    setNotes((prev) => (prev.trim() ? `${prev.trim()} · ${spoken}` : spoken));
+  });
+  const treatCommentVoice = useVoiceDictation(lang, (spoken) => {
+    setStatusComment((prev) => (prev.trim() ? `${prev.trim()} · ${spoken}` : spoken));
+  });
 
   useEffect(() => {
     if (initialOpenCreate) {
@@ -435,51 +518,81 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     });
   }, [availableCommunes, anomalies]);
 
-  const mineStats = useMemo(() => {
-    const mine = anomalies.filter(
+  const counts = useMemo(() => {
+    const total = anomalies.length;
+    const todoList = anomalies.filter((a) => a.status !== 'treated');
+    const todo = todoList.length;
+    const interceptions = todoList.filter(
+      (a) => (a.reportNature ?? 'signalement') === 'interception'
+    ).length;
+    const readyTodo = todo - interceptions;
+    const treatedList = anomalies.filter((a) => a.status === 'treated');
+    const treated = treatedList.length;
+    const myTreated = treatedList.filter(
       (a) => a.treatedBy === user?.id || a.createdBy === user?.id
-    );
-    return {
-      total: mine.length,
-      pending: mine.filter((a) => a.validationStatus === 'en_attente').length,
-      validated: mine.filter((a) => a.validationStatus === 'valide').length,
-      rejected: mine.filter((a) => a.validationStatus === 'rejete').length,
-    };
+    ).length;
+    const rate = total > 0 ? Math.round((treated / total) * 100) : 0;
+    return { total, todo, interceptions, readyTodo, treated, myTreated, rate };
   }, [anomalies, user?.id]);
+
+  useEffect(() => {
+    if (stageAutoPickedRef.current || anomalies.length === 0) return;
+    stageAutoPickedRef.current = true;
+    if (counts.readyTodo > 0) {
+      setStage('reported');
+    } else if (counts.interceptions > 0) {
+      setStage('captured');
+    } else if (counts.treated > 0) {
+      setStage('treated');
+    }
+  }, [anomalies.length, counts.readyTodo, counts.interceptions, counts.treated]);
+
+  const effectiveStage: ScooterStage =
+    tab === 'mine' && stage !== 'history' ? 'treated' : stage;
 
   const visibleAnomalies = useMemo(() => {
     const q = search.trim().toLowerCase();
     const filtered = anomalies.filter((a) => {
       if (communeFilter !== 'all' && a.commune !== communeFilter) return false;
-      if (tab === 'todo' && a.status === 'treated') return false;
-      if (tab === 'todo' && quickFilter === 'interceptions') {
-        if ((a.reportNature ?? 'signalement') !== 'interception') return false;
-      } else if (tab === 'todo' && quickFilter === 'ready') {
-        if ((a.reportNature ?? 'signalement') === 'interception') return false;
-      } else if (tab === 'todo' && quickFilter === 'urgent') {
-        if (a.priority !== 'critique' && a.priority !== 'haute') return false;
-      } else if (tab === 'todo' && quickFilter === 'rejected') {
-        if (a.validationStatus !== 'rejete') return false;
-      }
 
-      if (
-        natureFilter !== 'all' &&
-        (a.reportNature ?? 'signalement') !== natureFilter
-      ) {
-        return false;
-      }
-      if (tab === 'mine') {
-        if (a.treatedBy !== user?.id && a.createdBy !== user?.id) return false;
+      if (tab === 'todo' || tab === 'mine') {
+        const isInterception =
+          (a.reportNature ?? 'signalement') === 'interception';
+        if (effectiveStage === 'captured') {
+          if (a.status === 'treated' || !isInterception) return false;
+        } else if (effectiveStage === 'reported') {
+          if (a.status === 'treated' || isInterception) return false;
+          if (
+            reportedUrgentOnly &&
+            a.priority !== 'critique' &&
+            a.priority !== 'haute'
+          ) {
+            return false;
+          }
+        } else if (effectiveStage === 'treated') {
+          if (a.status !== 'treated') return false;
+          if (
+            (treatedMineOnly || tab === 'mine') &&
+            a.treatedBy !== user?.id &&
+            a.createdBy !== user?.id
+          ) {
+            return false;
+          }
+        } else if (effectiveStage === 'history') {
+          return false;
+        }
+      } else if (tab === 'perimeter') {
         if (
-          mineStatusFilter !== 'all' &&
-          a.validationStatus !== mineStatusFilter
+          natureFilter !== 'all' &&
+          (a.reportNature ?? 'signalement') !== natureFilter
         ) {
           return false;
         }
       }
+
       if (q) {
         const hay =
-          `${a.reference} ${a.commune} ${a.location} ${a.notes} ${a.domaineAr || ''}`.toLowerCase();
+          `${a.reference} ${a.commune} ${a.location} ${a.notes} ${a.domaineAr || ''} ${a.treatedByName || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -487,6 +600,11 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
 
     const sorted = [...filtered];
     sorted.sort((a, b) => {
+      if (effectiveStage === 'treated') {
+        const ta = a.updatedAt ? Date.parse(a.updatedAt) : 0;
+        const tb = b.updatedAt ? Date.parse(b.updatedAt) : 0;
+        if (tb !== ta) return tb - ta;
+      }
       if (sortMode === 'nearest' && userGps) {
         const da = distanceById.get(a.id) ?? Number.POSITIVE_INFINITY;
         const db = distanceById.get(b.id) ?? Number.POSITIVE_INFINITY;
@@ -502,8 +620,9 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     anomalies,
     communeFilter,
     tab,
-    quickFilter,
-    mineStatusFilter,
+    effectiveStage,
+    reportedUrgentOnly,
+    treatedMineOnly,
     natureFilter,
     user?.id,
     search,
@@ -512,21 +631,12 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     distanceById,
   ]);
 
-  const counts = useMemo(() => {
-    const total = anomalies.length;
-    const todoList = anomalies.filter((a) => a.status !== 'treated');
-    const todo = todoList.length;
-    const interceptions = todoList.filter(
-      (a) => (a.reportNature ?? 'signalement') === 'interception'
-    ).length;
-    const readyTodo = todo - interceptions;
-    const treated = anomalies.filter((a) => a.status === 'treated').length;
-    const rate = total > 0 ? Math.round((treated / total) * 100) : 0;
-    return { total, todo, interceptions, readyTodo, treated, rate };
-  }, [anomalies]);
-
   const nextRecommended =
-    tab === 'todo' && visibleAnomalies.length > 0 ? visibleAnomalies[0] : null;
+    (tab === 'todo' || tab === 'mine') &&
+    (effectiveStage === 'captured' || effectiveStage === 'reported') &&
+    visibleAnomalies.length > 0
+      ? visibleAnomalies[0]
+      : null;
 
   const activateLiveGps = async (options?: {
     sortByNearest?: boolean;
@@ -652,21 +762,26 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     setBeforePreview(null);
     setSourcePageId('');
     setSourceUrl('');
-    setCaptureOrigin('terrain');
     setShowMapPicker(false);
     setCreateGpsStatus(null);
     setDuplicateWarning(null);
     setCreateError(null);
+    setCreateStep(1);
+    setShowAllDomains(false);
+    setShowSocialDetails(false);
     handleDomainChange(1);
   };
 
   const openCreateSheet = () => {
     if (!canCreate) {
       setActionMsg(
-        'La création de signalements par les scooters est désactivée par l’administration.'
+        isAr
+          ? 'إنشاء البلاغات مغلق من طرف الإدارة.'
+          : 'La création de signalements par les scooters est désactivée par l’administration.'
       );
       return;
     }
+    setCreateStep(1);
     setShowCreate(true);
   };
 
@@ -683,15 +798,10 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
       setCreateError('Veuillez renseigner la commune et le lieu précis.');
       return;
     }
-    if (requireBeforePhoto && captureOrigin === 'terrain' && !beforePreview) {
-      setCreateError(
-        'La photo AVANT est requise par les règles de l’administration.'
-      );
-      return;
-    }
 
     const payload = {
-      week: selectedWeek || WEEKS[WEEKS.length - 1].id,
+      week: selectedWeek || getCurrentWeekId(),
+      reportedAt: formatTodayFr(),
       circonscription: circId,
       commune,
       type: selectedDomain.macroType,
@@ -704,20 +814,12 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
       epic,
       status: 'untreated' as const,
       location: location.trim(),
-      notes:
-        notes.trim() ||
-        (captureOrigin === 'reseaux_sociaux'
-          ? 'Signalement réseaux sociaux scooter.'
-          : 'Constat terrain inspecteur scooter.'),
+      notes: notes.trim() || 'Signalement réseaux sociaux scooter.',
       coordinates: coords,
       placeId,
-      origin: captureOrigin,
-      sourcePageId:
-        captureOrigin === 'reseaux_sociaux' ? sourcePageId || undefined : undefined,
-      sourceUrl:
-        captureOrigin === 'reseaux_sociaux'
-          ? sourceUrl.trim() || undefined
-          : undefined,
+      origin: 'reseaux_sociaux' as AnomalyOrigin,
+      sourcePageId: sourcePageId || undefined,
+      sourceUrl: sourceUrl.trim() || undefined,
       photoBefore: beforePreview || undefined,
       confirmDuplicate,
     };
@@ -986,7 +1088,11 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
       setAfterPreview(null);
       setStatusComment('');
       setActionMsg(
-        'Traitement enregistré et transmis au Chef de Section pour validation.'
+        settings?.validationRequired
+          ? 'Traitement enregistré et transmis au Chef de Section pour validation.'
+          : isAr
+            ? 'تم تسجيل المعالجة واعتمادها مباشرة ✓'
+            : 'Traitement enregistré et validé directement ✓'
       );
     } catch (err) {
       setActionMsg(
@@ -1104,6 +1210,9 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
         <ScooterProfileTab
           darkMode={darkMode}
           onToggleDarkMode={onToggleDarkMode ?? (() => {})}
+          xlMode={xlMode}
+          onToggleXlMode={toggleXlMode}
+          onOpenGuide={() => setShowGuide(true)}
           onSynced={() => void onRefresh()}
           canExitPreview={canExitPreview}
           onExitPreview={onExitPreview}
@@ -1220,18 +1329,83 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
           </div>
         </div>
       ) : (
-        <div className="space-y-3.5">
-          {/* Compact Stat, Progress Ring & Live Device Strip */}
-          <section className="ui-card p-3.5 sm:p-4 space-y-3">
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              <button
-                type="button"
-                onClick={() => {
-                  setTab('todo');
-                  setQuickFilter('all');
-                }}
-                className="flex items-center gap-3 rounded-xl bg-canvas-soft p-2.5 text-start transition hover:bg-canvas-soft/80 cursor-pointer"
+        <div className={`space-y-3.5 ${xlMode ? 'text-[15px]' : ''}`}>
+          {/* Road Safety Speed Notice (Non-blocking) */}
+          {deviceTelemetry.currentSpeedKmh !== null &&
+            deviceTelemetry.currentSpeedKmh > 12 && (
+              <div
+                role="status"
+                className="flex items-center gap-3 rounded-2xl border border-amber/40 bg-amber/15 px-4 py-3 text-sm font-bold text-ink"
               >
+                <AlertTriangle className="h-5 w-5 shrink-0 text-amber" />
+                <span>
+                  {isAr
+                    ? `الدراجة في حركة (${deviceTelemetry.currentSpeedKmh} كم/سا) — توقف قبل استخدام الهاتف.`
+                    : `Scooter en mouvement (${deviceTelemetry.currentSpeedKmh} km/h) — arrêtez-vous avant de toucher l’écran.`}
+                </span>
+              </div>
+            )}
+
+          {/* Pending Offline Sync 1-Tap Card */}
+          {pendingCount > 0 && (
+            <div
+              className={`ui-card flex flex-wrap items-center justify-between gap-3 p-3.5 ${
+                online
+                  ? 'border-primary/35 bg-primary/8'
+                  : 'border-amber/35 bg-amber/10'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span
+                  className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
+                    online
+                      ? 'bg-primary text-white'
+                      : 'bg-amber/20 text-amber'
+                  }`}
+                >
+                  {online ? (
+                    <RefreshCw
+                      className={`h-5 w-5 ${isSyncing ? 'animate-spin' : ''}`}
+                    />
+                  ) : (
+                    <WifiOff className="h-5 w-5" />
+                  )}
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-extrabold text-ink">
+                    {isAr
+                      ? `${pendingCount} ملفات محفوظة في الهاتف`
+                      : `${pendingCount} dossier(s) gardé(s) sur téléphone`}
+                  </div>
+                  <div className="text-xs text-muted">
+                    {online
+                      ? isAr
+                        ? 'الأنترنت متوفر — اضغط لإرسالها الآن'
+                        : 'Connexion revenue — appuyez pour envoyer'
+                      : isAr
+                        ? 'سيتم الإرسال تلقائياً عند توفر الأنترنت'
+                        : 'Envoi automatique dès le retour du réseau'}
+                  </div>
+                </div>
+              </div>
+              {online && (
+                <button
+                  type="button"
+                  disabled={isSyncing}
+                  onClick={() => void triggerSync()}
+                  className="inline-flex min-h-12 shrink-0 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-white shadow-xs hover:brightness-110 disabled:opacity-60 cursor-pointer"
+                >
+                  <Send className="h-4 w-4" />
+                  <span>{isAr ? 'إرسال الكل' : 'Envoyer maintenant'}</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Organized 4-Stage Field Workflow Cards */}
+          <section className="ui-card p-3.5 sm:p-4 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
                 <div className="relative flex h-11 w-11 shrink-0 items-center justify-center">
                   <svg className="h-11 w-11 -rotate-90" viewBox="0 0 44 44">
                     <circle
@@ -1256,116 +1430,168 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                       className="text-emerald transition-[stroke-dashoffset] duration-500"
                     />
                   </svg>
-                  <span className="font-mono-tabular absolute text-[11px] font-bold text-ink">
+                  <span className="font-mono-tabular absolute text-[10px] font-extrabold text-ink">
                     {counts.rate}%
                   </span>
                 </div>
                 <div className="min-w-0">
-                  <div className="font-mono-tabular text-lg font-extrabold leading-tight text-ink">
-                    {counts.total}
+                  <div className="text-sm font-extrabold text-ink">
+                    {isAr
+                      ? 'تنظيم العمل الميداني'
+                      : 'Organisation terrain'}
                   </div>
-                  <div className="truncate text-[11px] font-medium text-muted">
-                    Secteur · {scope?.communes.length || 0} com.
+                  <div className="truncate text-xs text-muted font-mono-tabular">
+                    {isAr
+                      ? `${counts.todo} قيد الانتظار · ${counts.treated} منتهية`
+                      : `${counts.todo} à faire · ${counts.treated} traités · ${scope?.communes.length || 0} com.`}
                   </div>
                 </div>
-              </button>
+              </div>
+            </div>
 
+            <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+              {/* 1. Point capté dans les réseaux */}
               <button
                 type="button"
                 onClick={() => {
-                  setTab('todo');
-                  setQuickFilter('interceptions');
+                  if (tab === 'mine') setTab('todo');
+                  setStage('captured');
                 }}
-                className={`rounded-xl p-2.5 text-start transition cursor-pointer ${
-                  tab === 'todo' && quickFilter === 'interceptions'
-                    ? 'bg-amber/20 ring-2 ring-amber/40'
-                    : 'bg-amber/10 hover:bg-amber/15'
+                className={`flex min-h-[82px] flex-col justify-between rounded-2xl border p-3 text-start transition cursor-pointer ${
+                  (tab === 'todo' || tab === 'mine') &&
+                  effectiveStage === 'captured'
+                    ? 'border-amber bg-amber/18 ring-2 ring-amber/30'
+                    : 'border-amber/25 bg-amber/8 hover:bg-amber/14'
                 }`}
               >
-                <div className="font-mono-tabular text-xl font-extrabold leading-tight text-amber">
-                  {counts.interceptions}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono-tabular text-2xl font-extrabold leading-tight text-amber">
+                    {counts.interceptions}
+                  </span>
+                  <Share2 className="h-4 w-4 shrink-0 text-amber" />
                 </div>
-                <div className="mt-0.5 text-[11px] font-semibold text-amber">
-                  Interceptions · à capter
+                <div>
+                  <div className="text-xs font-extrabold text-ink">
+                    {isAr ? '1. مرصود من الشبكات' : '1. Capté réseaux'}
+                  </div>
+                  <div className="text-[11px] font-medium text-muted">
+                    {isAr ? 'صورة قبل + GPS' : 'À capter sur place'}
+                  </div>
                 </div>
               </button>
 
+              {/* 2. Point signalé (non traité) */}
               <button
                 type="button"
                 onClick={() => {
-                  setTab('todo');
-                  setQuickFilter('ready');
+                  if (tab === 'mine') setTab('todo');
+                  setStage('reported');
                 }}
-                className={`rounded-xl p-2.5 text-start transition cursor-pointer ${
-                  tab === 'todo' && quickFilter === 'ready'
-                    ? 'bg-ruby/20 ring-2 ring-ruby/40'
-                    : 'bg-ruby/10 hover:bg-ruby/15'
+                className={`flex min-h-[82px] flex-col justify-between rounded-2xl border p-3 text-start transition cursor-pointer ${
+                  (tab === 'todo' || tab === 'mine') &&
+                  effectiveStage === 'reported'
+                    ? 'border-ruby bg-ruby/18 ring-2 ring-ruby/30'
+                    : 'border-ruby/25 bg-ruby/8 hover:bg-ruby/14'
                 }`}
               >
-                <div className="font-mono-tabular text-xl font-extrabold leading-tight text-ruby">
-                  {counts.readyTodo}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono-tabular text-2xl font-extrabold leading-tight text-ruby">
+                    {counts.readyTodo}
+                  </span>
+                  <Camera className="h-4 w-4 shrink-0 text-ruby" />
                 </div>
-                <div className="mt-0.5 text-[11px] font-semibold text-ruby">
-                  À traiter · prêts
+                <div>
+                  <div className="text-xs font-extrabold text-ink">
+                    {isAr ? '2. مبلّغ (غير معالج)' : '2. Signalé (non traité)'}
+                  </div>
+                  <div className="text-[11px] font-medium text-muted">
+                    {isAr ? 'جاهز للمعالجة' : 'Prêt à clôturer'}
+                  </div>
                 </div>
               </button>
 
+              {/* 3. Point traité */}
               <button
                 type="button"
-                onClick={() => setTab('mine')}
-                className={`rounded-xl p-2.5 text-start transition cursor-pointer ${
-                  tab === 'mine'
-                    ? 'bg-emerald/20 ring-2 ring-emerald/40'
-                    : 'bg-emerald/10 hover:bg-emerald/15'
+                onClick={() => {
+                  setTreatedMineOnly(false);
+                  if (tab === 'mine') setTab('todo');
+                  setStage('treated');
+                }}
+                className={`flex min-h-[82px] flex-col justify-between rounded-2xl border p-3 text-start transition cursor-pointer ${
+                  (tab === 'todo' || tab === 'mine') &&
+                  effectiveStage === 'treated'
+                    ? 'border-emerald bg-emerald/18 ring-2 ring-emerald/30'
+                    : 'border-emerald/25 bg-emerald/8 hover:bg-emerald/14'
                 }`}
               >
-                <div className="font-mono-tabular text-xl font-extrabold leading-tight text-emerald">
-                  {counts.treated}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono-tabular text-2xl font-extrabold leading-tight text-emerald">
+                    {counts.treated}
+                  </span>
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald" />
                 </div>
-                <div className="mt-0.5 text-[11px] font-semibold text-emerald">
-                  Traitées
+                <div>
+                  <div className="text-xs font-extrabold text-ink">
+                    {isAr ? '3. نقطة معالجة' : '3. Point traité'}
+                  </div>
+                  <div className="text-[11px] font-medium text-muted">
+                    {isAr
+                      ? `${counts.myTreated} من إنجازي`
+                      : `${counts.myTreated} par moi`}
+                  </div>
+                </div>
+              </button>
+
+              {/* 4. Historique du traitement */}
+              <button
+                type="button"
+                onClick={() => {
+                  if (tab === 'mine') setTab('todo');
+                  setStage('history');
+                }}
+                className={`flex min-h-[82px] flex-col justify-between rounded-2xl border p-3 text-start transition cursor-pointer ${
+                  (tab === 'todo' || tab === 'mine') &&
+                  effectiveStage === 'history'
+                    ? 'border-primary bg-primary/15 ring-2 ring-primary/30'
+                    : 'border-primary/25 bg-primary/8 hover:bg-primary/14'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <History className="h-6 w-6 text-primary" />
+                  <span className="font-mono-tabular text-xs font-extrabold text-primary">
+                    {isAr ? 'السجل' : 'Journal'}
+                  </span>
+                </div>
+                <div>
+                  <div className="text-xs font-extrabold text-ink">
+                    {isAr ? '4. سجل المعالجة' : '4. Historique'}
+                  </div>
+                  <div className="text-[11px] font-medium text-muted">
+                    {isAr ? 'تتبع كل التدخلات' : 'Suivi des traitements'}
+                  </div>
                 </div>
               </button>
             </div>
 
-            {/* Live Device & Field Readiness Strip (scrollable, keeps sticky chrome <15%) */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5 text-[11px] text-muted">
-              <div className="flex flex-wrap items-center gap-3 font-mono-tabular font-semibold">
+            {/* Plain-language Readiness Strip (no raw GPS decimal soup) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5 text-xs text-muted">
+              <div className="flex flex-wrap items-center gap-3 font-semibold">
                 <span
-                  className={`inline-flex items-center gap-1 ${
+                  className={`inline-flex items-center gap-1.5 ${
                     online ? 'text-emerald' : 'text-amber'
                   }`}
                 >
                   {online ? (
-                    <Wifi className="h-3.5 w-3.5" />
+                    <Wifi className="h-4 w-4" />
                   ) : (
-                    <WifiOff className="h-3.5 w-3.5" />
+                    <WifiOff className="h-4 w-4" />
                   )}
-                  {online ? 'En ligne' : 'Hors ligne'}
+                  {online ? t('online') : t('offline')}
                 </span>
 
-                {deviceTelemetry.batteryLevel !== null && (
-                  <span
-                    className={`inline-flex items-center gap-1 ${
-                      deviceTelemetry.batteryLevel <= lowBatteryAlertPct &&
-                      !deviceTelemetry.isCharging
-                        ? 'text-ruby'
-                        : 'text-ink'
-                    }`}
-                  >
-                    {deviceTelemetry.isCharging ? (
-                      <BatteryCharging className="h-3.5 w-3.5 text-primary" />
-                    ) : deviceTelemetry.batteryLevel <= lowBatteryAlertPct ? (
-                      <BatteryLow className="h-3.5 w-3.5 text-ruby" />
-                    ) : (
-                      <BatteryFull className="h-3.5 w-3.5 text-emerald" />
-                    )}
-                    {deviceTelemetry.batteryLevel}%
-                  </span>
-                )}
-
                 <span
-                  className={`inline-flex items-center gap-1 ${
+                  className={`inline-flex items-center gap-1.5 ${
                     deviceTelemetry.lat !== null || userGps
                       ? 'text-emerald'
                       : deviceTelemetry.gpsStatus === 'denied'
@@ -1373,46 +1599,65 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                         : 'text-amber'
                   }`}
                 >
-                  <Compass className="h-3.5 w-3.5" />
-                  {deviceTelemetry.lat !== null && deviceTelemetry.lng !== null
-                    ? `GPS actif${
-                        deviceTelemetry.accuracyMeters
-                          ? ` (±${deviceTelemetry.accuracyMeters} m)`
-                          : ''
-                      }`
-                    : userGps
-                      ? 'GPS actif'
-                      : deviceTelemetry.gpsStatus === 'denied'
-                        ? 'GPS refusé'
-                        : 'GPS en attente'}
+                  <Compass className="h-4 w-4" />
+                  {deviceTelemetry.lat !== null || userGps
+                    ? t('gpsActive')
+                    : deviceTelemetry.gpsStatus === 'denied'
+                      ? isAr
+                        ? 'GPS مرفوض'
+                        : 'GPS bloqué'
+                      : isAr
+                        ? 'GPS غير مفعّل'
+                        : 'GPS à activer'}
                 </span>
 
-                {(deviceTelemetry.lat !== null && deviceTelemetry.lng !== null) && (
-                  <span className="hidden sm:inline text-muted">
-                    {deviceTelemetry.lat.toFixed(4)}, {deviceTelemetry.lng.toFixed(4)}
-                  </span>
-                )}
-
-                {deviceTelemetry.currentSpeedKmh !== null && (
-                  <span className="inline-flex items-center gap-1 text-ink">
-                    <Gauge className="h-3.5 w-3.5 text-primary" />
-                    {deviceTelemetry.currentSpeedKmh} km/h
+                {deviceTelemetry.batteryLevel !== null && (
+                  <span
+                    className={`inline-flex items-center gap-1 font-mono-tabular ${
+                      deviceTelemetry.batteryLevel <= lowBatteryAlertPct &&
+                      !deviceTelemetry.isCharging
+                        ? 'text-ruby font-bold'
+                        : 'text-ink'
+                    }`}
+                  >
+                    {deviceTelemetry.isCharging ? (
+                      <BatteryCharging className="h-4 w-4 text-primary" />
+                    ) : deviceTelemetry.batteryLevel <= lowBatteryAlertPct ? (
+                      <BatteryLow className="h-4 w-4 text-ruby" />
+                    ) : (
+                      <BatteryFull className="h-4 w-4 text-emerald" />
+                    )}
+                    {deviceTelemetry.batteryLevel}%
                   </span>
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={() => void activateLiveGps()}
-                disabled={gpsBusy || deviceTelemetry.gpsRequesting}
-                className="font-bold text-primary hover:underline cursor-pointer"
-              >
-                {gpsBusy || deviceTelemetry.gpsRequesting
-                  ? 'Localisation…'
-                  : deviceTelemetry.lat !== null || userGps
-                    ? 'Actualiser GPS'
-                    : 'Activer GPS en direct'}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowGuide(true)}
+                  className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-line bg-canvas-soft px-2.5 text-xs font-bold text-primary hover:bg-surface cursor-pointer"
+                >
+                  <BookOpen className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'شرح' : 'Aide'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void activateLiveGps()}
+                  disabled={gpsBusy || deviceTelemetry.gpsRequesting}
+                  className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-xs font-bold text-primary hover:underline cursor-pointer"
+                >
+                  {gpsBusy || deviceTelemetry.gpsRequesting
+                    ? t('gpsLocating')
+                    : deviceTelemetry.lat !== null || userGps
+                      ? isAr
+                        ? 'تحديث GPS'
+                        : 'Actualiser GPS'
+                      : isAr
+                        ? 'تفعيل GPS'
+                        : 'Activer GPS'}
+                </button>
+              </div>
             </div>
 
             {user?.role === 'scooter' &&
@@ -1421,7 +1666,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 <div
                   role="region"
                   aria-label="Activation du suivi GPS en direct"
-                  className={`flex flex-col gap-2.5 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between ${
+                  className={`flex flex-col gap-2.5 rounded-2xl border p-3.5 sm:flex-row sm:items-center sm:justify-between ${
                     deviceTelemetry.gpsStatus === 'denied'
                       ? 'border-ruby/30 bg-ruby/10'
                       : 'border-primary/25 bg-primary/8'
@@ -1429,36 +1674,38 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 >
                   <div className="flex items-start gap-2.5">
                     <Navigation
-                      className={`mt-0.5 h-4 w-4 shrink-0 ${
+                      className={`mt-0.5 h-5 w-5 shrink-0 ${
                         deviceTelemetry.gpsStatus === 'denied'
                           ? 'text-ruby'
                           : 'text-primary'
                       }`}
                     />
                     <div className="text-xs">
-                      <div className="font-bold text-ink">
+                      <div className="font-extrabold text-ink">
                         {deviceTelemetry.gpsStatus === 'denied'
-                          ? 'Accès GPS bloqué sur ce terminal'
-                          : 'Localisation GPS requise pour votre suivi en direct'}
+                          ? isAr
+                            ? 'GPS مرفوض في الهاتف'
+                            : 'GPS bloqué sur votre téléphone'
+                          : isAr
+                            ? 'فعّل GPS لإظهار النقاط القريبة منك'
+                            : 'Activez votre GPS pour voir les points les plus proches'}
                       </div>
-                      <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
+                      <p className="mt-0.5 text-xs leading-relaxed text-muted">
                         {deviceTelemetry.gpsStatus === 'denied'
-                          ? 'Autorisez la géolocalisation dans les paramètres du navigateur (icône cadenas / localisation) puis appuyez sur Réessayer.'
-                          : 'Activez votre position GPS pour transmettre votre localisation exacte au poste de pilotage et trier les points noirs les plus proches.'}
+                          ? isAr
+                            ? 'اسمح للموقع من إعدادات المتصفح ثم اضغط إعادة المحاولة.'
+                            : 'Autorisez la position dans votre téléphone puis appuyez sur Réessayer.'
+                          : isAr
+                            ? 'يساعدك في ترتيب المهام حسب المسافة وفتح المسار بسرعة.'
+                            : 'Permet de classer vos missions du plus proche au plus loin.'}
                       </p>
-                      {deviceTelemetry.gpsError &&
-                        deviceTelemetry.gpsStatus !== 'denied' && (
-                          <p className="mt-1 text-[11px] font-semibold text-amber">
-                            {deviceTelemetry.gpsError}
-                          </p>
-                        )}
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => void activateLiveGps({ sortByNearest: true })}
                     disabled={gpsBusy || deviceTelemetry.gpsRequesting}
-                    className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-bold text-white shadow-xs transition hover:brightness-110 disabled:opacity-60 cursor-pointer ${
+                    className={`inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-white shadow-xs transition hover:brightness-110 disabled:opacity-60 cursor-pointer ${
                       deviceTelemetry.gpsStatus === 'denied'
                         ? 'bg-ruby'
                         : 'bg-primary'
@@ -1471,8 +1718,12 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     )}
                     <span>
                       {deviceTelemetry.gpsStatus === 'denied'
-                        ? 'Réessayer le GPS'
-                        : 'Activer ma position GPS'}
+                        ? isAr
+                          ? 'إعادة المحاولة'
+                          : 'Réessayer GPS'
+                        : isAr
+                          ? 'تفعيل GPS الآن'
+                          : 'Activer mon GPS'}
                     </span>
                   </button>
                 </div>
@@ -1481,11 +1732,12 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
             {deviceTelemetry.batteryLevel !== null &&
               !deviceTelemetry.isCharging &&
               deviceTelemetry.batteryLevel <= lowBatteryAlertPct && (
-                <div className="flex items-center gap-2 rounded-xl border border-ruby/30 bg-ruby/10 px-3 py-2 text-[11px] font-bold text-ruby">
+                <div className="flex items-center gap-2 rounded-xl border border-ruby/30 bg-ruby/10 px-3.5 py-2.5 text-xs font-bold text-ruby">
                   <BatteryLow className="h-4 w-4 shrink-0" />
                   <span>
-                    Batterie faible ({deviceTelemetry.batteryLevel}%) — pensez à
-                    synchroniser vos dossiers et recharger l&apos;appareil.
+                    {isAr
+                      ? `البطارية ضعيفة (${deviceTelemetry.batteryLevel}%) — اشحن الهاتف قريباً.`
+                      : `Batterie faible (${deviceTelemetry.batteryLevel}%) — pensez à recharger votre téléphone.`}
                   </span>
                 </div>
               )}
@@ -1493,35 +1745,38 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
 
           {/* Rejection Alerts Banner */}
           {rejectedAlerts.length > 0 && (
-            <section className="rounded-2xl border border-ruby/30 bg-ruby/10 p-3.5">
-              <div className="flex items-center gap-2 text-xs font-bold text-ruby">
-                <ShieldAlert className="h-4 w-4 shrink-0" />
+            <section className="rounded-2xl border border-ruby/35 bg-ruby/10 p-3.5">
+              <div className="flex items-center gap-2 text-sm font-extrabold text-ruby">
+                <ShieldAlert className="h-5 w-5 shrink-0" />
                 <span>
-                  {rejectedAlerts.length} traitement(s) rejeté(s) — reprise
-                  requise
+                  {isAr
+                    ? `${rejectedAlerts.length} مهام مرفوضة — تحتاج إعادة`
+                    : `${rejectedAlerts.length} dossier(s) à refaire`}
                 </span>
               </div>
-              <div className="mt-2 space-y-1.5">
+              <div className="mt-2 space-y-2">
                 {rejectedAlerts.map((item) => (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => setSelectedId(item.id)}
-                    className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-ruby/25 bg-surface px-3 py-2 text-start text-xs hover:bg-canvas-soft cursor-pointer"
+                    className="flex min-h-12 w-full items-center justify-between gap-2 rounded-xl border border-ruby/25 bg-surface px-3.5 py-2.5 text-start text-xs hover:bg-canvas-soft cursor-pointer"
                   >
                     <div className="min-w-0">
                       <span className="font-mono-tabular font-bold text-ink">
                         {item.reference}
                       </span>{' '}
-                      <span className="text-muted">· {item.commune}</span>
+                      <span className="font-semibold text-muted">
+                        · {item.commune}
+                      </span>
                       {item.validationComment && (
-                        <span className="block truncate text-[11px] text-ruby">
-                          Motif : {item.validationComment}
+                        <span className="block truncate text-xs font-medium text-ruby">
+                          {item.validationComment}
                         </span>
                       )}
                     </div>
-                    <span className="shrink-0 font-bold text-ruby">
-                      Corriger →
+                    <span className="shrink-0 rounded-lg bg-ruby px-2.5 py-1.5 text-xs font-bold text-white">
+                      {isAr ? 'تصحيح ←' : 'Corriger →'}
                     </span>
                   </button>
                 ))}
@@ -1529,17 +1784,99 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
             </section>
           )}
 
-          {/* Search + GPS Proximity + Quick Filters */}
+          {/* Hero Next Recommended Mission Card */}
+          {nextRecommended && !search.trim() && (
+            <section className="ui-card border-primary/35 bg-primary/8 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-primary">
+                  <Zap className="h-4 w-4" />
+                  <span>
+                    {effectiveStage === 'captured'
+                      ? isAr
+                        ? 'النقطة التالية من الشبكات'
+                        : 'Prochain point capté (réseaux)'
+                      : isAr
+                        ? 'النقطة التالية المبلّغ عنها'
+                        : 'Prochain point signalé (non traité)'}
+                  </span>
+                </div>
+                {distanceById.has(nextRecommended.id) && (
+                  <span className="font-mono-tabular rounded-lg bg-surface px-2.5 py-1 text-xs font-extrabold text-primary shadow-2xs">
+                    {isAr ? 'على بعد ' : 'à '}
+                    {formatDistance(distanceById.get(nextRecommended.id)!)}
+                  </span>
+                )}
+              </div>
+
+              <div>
+                <div className="text-base font-extrabold text-ink">
+                  {nextRecommended.domaineAr || nextRecommended.commune}
+                </div>
+                <div className="mt-0.5 text-sm font-semibold text-muted">
+                  {nextRecommended.commune} · {nextRecommended.location}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {nextRecommended.coordinates && (
+                  <a
+                    href={`https://www.google.com/maps/dir/?api=1&destination=${nextRecommended.coordinates.lat},${nextRecommended.coordinates.lng}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 text-sm font-extrabold text-ink hover:bg-canvas-soft"
+                  >
+                    <ExternalLink className="h-4 w-4 text-primary" />
+                    <span>{isAr ? 'اذهب للموقع (GPS)' : 'Y aller (GPS)'}</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (
+                      (nextRecommended.reportNature ?? 'signalement') !==
+                      'interception'
+                    ) {
+                      setExpertTreatmentId(nextRecommended.id);
+                    } else {
+                      setSelectedId(nextRecommended.id);
+                    }
+                  }}
+                  className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold text-white shadow-xs hover:brightness-110 cursor-pointer ${
+                    (nextRecommended.reportNature ?? 'signalement') ===
+                    'interception'
+                      ? 'bg-amber'
+                      : 'bg-emerald'
+                  } ${nextRecommended.coordinates ? '' : 'sm:col-span-2'}`}
+                >
+                  <Camera className="h-4 w-4" />
+                  <span>
+                    {(nextRecommended.reportNature ?? 'signalement') ===
+                    'interception'
+                      ? isAr
+                        ? '1. التقط صورة قبل'
+                        : '1. Prendre photo sur place'
+                      : isAr
+                        ? '2. إنهاء (صورة بعد)'
+                        : '2. Clôturer (Photo APRÈS)'}
+                  </span>
+                </button>
+              </div>
+            </section>
+          )}
+
+          {/* Big Search + Sort Nearest + Simple Filter Strip */}
           <div className="space-y-2.5">
             <div className="flex items-center gap-2">
               <div className="relative flex-1">
-                <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+                <Search className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
                 <input
                   type="search"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Référence, rue, commune…"
-                  className="w-full min-h-11 rounded-xl border border-line bg-surface ps-9 pe-3 text-sm text-ink placeholder:text-muted/70 focus:border-primary-bright focus:outline-none"
+                  placeholder={
+                    isAr ? 'ابحث عن شارع أو بلدية…' : 'Chercher rue, commune…'
+                  }
+                  className="w-full min-h-12 rounded-xl border border-line bg-surface ps-10 pe-3 text-sm text-ink placeholder:text-muted/70 focus:border-primary-bright focus:outline-none"
                 />
               </div>
 
@@ -1553,7 +1890,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   }
                 }}
                 disabled={gpsBusy}
-                className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors cursor-pointer ${
+                className={`inline-flex min-h-12 shrink-0 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-extrabold transition-colors cursor-pointer ${
                   sortMode === 'nearest' && userGps
                     ? 'border-emerald bg-emerald text-white'
                     : 'border-line bg-surface text-ink hover:bg-canvas-soft'
@@ -1577,79 +1914,75 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
             </div>
 
             {gpsNotice && (
-              <p className="text-[11px] font-medium text-amber">{gpsNotice}</p>
+              <p className="text-xs font-medium text-amber">{gpsNotice}</p>
             )}
 
-            {/* Quick horizontal filter strip (NO En cours) */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-              {tab === 'todo' &&
-                (
-                  [
-                    { id: 'all' as const, label: `Toutes (${counts.todo})` },
-                    {
-                      id: 'interceptions' as const,
-                      label: `Interceptions (${counts.interceptions})`,
-                    },
-                    {
-                      id: 'ready' as const,
-                      label: `À traiter (${counts.readyTodo})`,
-                    },
-                    { id: 'urgent' as const, label: 'Urgentes' },
-                    ...(rejectedAlerts.length > 0
-                      ? [
-                          {
-                            id: 'rejected' as const,
-                            label: `Rejetées (${rejectedAlerts.length})`,
-                          },
-                        ]
-                      : []),
-                  ] as const
-                ).map((chip) => (
-                  <button
-                    key={chip.id}
-                    type="button"
-                    onClick={() => setQuickFilter(chip.id)}
-                    className={`min-h-11 shrink-0 rounded-xl border px-3.5 text-xs font-semibold transition-colors cursor-pointer ${
-                      quickFilter === chip.id
-                        ? 'border-primary bg-primary text-white'
-                        : 'border-line bg-surface text-muted hover:text-ink'
-                    }`}
-                  >
-                    {chip.label}
-                  </button>
-                ))}
+            {/* Context-Aware Sub-Filters per Organized Section */}
+            <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+              {(tab === 'todo' || tab === 'mine') &&
+                effectiveStage === 'reported' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setReportedUrgentOnly(false)}
+                      className={`min-h-11 shrink-0 rounded-xl border px-3.5 text-xs font-bold transition-colors cursor-pointer ${
+                        !reportedUrgentOnly
+                          ? 'border-ruby bg-ruby text-white'
+                          : 'border-line bg-surface text-ink hover:bg-canvas-soft'
+                      }`}
+                    >
+                      {isAr
+                        ? `كل المبلغ عنها (${counts.readyTodo})`
+                        : `Tous signalés (${counts.readyTodo})`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReportedUrgentOnly(true)}
+                      className={`min-h-11 shrink-0 rounded-xl border px-3.5 text-xs font-bold transition-colors cursor-pointer ${
+                        reportedUrgentOnly
+                          ? 'border-ruby bg-ruby text-white'
+                          : 'border-line bg-surface text-ink hover:bg-canvas-soft'
+                      }`}
+                    >
+                      {isAr ? 'المستعجلة فقط' : 'Urgents uniquement'}
+                    </button>
+                  </>
+                )}
 
-              {tab === 'mine' &&
-                (
-                  [
-                    { id: 'all' as const, label: `Toutes (${mineStats.total})` },
-                    {
-                      id: 'en_attente' as const,
-                      label: `En attente (${mineStats.pending})`,
-                    },
-                    {
-                      id: 'valide' as const,
-                      label: `Validées (${mineStats.validated})`,
-                    },
-                    {
-                      id: 'rejete' as const,
-                      label: `Rejetées (${mineStats.rejected})`,
-                    },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setMineStatusFilter(opt.id)}
-                    className={`min-h-11 shrink-0 rounded-xl border px-3.5 text-xs font-semibold transition-colors cursor-pointer ${
-                      mineStatusFilter === opt.id
-                        ? 'border-emerald bg-emerald text-white'
-                        : 'border-line bg-surface text-muted hover:text-ink'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+              {(tab === 'todo' || tab === 'mine') &&
+                effectiveStage === 'treated' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTreatedMineOnly(false);
+                        if (tab === 'mine') setTab('todo');
+                      }}
+                      className={`min-h-11 shrink-0 rounded-xl border px-3.5 text-xs font-bold transition-colors cursor-pointer ${
+                        !treatedMineOnly && tab !== 'mine'
+                          ? 'border-emerald bg-emerald text-white'
+                          : 'border-line bg-surface text-ink hover:bg-canvas-soft'
+                      }`}
+                    >
+                      {isAr
+                        ? `كل المعالجة (${counts.treated})`
+                        : `Tous traités (${counts.treated})`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTreatedMineOnly(true)}
+                      className={`min-h-11 shrink-0 rounded-xl border px-3.5 text-xs font-bold transition-colors cursor-pointer ${
+                        treatedMineOnly || tab === 'mine'
+                          ? 'border-emerald bg-emerald text-white'
+                          : 'border-line bg-surface text-ink hover:bg-canvas-soft'
+                      }`}
+                    >
+                      {isAr
+                        ? `معالجاتي (${counts.myTreated})`
+                        : `Mes traitements (${counts.myTreated})`}
+                    </button>
+                  </>
+                )}
 
               {tab === 'perimeter' &&
                 (
@@ -1663,27 +1996,15 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     key={opt.id}
                     type="button"
                     onClick={() => setNatureFilter(opt.id)}
-                    className={`min-h-11 shrink-0 rounded-xl border px-3.5 text-xs font-semibold transition-colors cursor-pointer ${
+                    className={`min-h-11 shrink-0 rounded-xl border px-3.5 text-xs font-bold transition-colors cursor-pointer ${
                       natureFilter === opt.id
                         ? 'border-primary bg-primary text-white'
-                        : 'border-line bg-surface text-muted hover:text-ink'
+                        : 'border-line bg-surface text-ink hover:bg-canvas-soft'
                     }`}
                   >
                     {opt.label}
                   </button>
                 ))}
-
-              <button
-                type="button"
-                onClick={() => setTab(tab === 'mine' ? 'todo' : 'mine')}
-                className={`min-h-11 shrink-0 rounded-xl border px-3.5 text-xs font-semibold transition-colors cursor-pointer lg:hidden ${
-                  tab === 'mine'
-                    ? 'border-emerald bg-emerald text-white'
-                    : 'border-line bg-surface text-muted hover:text-ink'
-                }`}
-              >
-                {t('tabMyDone')}
-              </button>
             </div>
 
             {/* Commune Quick Filter Strip (when assigned to > 1 commune) */}
@@ -1692,13 +2013,13 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={() => setCommuneFilter('all')}
-                  className={`min-h-9 shrink-0 rounded-lg border px-2.5 text-[11px] font-semibold transition cursor-pointer ${
+                  className={`min-h-10 shrink-0 rounded-xl border px-3 text-xs font-bold transition cursor-pointer ${
                     communeFilter === 'all'
                       ? 'border-ink bg-ink text-surface'
                       : 'border-line bg-surface text-muted hover:text-ink'
                   }`}
                 >
-                  Toutes communes
+                  {isAr ? 'كل البلديات' : 'Toutes communes'}
                 </button>
                 {availableCommunes.map((com) => (
                   <button
@@ -1707,7 +2028,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     onClick={() =>
                       setCommuneFilter((cur) => (cur === com ? 'all' : com))
                     }
-                    className={`min-h-9 shrink-0 rounded-lg border px-2.5 text-[11px] font-semibold transition cursor-pointer ${
+                    className={`min-h-10 shrink-0 rounded-xl border px-3 text-xs font-semibold transition cursor-pointer ${
                       communeFilter === com
                         ? 'border-primary bg-primary/10 text-primary'
                         : 'border-line bg-surface text-muted hover:text-ink'
@@ -1725,15 +2046,17 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
             <section className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-muted">
-                  Couverture par commune ({perimeterStats.length})
+                  {isAr
+                    ? `البلديات (${perimeterStats.length})`
+                    : `Communes du secteur (${perimeterStats.length})`}
                 </h3>
                 {communeFilter !== 'all' && (
                   <button
                     type="button"
                     onClick={() => setCommuneFilter('all')}
-                    className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+                    className="min-h-10 text-xs font-bold text-primary hover:underline cursor-pointer"
                   >
-                    Réinitialiser ({communeFilter})
+                    {isAr ? 'عرض الكل' : `Réinitialiser (${communeFilter})`}
                   </button>
                 )}
               </div>
@@ -1744,33 +2067,61 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     className="ui-card flex flex-col justify-between gap-2.5 p-3.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-bold text-ink">
+                      <span className="text-sm font-extrabold text-ink">
                         {st.commune}
                       </span>
-                      <span className="font-mono-tabular text-xs font-bold text-emerald">
+                      <span className="font-mono-tabular text-xs font-extrabold text-emerald">
                         {st.rate}%
                       </span>
                     </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-canvas-soft">
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-canvas-soft">
                       <div
                         className="h-full rounded-full bg-emerald transition-all"
                         style={{ width: `${st.rate}%` }}
                       />
                     </div>
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-muted font-mono-tabular">
-                      <span>
-                        {st.interceptions} int. · {st.ready} prêts · {st.treated}{' '}
-                        traités
-                      </span>
+                    <div className="grid grid-cols-3 gap-1.5 text-center text-[11px] font-mono-tabular">
                       <button
                         type="button"
                         onClick={() => {
                           setCommuneFilter(st.commune);
+                          setStage('captured');
                           setTab('todo');
                         }}
-                        className="font-sans font-bold text-primary hover:underline cursor-pointer"
+                        className="min-h-10 rounded-xl bg-amber/10 px-1.5 py-1 text-amber hover:bg-amber/15 cursor-pointer"
                       >
-                        Ouvrir →
+                        <div className="font-extrabold">{st.interceptions}</div>
+                        <div className="font-sans text-[10px]">
+                          {isAr ? 'شبكات' : 'Captés'}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCommuneFilter(st.commune);
+                          setStage('reported');
+                          setTab('todo');
+                        }}
+                        className="min-h-10 rounded-xl bg-ruby/10 px-1.5 py-1 text-ruby hover:bg-ruby/15 cursor-pointer"
+                      >
+                        <div className="font-extrabold">{st.ready}</div>
+                        <div className="font-sans text-[10px]">
+                          {isAr ? 'مبلغ' : 'Signalés'}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCommuneFilter(st.commune);
+                          setStage('treated');
+                          setTab('todo');
+                        }}
+                        className="min-h-10 rounded-xl bg-emerald/10 px-1.5 py-1 text-emerald hover:bg-emerald/15 cursor-pointer"
+                      >
+                        <div className="font-extrabold">{st.treated}</div>
+                        <div className="font-sans text-[10px]">
+                          {isAr ? 'معالج' : 'Traités'}
+                        </div>
                       </button>
                     </div>
                   </div>
@@ -1779,60 +2130,35 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
             </section>
           )}
 
-          {/* Next Recommended Intervention Focus Card */}
-          {nextRecommended && tab === 'todo' && !search.trim() && (
-            <section className="ui-card border-primary/30 bg-primary/5 p-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-primary">
-                    <Zap className="h-3.5 w-3.5" />
-                    <span>Prochaine intervention recommandée</span>
-                    {distanceById.has(nextRecommended.id) && (
-                      <span className="font-mono-tabular text-ink">
-                        · {formatDistance(distanceById.get(nextRecommended.id)!)}
-                      </span>
-                    )}
-                  </div>
-                  <div className="mt-1 truncate text-sm font-extrabold text-ink">
-                    {nextRecommended.reference} · {nextRecommended.commune} ·{' '}
-                    {nextRecommended.location}
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {nextRecommended.coordinates && (
-                    <a
-                      href={`https://www.google.com/maps/dir/?api=1&destination=${nextRecommended.coordinates.lat},${nextRecommended.coordinates.lng}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-line bg-surface px-3 text-xs font-bold text-ink hover:bg-canvas-soft"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5 text-primary" />
-                      <span>Itinéraire</span>
-                    </a>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setSelectedId(nextRecommended.id)}
-                    className="inline-flex min-h-10 items-center gap-1 rounded-xl bg-primary px-3.5 text-xs font-bold text-white hover:brightness-110 cursor-pointer"
-                  >
-                    <span>
-                      {(nextRecommended.reportNature ?? 'signalement') ===
-                      'interception'
-                        ? 'Capter'
-                        : 'Intervenir'}
-                    </span>
-                  </button>
-                </div>
-              </div>
-            </section>
-          )}
-
-          {/* Anomaly Cards Feed */}
-          {visibleAnomalies.length === 0 ? (
+          {/* Section 4: Chronological Treatment History */}
+          {(tab === 'todo' || tab === 'mine') &&
+          effectiveStage === 'history' ? (
+            <ScooterHistorySection
+              anomalies={anomalies}
+              userId={user?.id}
+              communeFilter={communeFilter}
+              search={search}
+              xlMode={xlMode}
+              initialMineOnly={tab === 'mine'}
+              onOpenAnomaly={(id) => setSelectedId(id)}
+            />
+          ) : visibleAnomalies.length === 0 ? (
             <div className="ui-card p-8 text-center">
-              <CheckCircle2 className="mx-auto mb-2 h-8 w-8 text-emerald" />
-              <p className="text-sm font-semibold text-ink">
-                {tab === 'todo' ? t('allClear') : t('noAnomalies')}
+              <CheckCircle2 className="mx-auto mb-2 h-10 w-10 text-emerald" />
+              <p className="text-base font-bold text-ink">
+                {effectiveStage === 'captured'
+                  ? isAr
+                    ? 'لا توجد نقاط مرصودة من الشبكات حالياً.'
+                    : 'Aucun point capté dans les réseaux en attente.'
+                  : effectiveStage === 'reported'
+                    ? isAr
+                      ? 'لا توجد نقاط مبلغ عنها غير معالجة.'
+                      : 'Aucun point signalé non traité en attente.'
+                    : effectiveStage === 'treated'
+                      ? isAr
+                        ? 'لا توجد نقاط معالجة بعد.'
+                        : 'Aucun point traité pour ce filtre.'
+                      : t('noAnomalies')}
               </p>
             </div>
           ) : (
@@ -1840,6 +2166,8 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
               {visibleAnomalies.map((item) => {
                 const beforeThumb =
                   item.photosAvant?.[0]?.url || item.photoBefore;
+                const afterThumb =
+                  item.photosApres?.[0]?.url || item.photoAfter;
                 const distMeters = distanceById.get(item.id);
                 const isInterception =
                   (item.reportNature ?? 'signalement') === 'interception' &&
@@ -1852,10 +2180,16 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                       : 'text-ruby';
                 const statusLabel =
                   item.status === 'treated'
-                    ? t('statusTreated')
+                    ? isAr
+                      ? 'نقطة معالجة ✓'
+                      : 'Point traité ✓'
                     : isInterception
-                      ? 'Interception · À capter'
-                      : 'Signalement · À traiter';
+                      ? isAr
+                        ? 'مرصود من الشبكات · صورة قبل'
+                        : 'Capté réseaux · Photo avant'
+                      : isAr
+                        ? 'مبلّغ (غير معالج)'
+                        : 'Signalé (non traité)';
                 const canQuickAct =
                   item.validationStatus !== 'valide' &&
                   item.status !== 'treated';
@@ -1872,87 +2206,134 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                         setSelectedId(item.id);
                       }
                     }}
-                    className="ui-card flex flex-col justify-between gap-2.5 p-3.5 text-start transition hover:border-primary/40 cursor-pointer"
+                    className={`ui-card flex flex-col justify-between gap-3 text-start transition hover:border-primary/40 cursor-pointer ${
+                      xlMode ? 'p-4' : 'p-3.5'
+                    }`}
                   >
                     <div className="flex items-start gap-3">
-                      {beforeThumb ? (
+                      {item.status === 'treated' && beforeThumb && afterThumb ? (
+                        <div className="flex shrink-0 gap-1">
+                          <img
+                            src={beforeThumb}
+                            alt={`${item.reference} avant`}
+                            className="h-20 w-12 rounded-xl bg-canvas-soft object-cover"
+                          />
+                          <img
+                            src={afterThumb}
+                            alt={`${item.reference} après`}
+                            className="h-20 w-12 rounded-xl bg-canvas-soft object-cover"
+                          />
+                        </div>
+                      ) : afterThumb || beforeThumb ? (
                         <img
-                          src={beforeThumb}
+                          src={(afterThumb || beforeThumb)!}
                           alt={item.reference}
-                          className="h-20 w-20 shrink-0 rounded-xl bg-canvas-soft object-cover"
+                          className="h-20 w-20 shrink-0 rounded-2xl bg-canvas-soft object-cover"
                         />
                       ) : (
                         <div
-                          className={`flex h-20 w-20 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed ${
+                          className={`flex h-20 w-20 shrink-0 flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed ${
                             isInterception
-                              ? 'border-amber/50 bg-amber/5 text-amber'
+                              ? 'border-amber/50 bg-amber/8 text-amber'
                               : 'border-line bg-canvas-soft text-muted'
                           }`}
                         >
-                          <Camera className="h-5 w-5" />
-                          <span className="text-[10px] font-bold">
-                            {isInterception ? 'À capter' : 'Photo'}
+                          <Camera className="h-6 w-6" />
+                          <span className="text-[11px] font-bold">
+                            {isInterception
+                              ? isAr
+                                ? 'صورة'
+                                : 'À prendre'
+                              : 'Photo'}
                           </span>
                         </div>
                       )}
 
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono-tabular text-xs font-bold text-ink">
-                            {item.reference}
+                          <span className={`text-xs font-extrabold ${statusColor}`}>
+                            {statusLabel}
                           </span>
-                          <div className="flex items-center gap-2 text-[11px] font-bold">
-                            {distMeters !== undefined && (
-                              <span className="font-mono-tabular text-primary">
-                                {formatDistance(distMeters)}
-                              </span>
-                            )}
-                            <span className={statusColor}>{statusLabel}</span>
-                          </div>
+                          {distMeters !== undefined ? (
+                            <span className="font-mono-tabular text-xs font-extrabold text-primary">
+                              {formatDistance(distMeters)}
+                            </span>
+                          ) : (
+                            <span className="font-mono-tabular text-[11px] font-semibold text-muted">
+                              {item.reference}
+                            </span>
+                          )}
                         </div>
 
-                        <p className="mt-1 truncate text-sm font-bold text-ink">
+                        <p
+                          className={`mt-1 truncate font-extrabold text-ink ${
+                            xlMode ? 'text-base' : 'text-sm'
+                          }`}
+                        >
                           {item.domaineAr
                             ? `${item.domaineAr}${item.subTypeAr ? ` · ${item.subTypeAr}` : ''}`
-                            : lang === 'ar'
-                              ? item.domaineOrdre || item.type
-                              : item.domaineOrdre || item.location}
+                            : item.location}
                         </p>
 
-                        <p className="truncate text-xs text-muted">
+                        <p className="mt-0.5 truncate text-xs font-semibold text-muted">
                           {item.commune} · {item.location}
                         </p>
 
-                        <p className="mt-1.5 truncate text-[11px] font-medium text-muted">
-                          {item.epic}
-                          {' · '}
-                          {item.origin === 'reseaux_sociaux'
-                            ? t('originSocial')
-                            : t('originTerrain')}
-                          {' · '}
-                          {item.coordinates ? 'GPS ok' : 'Sans GPS'}
-                          {item.priority === 'critique' ? ' · Critique' : ''}
+                        <p className="mt-1 truncate text-[11px] font-medium text-muted">
+                          {item.reference} · {item.epic}
+                          {item.status === 'treated' && item.resolvedAt
+                            ? ` · ${item.resolvedAt}`
+                            : ''}
+                          {item.status === 'treated' && item.treatedByName
+                            ? ` · ${item.treatedByName}`
+                            : ''}
+                          {item.status !== 'treated' && item.priority === 'critique'
+                            ? isAr
+                              ? ' · مستعجل جداً'
+                              : ' · Urgent'
+                            : ''}
                           {item.validationStatus &&
-                          item.validationStatus !== 'na'
+                          item.validationStatus !== 'na' &&
+                          (item.validationStatus !== 'valide' ||
+                            Boolean(settings?.validationRequired) ||
+                            Boolean(item.validatedByName))
                             ? ` · ${formatValidation(item.validationStatus)}`
                             : ''}
                         </p>
                       </div>
                     </div>
 
-                    {(canQuickAct || item.coordinates || (isInterception && item.sourceUrl)) && (
+                    {(canQuickAct ||
+                      item.status === 'treated' ||
+                      item.coordinates ||
+                      (isInterception && item.sourceUrl)) && (
                       <div
                         className="flex flex-wrap items-center gap-2 border-t border-line pt-2.5"
                         onClick={(e) => e.stopPropagation()}
                       >
+                        {item.status === 'treated' && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedId(item.id)}
+                            className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-emerald/35 bg-emerald/10 px-3.5 text-xs font-extrabold text-emerald hover:bg-emerald/15 cursor-pointer"
+                          >
+                            <Camera className="h-4 w-4" />
+                            <span>
+                              {isAr ? 'مقارنة قبل / بعد' : 'Voir Avant / Après'}
+                            </span>
+                          </button>
+                        )}
+
                         {canQuickAct && isInterception && (
                           <button
                             type="button"
                             onClick={() => setSelectedId(item.id)}
-                            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-amber px-3 text-xs font-bold text-white hover:brightness-105 cursor-pointer"
+                            className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-amber px-3.5 text-sm font-extrabold text-white hover:brightness-105 cursor-pointer"
                           >
-                            <Crosshair className="h-4 w-4" />
-                            <span>Capter (Photo AVANT + GPS)</span>
+                            <Camera className="h-4 w-4" />
+                            <span>
+                              {isAr ? '1. صورة قبل + GPS' : '1. Photo avant + GPS'}
+                            </span>
                           </button>
                         )}
 
@@ -1960,10 +2341,12 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                           <button
                             type="button"
                             onClick={() => setExpertTreatmentId(item.id)}
-                            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald px-3 text-xs font-bold text-white hover:brightness-110 cursor-pointer"
+                            className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald px-3.5 text-sm font-extrabold text-white hover:brightness-110 cursor-pointer"
                           >
-                            <Camera className="h-4 w-4" />
-                            <span>Traiter (Photo APRÈS)</span>
+                            <CheckCircle2 className="h-4 w-4" />
+                            <span>
+                              {isAr ? '2. إنهاء (صورة بعد)' : '2. Clôturer (Photo APRÈS)'}
+                            </span>
                           </button>
                         )}
 
@@ -1972,10 +2355,10 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                             href={item.sourceUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl border border-line bg-canvas-soft px-3 text-xs font-semibold text-ink hover:bg-surface"
+                            className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border border-line bg-canvas-soft px-3 text-xs font-bold text-ink hover:bg-surface"
                           >
-                            <Share2 className="h-3.5 w-3.5 text-primary" />
-                            <span>Voir post</span>
+                            <Share2 className="h-4 w-4 text-primary" />
+                            <span>{isAr ? 'المنشور' : 'Post'}</span>
                           </a>
                         )}
 
@@ -1984,9 +2367,9 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                             href={`https://www.google.com/maps/dir/?api=1&destination=${item.coordinates.lat},${item.coordinates.lng}`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl border border-line bg-canvas-soft px-3 text-xs font-semibold text-ink hover:bg-surface"
+                            className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border border-line bg-canvas-soft px-3.5 text-xs font-extrabold text-ink hover:bg-surface"
                           >
-                            <ExternalLink className="h-3.5 w-3.5 text-primary" />
+                            <ExternalLink className="h-4 w-4 text-primary" />
                             <span>{t('directions')}</span>
                           </a>
                         )}
@@ -2071,10 +2454,10 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
         </div>
       </nav>
 
-      {/* Streamlined Mobile Capture Bottom Sheet */}
+      {/* Guided 2-Step Mobile Capture Bottom Sheet (Réseaux sociaux uniquement) */}
       {showCreate && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-ink/50 backdrop-blur-sm sm:items-center sm:p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-ink/55 backdrop-blur-sm sm:items-center sm:p-4"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setShowCreate(false);
           }}
@@ -2085,12 +2468,23 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
             transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
             className="flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-3xl bg-surface shadow-4 sm:rounded-2xl"
           >
-            <div className="px-5 pt-3 pb-3 border-b border-line">
-              <div className="mx-auto mb-2.5 h-1.5 w-10 rounded-full bg-line sm:hidden" />
+            <div className="px-5 pt-3 pb-3 border-b border-line space-y-2.5">
+              <div className="mx-auto h-1.5 w-10 rounded-full bg-line sm:hidden" />
               <div className="flex items-center justify-between gap-2">
-                <h3 className="font-display text-base font-extrabold text-ink">
-                  Nouveau signalement scooter
-                </h3>
+                <div>
+                  <h3 className="font-display text-base font-extrabold text-ink">
+                    {isAr ? 'تبليغ جديد (دراجة)' : 'Nouveau signalement scooter'}
+                  </h3>
+                  <p className="text-xs text-muted">
+                    {createStep === 1
+                      ? isAr
+                        ? 'الخطوة 1 من 2 · الصورة والموقع'
+                        : 'Étape 1 sur 2 · Photo & Lieu'
+                      : isAr
+                        ? 'الخطوة 2 من 2 · نوع المشكل والإرسال'
+                        : 'Étape 2 sur 2 · Type de problème & Envoi'}
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={() => setShowCreate(false)}
@@ -2100,13 +2494,42 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   <X className="h-5 w-5" />
                 </button>
               </div>
+
+              {/* 2-Step Progress Switcher */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCreateStep(1)}
+                  className={`flex min-h-11 items-center justify-center gap-2 rounded-xl border px-3 text-xs font-extrabold transition cursor-pointer ${
+                    createStep === 1
+                      ? 'border-primary bg-primary text-white'
+                      : 'border-line bg-canvas-soft text-ink'
+                  }`}
+                >
+                  <span>1. {isAr ? 'الصورة والموقع' : 'Photo & Lieu'}</span>
+                  {beforePreview && coords && (
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCreateStep(2)}
+                  className={`flex min-h-11 items-center justify-center gap-2 rounded-xl border px-3 text-xs font-extrabold transition cursor-pointer ${
+                    createStep === 2
+                      ? 'border-primary bg-primary text-white'
+                      : 'border-line bg-canvas-soft text-ink'
+                  }`}
+                >
+                  <span>2. {isAr ? 'المشكل والإرسال' : 'Problème & Envoi'}</span>
+                </button>
+              </div>
             </div>
 
             <div className="flex-1 space-y-3.5 overflow-y-auto px-5 py-4">
               {createError && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-ruby/30 bg-ruby/10 p-3 text-xs font-medium text-ruby"
+                  className="rounded-xl border border-ruby/30 bg-ruby/10 p-3 text-xs font-semibold text-ruby"
                 >
                   {createError}
                 </div>
@@ -2125,332 +2548,535 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 </div>
               )}
 
-              {/* Origin Selector */}
-              <div className="grid grid-cols-2 gap-2 rounded-xl bg-canvas-soft p-1">
-                {(
-                  [
-                    { id: 'terrain' as const, label: t('terrainCapture') },
-                    { id: 'reseaux_sociaux' as const, label: t('socialCapture') },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setCaptureOrigin(opt.id)}
-                    className={`min-h-11 rounded-lg px-3 text-xs font-bold transition-colors cursor-pointer ${
-                      captureOrigin === opt.id
-                        ? 'bg-surface text-primary shadow-xs'
-                        : 'text-muted hover:text-ink'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+              {/* Origin (Réseaux sociaux uniquement) */}
+              <div className="flex min-h-10 items-center justify-center gap-2 rounded-xl bg-canvas-soft px-3 text-xs font-bold text-primary">
+                <Share2 className="h-4 w-4" />
+                <span>{t('socialCapture')}</span>
               </div>
 
-              {/* Camera Photo AVANT + Auto EXIF GPS */}
-              <div>
-                <label className="mb-1.5 block text-xs font-bold text-ink">
-                  {t('photoBefore')} (caméra terrain + GPS auto)
-                </label>
-                <label className="flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-emerald/40 bg-emerald/5 px-4 py-3 text-xs font-bold text-emerald hover:bg-emerald/10">
-                  <Camera className="h-5 w-5" />
-                  <span>
-                    {beforePreview
-                      ? 'Photo AVANT capturée (appuyer pour changer)'
-                      : 'Prendre / Joindre photo AVANT'}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    onChange={(e) => void handleBeforeFileChange(e)}
-                    className="hidden"
-                  />
-                </label>
-                {beforePreview && (
-                  <div className="relative mt-2">
-                    <img
-                      src={beforePreview}
-                      alt="Aperçu avant"
-                      className="h-36 w-full rounded-xl object-cover"
-                    />
+              {createStep === 1 ? (
+                <>
+                  {/* Big Camera Photo AVANT + Auto EXIF GPS */}
+                  <div>
+                    <label className="mb-1.5 block text-xs font-extrabold text-ink">
+                      1. {t('photoBefore')}
+                    </label>
+                    <label className="flex min-h-16 cursor-pointer items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed border-emerald/45 bg-emerald/8 px-4 py-3 text-sm font-extrabold text-emerald hover:bg-emerald/12">
+                      <Camera className="h-6 w-6" />
+                      <span>
+                        {beforePreview
+                          ? isAr
+                            ? 'تم التقاط الصورة (اضغط للتغيير)'
+                            : 'Photo prête ✓ (appuyer pour changer)'
+                          : isAr
+                            ? 'افتح الكاميرا لأخذ صورة'
+                            : 'Prendre une photo avec la caméra'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        onChange={(e) => void handleBeforeFileChange(e)}
+                        className="hidden"
+                      />
+                    </label>
+                    {beforePreview && (
+                      <div className="relative mt-2">
+                        <img
+                          src={beforePreview}
+                          alt="Aperçu avant"
+                          className="h-40 w-full rounded-xl object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setBeforePreview(null)}
+                          aria-label="Retirer la photo"
+                          className="absolute end-2 top-2 inline-flex min-h-10 min-w-10 items-center justify-center rounded-full bg-ink/80 text-white hover:bg-ink cursor-pointer"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Instant 1-Tap GPS + Address + Voice */}
+                  <div className="space-y-2.5 rounded-2xl border border-line bg-canvas-soft p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-ink">
+                        2. {isAr ? 'أين يوجد المشكل؟' : 'Où est le problème ?'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={locateForCreate}
+                        disabled={createGpsBusy}
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-extrabold text-white shadow-2xs hover:brightness-110 cursor-pointer"
+                      >
+                        {createGpsBusy ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Crosshair className="h-4 w-4" />
+                        )}
+                        <span>
+                          {isAr ? 'موقعي GPS الآن' : 'Ma position GPS actuelle'}
+                        </span>
+                      </button>
+                    </div>
+
+                    {createGpsStatus && (
+                      <p className="text-xs font-bold text-emerald">
+                        {createGpsStatus}
+                      </p>
+                    )}
+
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        required
+                        readOnly={!canEditLocation}
+                        placeholder={
+                          canEditLocation
+                            ? isAr
+                              ? 'اسم الشارع أو الحي…'
+                              : 'Rue, cité, repère…'
+                            : 'Rempli automatiquement via GPS'
+                        }
+                        value={location}
+                        onChange={(e) => {
+                          if (canEditLocation) setLocation(e.target.value);
+                        }}
+                        className={`flex-1 min-h-12 rounded-xl border border-line px-3.5 text-sm text-ink placeholder:text-muted/70 focus:border-primary-bright focus:outline-none ${
+                          canEditLocation ? 'bg-surface' : 'bg-surface/60 text-muted'
+                        }`}
+                      />
+                      {canEditLocation && createAddressVoice.supported && (
+                        <button
+                          type="button"
+                          onClick={
+                            createAddressVoice.listening
+                              ? createAddressVoice.stop
+                              : createAddressVoice.start
+                          }
+                          aria-label={isAr ? 'إملاء صوتي' : 'Dicter l’adresse'}
+                          className={`inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl border cursor-pointer ${
+                            createAddressVoice.listening
+                              ? 'border-ruby bg-ruby text-white'
+                              : 'border-line bg-surface text-primary hover:bg-canvas-soft'
+                          }`}
+                        >
+                          {createAddressVoice.listening ? (
+                            <MicOff className="h-5 w-5" />
+                          ) : (
+                            <Mic className="h-5 w-5" />
+                          )}
+                        </button>
+                      )}
+                    </div>
+
+                    {canEditLocation && (
+                      <button
+                        type="button"
+                        onClick={() => setShowMapPicker((v) => !v)}
+                        className="inline-flex min-h-10 items-center gap-1.5 text-xs font-bold text-primary hover:underline cursor-pointer"
+                      >
+                        <MapIcon className="h-4 w-4" />
+                        <span>
+                          {showMapPicker
+                            ? isAr
+                              ? 'إخفاء الخريطة'
+                              : 'Masquer la carte'
+                            : isAr
+                              ? 'تحديد على الخريطة'
+                              : 'Choisir sur la carte'}
+                        </span>
+                      </button>
+                    )}
+
+                    {canEditLocation && showMapPicker && (
+                      <AnomalyLocationPicker
+                        value={{ coordinates: coords, placeId, street: location }}
+                        onChange={(next) => {
+                          setCoords(next.coordinates);
+                          setPlaceId(next.placeId);
+                          if (next.street !== undefined && next.street !== location) {
+                            setLocation(next.street);
+                          }
+                        }}
+                        optional
+                        compact
+                      />
+                    )}
+                  </div>
+
+                  {/* Commune & Circonscription */}
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-ink">
+                        Circonscription
+                      </label>
+                      <select
+                        value={circId}
+                        onChange={(e) =>
+                          setCircId(e.target.value as CirconscriptionId)
+                        }
+                        className="w-full min-h-12 rounded-xl border border-line bg-surface px-3 text-sm font-semibold text-ink"
+                      >
+                        {allowedCircs.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-ink">
+                        Commune
+                      </label>
+                      <select
+                        value={commune}
+                        onChange={(e) => setCommune(e.target.value)}
+                        className="w-full min-h-12 rounded-xl border border-line bg-surface px-3 text-sm font-semibold text-ink"
+                      >
+                        {allowedCommunes.map((com) => (
+                          <option key={com} value={com}>
+                            {com}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {/* Visual 1-Tap Quick-Category Grid */}
+                  <div>
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <label className="text-xs font-extrabold text-ink">
+                        {isAr
+                          ? 'اختر نوع المشكل بضغطة واحدة:'
+                          : 'Touchez le type de problème :'}
+                      </label>
+                      {selectedDomain && (
+                        <span className="truncate text-xs font-bold text-primary">
+                          {selectedDomain.domaineAr}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {SCOOTER_QUICK_CATEGORIES.map((cat) => {
+                        const matched = matchQuickCategoryDomain(cat, domains);
+                        const Icon = renderQuickCategoryIcon(cat.icon);
+                        const active =
+                          matched && matched.ordre === selectedDomainOrder;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => {
+                              if (matched) handleDomainChange(matched.ordre);
+                            }}
+                            className={`flex min-h-[74px] items-center gap-2.5 rounded-2xl border p-3 text-start transition cursor-pointer ${
+                              active
+                                ? 'border-primary bg-primary/12 ring-2 ring-primary/30'
+                                : 'border-line bg-canvas-soft hover:border-primary/40'
+                            }`}
+                          >
+                            <span
+                              className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                                active
+                                  ? 'bg-primary text-white'
+                                  : 'bg-surface text-primary'
+                              }`}
+                            >
+                              <Icon className="h-5 w-5" />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-xs font-extrabold text-ink">
+                                {isAr ? cat.labelAr : cat.labelFr}
+                              </div>
+                              <div className="truncate text-[11px] font-medium text-muted">
+                                {isAr ? cat.labelFr : cat.labelAr}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Optional Full Taxonomy Toggle */}
+                  <div className="rounded-2xl border border-line bg-canvas-soft overflow-hidden">
                     <button
                       type="button"
-                      onClick={() => setBeforePreview(null)}
-                      aria-label="Retirer la photo"
-                      className="absolute end-2 top-2 inline-flex h-8 w-8 items-center justify-center rounded-full bg-ink/75 text-white hover:bg-ink cursor-pointer"
+                      onClick={() => setShowAllDomains((v) => !v)}
+                      className="flex min-h-12 w-full items-center justify-between gap-2 px-3.5 text-xs font-bold text-ink hover:bg-surface/60 cursor-pointer"
                     >
-                      <X className="h-4 w-4" />
+                      <span>
+                        {isAr
+                          ? 'نوع آخر (القائمة الكاملة)'
+                          : 'Autre catégorie (liste complète)'}
+                      </span>
+                      <ChevronDown
+                        className={`h-4 w-4 text-muted transition-transform ${
+                          showAllDomains ? 'rotate-180' : ''
+                        }`}
+                      />
                     </button>
-                  </div>
-                )}
-              </div>
 
-              {/* Instant GPS + Address */}
-              <div>
-                <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <label className="text-xs font-bold text-ink">
-                    Adresse / Repère précis
-                  </label>
-                  <button
-                    type="button"
-                    onClick={locateForCreate}
-                    disabled={createGpsBusy}
-                    className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-line bg-canvas-soft px-2.5 text-[11px] font-bold text-emerald hover:bg-surface cursor-pointer"
-                  >
-                    {createGpsBusy ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Crosshair className="h-3.5 w-3.5" />
-                    )}
-                    <span>{t('myPosition')}</span>
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  required
-                  readOnly={!canEditLocation}
-                  placeholder={
-                    canEditLocation
-                      ? 'Rue, cité, intersection…'
-                      : 'Rempli automatiquement via GPS (édition verrouillée)'
-                  }
-                  value={location}
-                  onChange={(e) => {
-                    if (canEditLocation) setLocation(e.target.value);
-                  }}
-                  className={`w-full min-h-11 rounded-xl border border-line px-3 text-sm text-ink placeholder:text-muted/70 focus:border-primary-bright focus:outline-none ${
-                    canEditLocation ? 'bg-surface' : 'bg-canvas-soft text-muted'
-                  }`}
-                />
-                {createGpsStatus && (
-                  <p className="mt-1 text-[11px] font-medium text-emerald">
-                    {createGpsStatus}
-                  </p>
-                )}
-                {canEditLocation && (
-                  <button
-                    type="button"
-                    onClick={() => setShowMapPicker((v) => !v)}
-                    className="mt-2 inline-flex min-h-9 items-center gap-1.5 text-xs font-semibold text-primary hover:underline cursor-pointer"
-                  >
-                    <MapIcon className="h-3.5 w-3.5" />
-                    <span>
-                      {showMapPicker
-                        ? 'Masquer la carte'
-                        : 'Ajuster manuellement sur la carte'}
-                    </span>
-                  </button>
-                )}
-              </div>
+                    {showAllDomains && selectedDomain && (
+                      <div className="space-y-2.5 border-t border-line p-3.5">
+                        <div>
+                          <label className="mb-1 block text-xs font-bold text-ink">
+                            {t('anomalyDomain')}
+                          </label>
+                          <select
+                            dir="rtl"
+                            value={selectedDomainOrder}
+                            onChange={(e) =>
+                              handleDomainChange(Number(e.target.value))
+                            }
+                            className="w-full min-h-12 rounded-xl border border-line bg-surface px-3 text-sm text-ink"
+                          >
+                            {groups.map((group) => (
+                              <optgroup key={group.ordre} label={group.labelAr}>
+                                {domains
+                                  .filter((d) => d.groupeOrdre === group.ordre)
+                                  .map((d) => (
+                                    <option key={d.ordre} value={d.ordre}>
+                                      {d.domaineAr}
+                                    </option>
+                                  ))}
+                              </optgroup>
+                            ))}
+                          </select>
+                        </div>
 
-              {canEditLocation && showMapPicker && (
-                <AnomalyLocationPicker
-                  value={{ coordinates: coords, placeId, street: location }}
-                  onChange={(next) => {
-                    setCoords(next.coordinates);
-                    setPlaceId(next.placeId);
-                    if (next.street !== undefined && next.street !== location) {
-                      setLocation(next.street);
-                    }
-                  }}
-                  optional
-                  compact
-                />
-              )}
-
-              {captureOrigin === 'reseaux_sociaux' && (
-                <div className="grid gap-2.5 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-ink">
-                      Page suivie
-                    </label>
-                    <select
-                      value={sourcePageId}
-                      onChange={(e) => setSourcePageId(e.target.value)}
-                      className="w-full min-h-11 rounded-xl border border-line bg-surface px-3 text-sm text-ink"
-                    >
-                      <option value="">-- Page source --</option>
-                      {socialPages.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} ({p.commune})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-ink">
-                      Lien publication
-                    </label>
-                    <input
-                      type="url"
-                      placeholder="https://..."
-                      value={sourceUrl}
-                      onChange={(e) => setSourceUrl(e.target.value)}
-                      className="w-full min-h-11 rounded-xl border border-line bg-surface px-3 text-sm text-ink"
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-ink">
-                    Circonscription
-                  </label>
-                  <select
-                    value={circId}
-                    onChange={(e) =>
-                      setCircId(e.target.value as CirconscriptionId)
-                    }
-                    className="w-full min-h-11 rounded-xl border border-line bg-surface px-3 text-sm text-ink"
-                  >
-                    {allowedCircs.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-ink">
-                    Commune
-                  </label>
-                  <select
-                    value={commune}
-                    onChange={(e) => setCommune(e.target.value)}
-                    className="w-full min-h-11 rounded-xl border border-line bg-surface px-3 text-sm text-ink"
-                  >
-                    {allowedCommunes.map((com) => (
-                      <option key={com} value={com}>
-                        {com}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {selectedDomain && (
-                <div className="grid gap-2.5 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-ink">
-                      {t('anomalyDomain')}
-                    </label>
-                    <select
-                      dir="rtl"
-                      value={selectedDomainOrder}
-                      onChange={(e) => handleDomainChange(Number(e.target.value))}
-                      className="w-full min-h-11 rounded-xl border border-line bg-surface px-3 text-sm text-ink"
-                    >
-                      {groups.map((group) => (
-                        <optgroup key={group.ordre} label={group.labelAr}>
-                          {domains
-                            .filter((d) => d.groupeOrdre === group.ordre)
-                            .map((d) => (
-                              <option key={d.ordre} value={d.ordre}>
-                                {d.domaineAr}
+                        <div>
+                          <label className="mb-1 block text-xs font-bold text-ink">
+                            {t('anomalyType')}
+                          </label>
+                          <select
+                            dir="rtl"
+                            value={selectedSubType?.ordre ?? 1}
+                            onChange={(e) =>
+                              setSelectedSubTypeOrder(Number(e.target.value))
+                            }
+                            className="w-full min-h-12 rounded-xl border border-line bg-surface px-3 text-sm text-ink"
+                          >
+                            {selectedDomain.types.map((type) => (
+                              <option key={type.ordre} value={type.ordre}>
+                                {type.labelAr}
                               </option>
                             ))}
-                        </optgroup>
-                      ))}
-                    </select>
+                          </select>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="mb-1 block text-xs font-bold text-ink">
+                              Priorité
+                            </label>
+                            <select
+                              value={priority}
+                              onChange={(e) =>
+                                setPriority(e.target.value as AnomalyPriority)
+                              }
+                              className="w-full min-h-12 rounded-xl border border-line bg-surface px-3 text-sm text-ink"
+                            >
+                              <option value="critique">Critique</option>
+                              <option value="haute">Haute</option>
+                              <option value="normale">Normale</option>
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="mb-1 block text-xs font-bold text-ink">
+                              EPIC
+                            </label>
+                            <select
+                              value={epic}
+                              onChange={(e) => setEpic(e.target.value as EpicCode)}
+                              className="w-full min-h-12 rounded-xl border border-line bg-surface px-3 text-sm text-ink"
+                            >
+                              {epics.map((ep) => (
+                                <option key={ep.code} value={ep.code}>
+                                  {ep.code}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-ink">
-                      {t('anomalyType')}
-                    </label>
-                    <select
-                      dir="rtl"
-                      value={selectedSubType?.ordre ?? 1}
-                      onChange={(e) =>
-                        setSelectedSubTypeOrder(Number(e.target.value))
-                      }
-                      className="w-full min-h-11 rounded-xl border border-line bg-surface px-3 text-sm text-ink"
+                  {/* Optional Social Link & Voice Note */}
+                  <div className="rounded-2xl border border-line bg-canvas-soft overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setShowSocialDetails((v) => !v)}
+                      className="flex min-h-12 w-full items-center justify-between gap-2 px-3.5 text-xs font-bold text-ink hover:bg-surface/60 cursor-pointer"
                     >
-                      {selectedDomain.types.map((type) => (
-                        <option key={type.ordre} value={type.ordre}>
-                          {type.labelAr}
-                        </option>
-                      ))}
-                    </select>
+                      <span>
+                        {isAr
+                          ? 'إضافة رابط صفحة أو ملاحظة (اختياري)'
+                          : 'Lien réseau social & note (optionnel)'}
+                      </span>
+                      <ChevronDown
+                        className={`h-4 w-4 text-muted transition-transform ${
+                          showSocialDetails ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+
+                    {showSocialDetails && (
+                      <div className="space-y-2.5 border-t border-line p-3.5">
+                        <div className="grid gap-2.5 sm:grid-cols-2">
+                          <div>
+                            <label className="mb-1 block text-xs font-bold text-ink">
+                              Page suivie
+                            </label>
+                            <select
+                              value={sourcePageId}
+                              onChange={(e) => setSourcePageId(e.target.value)}
+                              className="w-full min-h-12 rounded-xl border border-line bg-surface px-3 text-sm text-ink"
+                            >
+                              <option value="">-- Page source --</option>
+                              {socialPages.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name} ({p.commune})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-bold text-ink">
+                              Lien publication
+                            </label>
+                            <input
+                              type="url"
+                              placeholder="https://..."
+                              value={sourceUrl}
+                              onChange={(e) => setSourceUrl(e.target.value)}
+                              className="w-full min-h-12 rounded-xl border border-line bg-surface px-3 text-sm text-ink"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="mb-1 flex items-center justify-between gap-2">
+                            <label className="text-xs font-bold text-ink">
+                              {isAr ? 'ملاحظة قصيرة' : 'Note terrain'}
+                            </label>
+                            {createNotesVoice.supported && (
+                              <button
+                                type="button"
+                                onClick={
+                                  createNotesVoice.listening
+                                    ? createNotesVoice.stop
+                                    : createNotesVoice.start
+                                }
+                                className={`inline-flex min-h-9 items-center gap-1 rounded-lg px-2.5 text-xs font-bold cursor-pointer ${
+                                  createNotesVoice.listening
+                                    ? 'bg-ruby text-white'
+                                    : 'border border-line bg-surface text-primary'
+                                }`}
+                              >
+                                {createNotesVoice.listening ? (
+                                  <MicOff className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Mic className="h-3.5 w-3.5" />
+                                )}
+                                <span>
+                                  {createNotesVoice.listening
+                                    ? 'Stop'
+                                    : isAr
+                                      ? 'صوت'
+                                      : 'Dicter'}
+                                </span>
+                              </button>
+                            )}
+                          </div>
+                          <textarea
+                            rows={2}
+                            value={notes}
+                            onChange={(e) => setNotes(e.target.value)}
+                            placeholder="Volume estimé, accès camion…"
+                            className="w-full rounded-xl border border-line bg-surface p-3 text-sm text-ink placeholder:text-muted/70 focus:border-primary-bright focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
-                </div>
+                </>
               )}
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-ink">
-                    Priorité
-                  </label>
-                  <select
-                    value={priority}
-                    onChange={(e) =>
-                      setPriority(e.target.value as AnomalyPriority)
-                    }
-                    className="w-full min-h-11 rounded-xl border border-line bg-surface px-3 text-sm text-ink"
-                  >
-                    <option value="critique">Critique</option>
-                    <option value="haute">Haute</option>
-                    <option value="normale">Normale</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-ink">
-                    EPIC
-                  </label>
-                  <select
-                    value={epic}
-                    onChange={(e) => setEpic(e.target.value as EpicCode)}
-                    className="w-full min-h-11 rounded-xl border border-line bg-surface px-3 text-sm text-ink"
-                  >
-                    {epics.map((ep) => (
-                      <option key={ep.code} value={ep.code}>
-                        {ep.code}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-bold text-ink">
-                  Observations terrain
-                </label>
-                <textarea
-                  rows={2}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Volume estimé, accessibilité camion…"
-                  className="w-full rounded-xl border border-line bg-surface p-3 text-sm text-ink placeholder:text-muted/70 focus:border-primary-bright focus:outline-none"
-                />
-              </div>
             </div>
 
             <div className="border-t border-line bg-surface px-5 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
-              <button
-                type="button"
-                disabled={createBusy}
-                onClick={() => void submitNewAnomaly(false)}
-                className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald px-4 text-sm font-bold text-white shadow-sm hover:brightness-110 disabled:opacity-50 cursor-pointer"
-              >
-                {createBusy ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Send className="h-4 w-4" />
-                )}
-                <span>
-                  {createBusy
-                    ? t('loading')
-                    : captureOrigin === 'reseaux_sociaux' &&
-                        (!coords || !beforePreview)
-                      ? "Enregistrer l'interception"
-                      : 'Enregistrer le signalement'}
-                </span>
-              </button>
+              {createStep === 1 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!commune || !location.trim()) {
+                      setCreateError(
+                        isAr
+                          ? 'يرجى تحديد البلدية والموقع أو الضغط على زر GPS.'
+                          : 'Renseignez le lieu ou touchez « Ma position GPS actuelle ».'
+                      );
+                      return;
+                    }
+                    setCreateError(null);
+                    setCreateStep(2);
+                  }}
+                  className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-extrabold text-white shadow-sm hover:brightness-110 cursor-pointer"
+                >
+                  <span>
+                    {isAr
+                      ? 'التالي : اختيار نوع المشكل'
+                      : 'Suivant : Choisir le problème'}
+                  </span>
+                  {isAr ? (
+                    <ChevronLeft className="h-5 w-5" />
+                  ) : (
+                    <ChevronRight className="h-5 w-5" />
+                  )}
+                </button>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCreateStep(1)}
+                    className="inline-flex min-h-12 items-center justify-center gap-1 rounded-xl border border-line bg-canvas-soft px-4 text-sm font-bold text-ink hover:bg-surface cursor-pointer"
+                  >
+                    {isAr ? (
+                      <ChevronRight className="h-4 w-4" />
+                    ) : (
+                      <ChevronLeft className="h-4 w-4" />
+                    )}
+                    <span>{isAr ? 'رجوع' : 'Retour'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={createBusy}
+                    onClick={() => void submitNewAnomaly(false)}
+                    className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald px-4 text-sm font-extrabold text-white shadow-sm hover:brightness-110 disabled:opacity-50 cursor-pointer"
+                  >
+                    {createBusy ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Send className="h-4 w-4" />
+                    )}
+                    <span>
+                      {createBusy
+                        ? t('loading')
+                        : isAr
+                          ? 'إرسال التبليغ ✓'
+                          : 'Envoyer le signalement ✓'}
+                    </span>
+                  </button>
+                </div>
+              )}
             </div>
           </motion.div>
         </div>
@@ -2510,6 +3136,75 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
             </div>
 
             <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+              {/* Clear Visual Journey Bar (2 steps direct by default, 3 steps if Chef validation enabled) */}
+              {(() => {
+                const showChefStep =
+                  Boolean(settings?.validationRequired) ||
+                  selectedAnomaly.validationStatus === 'en_attente' ||
+                  selectedAnomaly.validationStatus === 'rejete';
+                return (
+                  <div
+                    className={`grid gap-1.5 rounded-2xl border border-line bg-canvas-soft p-2 text-center text-[11px] font-bold ${
+                      showChefStep ? 'grid-cols-3' : 'grid-cols-2'
+                    }`}
+                  >
+                    <div
+                      className={`rounded-xl px-2 py-2 ${
+                        (selectedAnomaly.reportNature ?? 'signalement') !==
+                          'interception' || selectedAnomaly.status === 'treated'
+                          ? 'bg-emerald/15 text-emerald'
+                          : 'bg-amber/20 text-amber'
+                      }`}
+                    >
+                      {isAr ? '1. صورة قبل' : '1. Photo avant'}
+                    </div>
+                    <div
+                      className={`rounded-xl px-2 py-2 ${
+                        selectedAnomaly.status === 'treated'
+                          ? showChefStep
+                            ? 'bg-emerald/15 text-emerald'
+                            : 'bg-emerald text-white'
+                          : (selectedAnomaly.reportNature ?? 'signalement') !==
+                              'interception'
+                            ? 'bg-primary/15 text-primary'
+                            : 'text-muted'
+                      }`}
+                    >
+                      {!showChefStep && selectedAnomaly.status === 'treated'
+                        ? isAr
+                          ? '2. منتهي ومعتمد ✓'
+                          : '2. Clôturé & validé ✓'
+                        : isAr
+                          ? '2. صورة بعد'
+                          : '2. Photo après'}
+                    </div>
+                    {showChefStep && (
+                      <div
+                        className={`rounded-xl px-2 py-2 ${
+                          selectedAnomaly.validationStatus === 'valide'
+                            ? 'bg-emerald text-white'
+                            : selectedAnomaly.validationStatus === 'rejete'
+                              ? 'bg-ruby/15 text-ruby'
+                              : 'text-muted'
+                        }`}
+                      >
+                        {selectedAnomaly.validationStatus === 'valide'
+                          ? isAr
+                            ? '3. مقبول ✓'
+                            : '3. Validé ✓'
+                          : selectedAnomaly.validationStatus === 'rejete'
+                            ? isAr
+                              ? '3. مرفوض'
+                              : '3. À refaire'
+                            : isAr
+                              ? '3. المصادقة'
+                              : '3. Chef'}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               {selectedAnomaly.validationStatus === 'rejete' && (
                 <div className="flex items-start gap-2 rounded-xl border border-ruby/30 bg-ruby/10 p-3 text-xs text-ruby">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -2602,7 +3297,11 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
               {/* Action Controls: 2-Step Guided Workflow (Zero En cours / Démarrer) */}
               {selectedAnomaly.validationStatus === 'valide' ? (
                 <div className="rounded-xl border border-emerald/30 bg-emerald/10 p-3 text-xs font-semibold text-emerald">
-                  Anomalie validée par le Chef de Section — dossier verrouillé.
+                  {selectedAnomaly.validatedByName
+                    ? `Anomalie validée par ${selectedAnomaly.validatedByName} — dossier clôturé.`
+                    : isAr
+                      ? 'تمت المعالجة والاعتماد مباشرة — الملف مغلق ✓'
+                      : 'Anomalie traitée et validée directement — dossier clôturé ✓'}
                 </div>
               ) : (selectedAnomaly.reportNature ?? 'signalement') ===
                   'interception' && selectedAnomaly.status !== 'treated' ? (
@@ -2814,35 +3513,106 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     </button>
                   )}
 
-                  <input
-                    type="text"
-                    placeholder="Commentaire d'intervention (optionnel)…"
-                    value={statusComment}
-                    onChange={(e) => setStatusComment(e.target.value)}
-                    className="w-full min-h-11 rounded-xl border border-line bg-surface px-3 text-sm text-ink placeholder:text-muted/70 focus:border-primary-bright focus:outline-none"
-                  />
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-ink">
+                        {isAr ? 'رسالة سريعة (اختياري):' : 'Message rapide (sans taper) :'}
+                      </span>
+                      {treatCommentVoice.supported && (
+                        <button
+                          type="button"
+                          onClick={
+                            treatCommentVoice.listening
+                              ? treatCommentVoice.stop
+                              : treatCommentVoice.start
+                          }
+                          className={`inline-flex min-h-9 items-center gap-1 rounded-lg px-2.5 text-xs font-bold cursor-pointer ${
+                            treatCommentVoice.listening
+                              ? 'bg-ruby text-white'
+                              : 'border border-line bg-surface text-primary'
+                          }`}
+                        >
+                          {treatCommentVoice.listening ? (
+                            <MicOff className="h-3.5 w-3.5" />
+                          ) : (
+                            <Mic className="h-3.5 w-3.5" />
+                          )}
+                          <span>
+                            {treatCommentVoice.listening
+                              ? 'Stop'
+                              : isAr
+                                ? 'صوت'
+                                : 'Dicter'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {QUICK_TREATMENT_PRESETS.map((preset) => {
+                        const text = isAr ? preset.labelAr : preset.labelFr;
+                        const active = statusComment === text;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() =>
+                              setStatusComment(active ? '' : text)
+                            }
+                            className={`min-h-10 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                              active
+                                ? 'border-emerald bg-emerald text-white'
+                                : 'border-line bg-surface text-ink hover:border-primary/40'
+                            }`}
+                          >
+                            {text}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <input
+                      type="text"
+                      placeholder={
+                        isAr
+                          ? 'أو اكتب ملاحظة قصيرة…'
+                          : 'Ou écrire une note courte (optionnel)…'
+                      }
+                      value={statusComment}
+                      onChange={(e) => setStatusComment(e.target.value)}
+                      className="w-full min-h-12 rounded-xl border border-line bg-surface px-3.5 text-sm text-ink placeholder:text-muted/70 focus:border-primary-bright focus:outline-none"
+                    />
+                  </div>
 
                   <button
                     type="button"
                     disabled={actionBusy}
                     onClick={() => void handleStatusUpdate('treated')}
-                    className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald px-4 text-xs font-bold text-white shadow-sm hover:brightness-110 disabled:opacity-50 cursor-pointer"
+                    className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald px-4 text-sm font-extrabold text-white shadow-sm hover:brightness-110 disabled:opacity-50 cursor-pointer"
                   >
                     {actionBusy ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
                       <CheckCircle2 className="h-4 w-4" />
                     )}
-                    <span>Valider le traitement (Photo APRÈS)</span>
+                    <span>
+                      {isAr
+                        ? 'تأكيد وإنهاء المهمة ✓'
+                        : 'Terminer et envoyer (Photo APRÈS) ✓'}
+                    </span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setExpertTreatmentId(selectedAnomaly.id)}
-                    className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-ink hover:bg-canvas-soft cursor-pointer"
+                    className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3 text-xs font-bold text-ink hover:bg-canvas-soft cursor-pointer"
                   >
                     <MapIcon className="h-4 w-4 text-primary" />
-                    <span>Ouvrir avec carte GPS + photo APRÈS</span>
+                    <span>
+                      {isAr
+                        ? 'فتح الخريطة + تعديل الموقع'
+                        : 'Ouvrir avec carte GPS + photo APRÈS'}
+                    </span>
                   </button>
                 </div>
               )}
@@ -2889,13 +3659,20 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
         </div>
       )}
 
+      <ScooterGuideModal
+        open={showGuide}
+        onClose={() => setShowGuide(false)}
+      />
+
       <FieldTreatmentModal
         record={expertTreatmentRecord}
         onClose={() => setExpertTreatmentId(null)}
         onSaved={async () => {
           await onRefresh();
           setActionMsg(
-            'Traitement enregistré : photo APRÈS, localisation et rue détectée.'
+            isAr
+              ? 'تم تسجيل المعالجة بنجاح.'
+              : 'Traitement enregistré : photo APRÈS, localisation et rue détectée.'
           );
         }}
       />

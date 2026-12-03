@@ -25,6 +25,9 @@ import { saveDataUrlAsPhotoFile } from '../photos';
 import {
   ALL_CIRCONSCRIPTION_IDS,
   CIRCONSCRIPTIONS,
+  formatTodayFr,
+  getCurrentWeekId,
+  getWeekIdForDate,
   isValidCommuneInCirc,
   LEGACY_COMMUNE_MAP,
   normalizeEpicCode,
@@ -1710,7 +1713,12 @@ export function createAdminRouter(db: AppDatabase): Router {
           [
             String(item.id),
             String(item.reference),
-            String(item.week || 'S48'),
+            String(
+              item.week ||
+                (item.reportedAt
+                  ? getWeekIdForDate(String(item.reportedAt))
+                  : getCurrentWeekId())
+            ),
             circonscription,
             commune,
             String(item.type || 'dechets_menagers'),
@@ -1724,7 +1732,7 @@ export function createAdminRouter(db: AppDatabase): Router {
             item.status === 'treated' || item.status === 'in_progress'
               ? item.status
               : 'untreated',
-            String(item.reportedAt || '28/11/2026'),
+            String(item.reportedAt || formatTodayFr()),
             item.resolvedAt ? String(item.resolvedAt) : null,
             String(item.location || commune),
             String(item.notes || ''),

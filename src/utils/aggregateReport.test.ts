@@ -4,10 +4,18 @@ import { buildInitialAnomalies } from '../data/anomaliesData';
 import {
   computeReportForDateRange,
   filterRecordsByDateRange,
+  getCalendarPresetRange,
   getPresetDateRange,
   parseFrDateToIso,
   sortBreakdownRows,
 } from './aggregateReport';
+import {
+  getCalendarWeeks,
+  getCurrentWeekId,
+  getWeekIdForDate,
+  getWeekMeta,
+  isValidWeekId,
+} from './weekCalendar';
 
 test('parseFrDateToIso converts DD/MM/YYYY and preserves ISO dates', () => {
   assert.equal(parseFrDateToIso('29/11/2026'), '2026-11-29');
@@ -71,4 +79,49 @@ test('in_progress status is counted separately without altering treatment rate o
   assert.equal(report.treated + report.untreated, report.total);
   assert.equal(report.rate, 25);
 });
+
+test('dynamic calendar engine handles 03/12/2026 (S49), future weeks, and live presets', () => {
+  const ref = new Date(2026, 11, 3, 12, 0, 0); // Dec 3, 2026 local
+  assert.equal(getCurrentWeekId(ref), 'S49');
+  assert.equal(getWeekIdForDate('03/12/2026'), 'S49');
+  assert.equal(getWeekIdForDate('2026-11-29'), 'S49');
+  assert.equal(getWeekIdForDate('2026-11-28'), 'S48');
+  assert.equal(getWeekIdForDate('2026-12-06'), 'S50');
+  assert.equal(getWeekIdForDate('2027-01-04'), '2027-S01');
+
+  assert.equal(isValidWeekId('S49'), true);
+  assert.equal(isValidWeekId('2027-S01'), true);
+  assert.equal(isValidWeekId('INVALID'), false);
+
+  const s49 = getWeekMeta('S49', ref);
+  assert.equal(s49.periodLabel, '29/11/2026 → 05/12/2026');
+  assert.equal(s49.previousWeekId, 'S48');
+  assert.equal(s49.isCurrent, true);
+  assert.equal(s49.consolidatedDate, '03/12/2026');
+
+  const weeks = getCalendarWeeks(ref);
+  assert.deepEqual(
+    weeks.map((w) => w.id),
+    ['S49', 'S48', 'S47', 'S46']
+  );
+
+  const all = buildInitialAnomalies();
+  assert.deepEqual(getCalendarPresetRange('today', all, ref), {
+    dateFrom: '2026-12-03',
+    dateTo: '2026-12-03',
+  });
+  assert.deepEqual(getCalendarPresetRange('last_7_days', all, ref), {
+    dateFrom: '2026-11-27',
+    dateTo: '2026-12-03',
+  });
+  assert.deepEqual(getCalendarPresetRange('current_month', all, ref), {
+    dateFrom: '2026-12-01',
+    dateTo: '2026-12-03',
+  });
+  assert.deepEqual(getCalendarPresetRange('previous_month', all, ref), {
+    dateFrom: '2026-11-01',
+    dateTo: '2026-11-30',
+  });
+});
+
 

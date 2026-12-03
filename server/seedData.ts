@@ -455,10 +455,10 @@ export async function seedDemoDataset(
           circonscription: 'sidi_mhamed' as CirconscriptionId,
           commune: 'Alger-Centre',
           status: 'treated' as const,
-          validationStatus: 'en_attente' as const,
+          validationStatus: 'valide' as const,
           location: 'Rue Didouche Mourad, face n°42, Alger-Centre',
           notes:
-            'Dépôt évacué et trottoir nettoyé par équipe NETCOM — en attente validation chef.',
+            'Dépôt évacué et trottoir nettoyé par équipe NETCOM — validé directement.',
           lat: 36.7689,
           lng: 3.0525,
           withAfter: true,

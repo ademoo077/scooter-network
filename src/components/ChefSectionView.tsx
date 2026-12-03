@@ -196,7 +196,7 @@ export const ChefSectionView: React.FC<ChefSectionViewProps> = ({
               Chef de Section · {user?.sectionName || 'Section'}
             </p>
             <h2 className="text-lg font-bold text-slate-900">
-              Supervision & Validation Terrain
+              Supervision Section &amp; Équipe Terrain
             </h2>
             <p className="text-xs text-slate-600">
               Périmètre : {scope?.circonscriptions.length || 0} circonscription(s) ·{' '}
@@ -241,7 +241,7 @@ export const ChefSectionView: React.FC<ChefSectionViewProps> = ({
 
           {pendingValidations.length === 0 ? (
             <p className="rounded-xl bg-slate-50 p-6 text-center text-xs text-slate-500">
-              Aucun traitement en attente de validation dans votre section.
+              Aucun dossier en attente. Les traitements scooter sont validés directement sans étape Chef de Section.
             </p>
           ) : (
             <div className="space-y-2 max-h-[480px] overflow-y-auto pr-1">

@@ -14,7 +14,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { CIRCONSCRIPTIONS, WEEKS } from '../data/anomaliesData';
+import { CIRCONSCRIPTIONS } from '../data/anomaliesData';
 import {
   getSuggestedPriorityForDomain,
   resolveEpicForDomainAndCirc,
@@ -33,6 +33,7 @@ import {
   SocialPlatform,
   WeekId,
 } from '../types/anomaly';
+import { formatIsoToFr } from '../utils/aggregateReport';
 import {
   extractExifGps,
   readImageAsCompressedDataUrl,
@@ -46,6 +47,13 @@ import {
   reverseGeocodeOsm,
   searchOsmPlaces,
 } from '../utils/osm';
+import {
+  getCalendarWeeks,
+  getCurrentWeekId,
+  getTodayIso,
+  getWeekIdForDate,
+  getWeekMeta,
+} from '../utils/weekCalendar';
 import { OsMap, OsMapHandle, OsmTileLayer, OsMapMarker } from './OsMap';
 
 export interface AnomalyModalPrefill {
@@ -90,7 +98,9 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
     [allowedCirconscriptions]
   );
 
-  const [week, setWeek] = useState<WeekId>(defaultWeek);
+  const availableWeeks = useMemo(() => getCalendarWeeks(), [isOpen]);
+  const [week, setWeek] = useState<WeekId>(defaultWeek || getCurrentWeekId());
+  const [reportedAtIso, setReportedAtIso] = useState<string>(() => getTodayIso());
   const [circonscription, setCirconscription] = useState<CirconscriptionId>(
     availableCircs[0]?.id ?? 'sidi_mhamed'
   );
@@ -125,7 +135,23 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
   const mapRef = React.useRef<OsMapHandle | null>(null);
 
   useEffect(() => {
-    setWeek(defaultWeek);
+    if (!isOpen) return;
+    const todayIso = getTodayIso();
+    const targetWeek = defaultWeek || getCurrentWeekId();
+    const meta = getWeekMeta(targetWeek);
+    setWeek(targetWeek);
+    if (
+      meta.startDate &&
+      meta.endDate &&
+      todayIso >= meta.startDate &&
+      todayIso <= meta.endDate
+    ) {
+      setReportedAtIso(todayIso);
+    } else if (meta.endDate) {
+      setReportedAtIso(meta.endDate < todayIso ? meta.endDate : todayIso);
+    } else {
+      setReportedAtIso(todayIso);
+    }
   }, [defaultWeek, isOpen]);
 
   useEffect(() => {
@@ -291,7 +317,7 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
   if (!isOpen) return null;
 
   const activeCirc = CIRCONSCRIPTIONS.find((c) => c.id === circonscription)!;
-  const weekMeta = WEEKS.find((w) => w.id === week)!;
+  const weekMeta = getWeekMeta(week);
   const selectedEpicMeta = epics.find((ep) => ep.code === epic) ?? epics[0];
 
   const isOutOfScope =
@@ -529,6 +555,8 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
     const effectiveStatus: AnomalyStatus =
       reportNature === 'interception' ? 'untreated' : status;
 
+    const formattedDate = formatIsoToFr(reportedAtIso || getTodayIso());
+
     onCreate({
       week,
       circonscription,
@@ -542,9 +570,11 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
       priority,
       epic,
       status: effectiveStatus,
-      reportedAt: weekMeta.consolidatedDate,
+      reportedAt: formattedDate || weekMeta.consolidatedDate,
       resolvedAt:
-        effectiveStatus === 'treated' ? weekMeta.consolidatedDate : undefined,
+        effectiveStatus === 'treated'
+          ? formattedDate || weekMeta.consolidatedDate
+          : undefined,
       location: finalLocation.includes(commune)
         ? finalLocation
         : `${finalLocation}, ${commune}`,
@@ -616,19 +646,60 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Date du signalement
+              </label>
+              <input
+                type="date"
+                value={reportedAtIso}
+                onChange={(e) => {
+                  const nextIso = e.target.value;
+                  setReportedAtIso(nextIso);
+                  if (nextIso) {
+                    setWeek(getWeekIdForDate(nextIso));
+                  }
+                }}
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]"
+              />
+            </div>
+
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Semaine de suivi
               </label>
               <select
                 value={week}
-                onChange={(e) => setWeek(e.target.value as WeekId)}
+                onChange={(e) => {
+                  const nextWeek = e.target.value as WeekId;
+                  setWeek(nextWeek);
+                  const nextMeta = getWeekMeta(nextWeek);
+                  const todayIso = getTodayIso();
+                  if (
+                    nextMeta.startDate &&
+                    nextMeta.endDate &&
+                    (reportedAtIso < nextMeta.startDate ||
+                      reportedAtIso > nextMeta.endDate)
+                  ) {
+                    setReportedAtIso(
+                      todayIso >= nextMeta.startDate && todayIso <= nextMeta.endDate
+                        ? todayIso
+                        : nextMeta.endDate < todayIso
+                          ? nextMeta.endDate
+                          : nextMeta.startDate
+                    );
+                  }
+                }}
                 className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]"
               >
-                {WEEKS.map((w) => (
+                {(availableWeeks.some((w) => w.id === week)
+                  ? availableWeeks
+                  : [weekMeta, ...availableWeeks]
+                ).map((w) => (
                   <option key={w.id} value={w.id}>
                     {w.id} · {w.periodLabel}
+                    {w.isCurrent ? ' (En cours)' : ''}
                   </option>
                 ))}
               </select>

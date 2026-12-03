@@ -24,6 +24,7 @@ import {
   formatTreatmentDateTime,
   formatTreatmentRole,
 } from '../utils/treatmentFormat';
+import { resolveRecordDomainMeta } from '../utils/aggregateReport';
 
 interface DrilldownDrawerProps {
   filter: FilterDimension | null;
@@ -71,6 +72,12 @@ export const DrilldownDrawer: React.FC<DrilldownDrawerProps> = ({
   const matching = anomalies.filter((item) => {
     if (filter.kind === 'circonscription') return item.circonscription === filter.value;
     if (filter.kind === 'type') return item.type === filter.value;
+    if (filter.kind === 'domain') return resolveRecordDomainMeta(item).ordre === filter.value;
+    if (filter.kind === 'group') return resolveRecordDomainMeta(item).groupeOrdre === filter.value;
+    if (filter.kind === 'subtype') {
+      const dom = resolveRecordDomainMeta(item);
+      return `${dom.ordre}::${dom.subTypeAr}` === filter.value;
+    }
     if (filter.kind === 'epic') return item.epic === filter.value;
     return item.status === filter.value;
   });

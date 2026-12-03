@@ -1,4 +1,4 @@
-export type WeekId = 'S48' | 'S47' | 'S46';
+export type WeekId = string;
 
 export type AnomalyStatus = 'untreated' | 'in_progress' | 'treated';
 
@@ -109,6 +109,10 @@ export interface WeekMeta {
   id: WeekId;
   label: string;
   periodLabel: string;
+  shortPeriodLabel?: string;
+  startDate?: string;
+  endDate?: string;
+  isCurrent?: boolean;
   consolidatedDate: string;
   previousWeekId: WeekId | null;
   previousWeekLabel: string | null;
@@ -151,6 +155,28 @@ export interface PhotoRecord {
 export interface AnomalyEventRecord {
   id: number;
   anomalyId: string;
+  userId?: number | null;
+  userName?: string | null;
+  userRole?: UserRole | null;
+  event: string;
+  fromValue?: string | null;
+  toValue?: string | null;
+  comment?: string | null;
+  createdAt: string;
+}
+
+export interface TreatmentHistoryItem {
+  id: number;
+  anomalyId: string;
+  reference: string;
+  circonscription: CirconscriptionId;
+  commune: string;
+  location: string;
+  domaineAr?: string | null;
+  subTypeAr?: string | null;
+  epic: EpicCode;
+  status: AnomalyStatus;
+  reportNature?: ReportNature;
   userId?: number | null;
   userName?: string | null;
   userRole?: UserRole | null;
@@ -344,6 +370,26 @@ export type ReportSectionKey =
 
 export type DateRangeMode = 'week' | 'custom_dates';
 
+export type TypeBreakdownLevel = 'macro' | 'domain' | 'group' | 'subtype';
+
+export type SectionDisplayLayout =
+  | 'split'
+  | 'stacked'
+  | 'table_only'
+  | 'chart_only';
+
+export type ReportFontFamily = 'sans' | 'editorial' | 'mono';
+
+export interface VisibleKpiKeys {
+  total: boolean;
+  treated: boolean;
+  untreated: boolean;
+  rate: boolean;
+  social: boolean;
+  photos: boolean;
+  critical: boolean;
+}
+
 export interface ChartSelectionConfig {
   circonscriptions: CircEpicChartType;
   types: TypeChartType;
@@ -364,12 +410,31 @@ export interface ReportAppearanceConfig {
   footerLeftText: string;
   density: 'comfortable' | 'compact';
   cornerStyle: 'rounded' | 'sharp';
+  fontFamily: ReportFontFamily;
+  fontScale: 'sm' | 'md' | 'lg';
+  showWilayaLogo: boolean;
+  showHeroBanner: boolean;
+  showNarrativeSummary: boolean;
   showSectionNumbers: boolean;
   showDeltas: boolean;
   showTauxColumn: boolean;
+  showUntreatedColumn: boolean;
+  showProgressBars: boolean;
+  hideZeroRows: boolean;
+  maxRowsPerTable: number;
   showCharts: boolean;
   showHeaderBanner: boolean;
   showFooter: boolean;
+  sectionTitles: Partial<Record<ReportSectionKey, string>>;
+  sectionLayouts: Partial<Record<ReportSectionKey, SectionDisplayLayout>>;
+  visibleKpis: VisibleKpiKeys;
+  showCustomNote: boolean;
+  customNoteTitle: string;
+  customNoteBody: string;
+  customNotePosition: 'top' | 'bottom';
+  showSignatureBlock: boolean;
+  signatureLeftLabel: string;
+  signatureRightLabel: string;
 }
 
 export interface WeeklyAiSummaryResponse {
@@ -402,6 +467,10 @@ export interface SynthesisCustomConfig {
   circonscriptions: CirconscriptionId[];
   communes: string[];
   groupes: number[];
+  domaines: number[];
+  macroTypes: AnomalyTypeId[];
+  typeBreakdownLevel: TypeBreakdownLevel;
+  typesSectionOnlyDomaines: number[];
   epics: EpicCode[];
   priorities: AnomalyPriority[];
   statuses: AnomalyStatus[];
@@ -422,6 +491,14 @@ export interface SynthesisCustomConfig {
   statsConfig: StatsConfigState;
 }
 
+export interface SynthesisPreset {
+  id: string;
+  name: string;
+  description?: string;
+  updatedAt: string;
+  config: SynthesisCustomConfig;
+}
+
 export interface BreakdownRow<T extends string = string> {
   key: T;
   label: string;
@@ -439,6 +516,9 @@ export interface BreakdownRow<T extends string = string> {
 export type FilterDimension =
   | { kind: 'circonscription'; value: CirconscriptionId; title: string }
   | { kind: 'type'; value: AnomalyTypeId; title: string }
+  | { kind: 'domain'; value: number; title: string }
+  | { kind: 'group'; value: number; title: string }
+  | { kind: 'subtype'; value: string; title: string }
   | { kind: 'epic'; value: EpicCode; title: string }
   | { kind: 'status'; value: AnomalyStatus; title: string };
 

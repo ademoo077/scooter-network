@@ -3,14 +3,16 @@ import {
   Camera,
   CheckCircle2,
   Crosshair,
-  Layers,
   Loader2,
   MapPin,
+  Mic,
+  MicOff,
   Navigation,
   Search,
-  Wrench,
   X,
 } from 'lucide-react';
+import { useI18n } from '../i18n';
+import { useVoiceDictation } from '../hooks/useVoiceDictation';
 import { AnomalyRecord } from '../types/anomaly';
 import { api, ApiError } from '../utils/api';
 import { dataUrlToBlob, readImageAsCompressedDataUrl } from '../utils/imageUpload';
@@ -22,6 +24,7 @@ import {
   reverseGeocodeOsm,
   searchOsmPlaces,
 } from '../utils/osm';
+import { QUICK_TREATMENT_PRESETS } from './scooter/scooterQuickHelpers';
 import { OsMap, OsMapHandle, OsMapMarker, OsmTileLayer } from './OsMap';
 import { Badge, Button, Modal } from './ui';
 
@@ -32,13 +35,15 @@ interface FieldTreatmentModalProps {
 }
 
 const inputClass =
-  'w-full min-h-10 rounded-[var(--radius-control)] border border-line bg-surface px-3 text-xs text-ink placeholder:text-muted/70 focus:border-primary-bright focus:outline-none focus:ring-2 focus:ring-primary-bright/20';
+  'w-full min-h-12 rounded-xl border border-line bg-surface px-3.5 text-sm text-ink placeholder:text-muted/70 focus:border-primary-bright focus:outline-none focus:ring-2 focus:ring-primary-bright/20';
 
 export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
   record,
   onClose,
   onSaved,
 }) => {
+  const { lang } = useI18n();
+  const isAr = lang === 'ar';
   const mapRef = useRef<OsMapHandle | null>(null);
 
   const [photoAfter, setPhotoAfter] = useState('');
@@ -53,9 +58,15 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
   const [mapSearch, setMapSearch] = useState('');
   const [mapSuggestions, setMapSuggestions] = useState<OsmSearchResult[]>([]);
   const [mapStatus, setMapStatus] = useState<string | null>(null);
+  const [showMapAdjust, setShowMapAdjust] = useState(false);
   const [geocoding, setGeocoding] = useState(false);
+  const [gpsBusy, setGpsBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const voice = useVoiceDictation(lang, (spoken) => {
+    setComment((prev) => (prev.trim() ? `${prev.trim()} · ${spoken}` : spoken));
+  });
 
   useEffect(() => {
     if (!record) return;
@@ -67,6 +78,7 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
     setMapStatus(null);
     setMapSuggestions([]);
     setMapSearch('');
+    setShowMapAdjust(!record.coordinates);
     setError(null);
   }, [record]);
 
@@ -115,7 +127,9 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
     setPlaceId(`osm:${lat.toFixed(6)},${lng.toFixed(6)}`);
     setError(null);
     setGeocoding(true);
-    setMapStatus('Position sélectionnée · lecture automatique de la rue...');
+    setMapStatus(
+      isAr ? 'تم تحديد الموقع · قراءة اسم الشارع…' : 'Position prête · lecture de la rue…'
+    );
     try {
       const reverse = await reverseGeocodeOsm(lat, lng);
       const detected = formatOsmStreet(reverse);
@@ -124,13 +138,19 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
       }
       setMapStatus(
         detected
-          ? `Rue détectée : ${detected}${autoFillStreet ? ' (champ mis à jour)' : ''}`
-          : 'Position enregistrée — rue introuvable, saisissez-la manuellement.'
+          ? isAr
+            ? `تم العثور على الشارع: ${detected}`
+            : `Rue trouvée : ${detected}`
+          : isAr
+            ? 'تم تسجيل الموقع — يمكنك كتابة اسم الشارع.'
+            : 'Position enregistrée — précisez le lieu si besoin.'
       );
       void displayNameHint;
     } catch {
       setMapStatus(
-        'Position enregistrée — rue introuvable, saisissez-la manuellement.'
+        isAr
+          ? 'تم تسجيل الموقع بنجاح.'
+          : 'Position enregistrée.'
       );
     } finally {
       setGeocoding(false);
@@ -139,7 +159,11 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
 
   const handleMapPick = (lat: number, lng: number) => {
     if (!isInAlgiers({ lat, lng })) {
-      setMapStatus('Point refusé : la position doit être dans la Wilaya d’Alger (16).');
+      setMapStatus(
+        isAr
+          ? 'النقطة خارج ولاية الجزائر (16).'
+          : 'Point refusé : doit être dans la Wilaya d’Alger (16).'
+      );
       return;
     }
     void applyPosition(lat, lng);
@@ -154,21 +178,36 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
 
   const handleGeolocation = () => {
     if (!navigator.geolocation) {
-      setMapStatus('Géolocalisation non disponible sur cet appareil.');
+      setMapStatus(
+        isAr ? 'GPS غير متوفر في هذا الهاتف.' : 'GPS indisponible sur cet appareil.'
+      );
       return;
     }
-    setMapStatus('Lecture de votre position GPS...');
+    setGpsBusy(true);
+    setMapStatus(isAr ? 'جاري البحث عن موقعك…' : 'Recherche de votre position GPS…');
     navigator.geolocation.getCurrentPosition(
       (position) => {
+        setGpsBusy(false);
         const { latitude, longitude } = position.coords;
         if (!isInAlgiers({ lat: latitude, lng: longitude })) {
-          setMapStatus('Position hors de la Wilaya d’Alger (16).');
+          setMapStatus(
+            isAr
+              ? 'موقعك خارج ولاية الجزائر (16).'
+              : 'Position hors de la Wilaya d’Alger (16).'
+          );
           return;
         }
         mapRef.current?.panTo(latitude, longitude, 17);
         void applyPosition(latitude, longitude);
       },
-      () => setMapStatus('Position GPS refusée ou indisponible.'),
+      () => {
+        setGpsBusy(false);
+        setMapStatus(
+          isAr
+            ? 'تعذر الوصول إلى GPS. فعّل الموقع في الهاتف.'
+            : 'GPS refusé ou indisponible. Vérifiez le GPS du téléphone.'
+        );
+      },
       { enableHighAccuracy: true, timeout: 10000 }
     );
   };
@@ -190,7 +229,11 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
     setError(null);
     try {
       if (markTreated && !photoAfter) {
-        setError('Ajoutez la photo APRÈS traitement avant de clôturer le dossier.');
+        setError(
+          isAr
+            ? 'يرجى التقاط صورة "بعد" قبل إنهاء المهمة.'
+            : 'Prenez d’abord la photo APRÈS nettoyage pour terminer.'
+        );
         setBusy(false);
         return;
       }
@@ -238,7 +281,9 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
       setError(
         err instanceof ApiError
           ? err.message
-          : 'Impossible d’enregistrer le traitement.'
+          : isAr
+            ? 'تعذر الحفظ. حاول مجدداً.'
+            : 'Impossible d’enregistrer le traitement.'
       );
     } finally {
       setBusy(false);
@@ -249,82 +294,124 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
     <Modal
       open
       onClose={onClose}
-      title={`Traitement expert · ${record.reference}`}
+      title={
+        isAr
+          ? `إنهاء المهمة · ${record.reference}`
+          : `Clôturer la mission · ${record.reference}`
+      }
       maxWidth="max-w-4xl"
       footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
-            Annuler
+        <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+          <Button
+            variant="ghost"
+            onClick={onClose}
+            disabled={busy}
+            className="min-h-12 w-full sm:w-auto"
+          >
+            {isAr ? 'إلغاء' : 'Annuler'}
           </Button>
           <Button
             variant="secondary"
             onClick={() => void save(false)}
             disabled={busy}
+            className="min-h-12 w-full sm:w-auto"
           >
             <MapPin className="h-4 w-4" strokeWidth={1.75} />
-            Enregistrer la position
+            {isAr ? 'حفظ الموقع فقط' : 'Position seule'}
           </Button>
           <Button
             variant="primary"
             onClick={() => void save(true)}
             disabled={busy}
+            className="min-h-12 w-full bg-emerald hover:brightness-110 sm:w-auto"
           >
             {busy ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
-              <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} />
+              <CheckCircle2 className="h-4 w-4" strokeWidth={2} />
             )}
-            Valider le traitement
+            {isAr ? 'تأكيد وإنهاء ✓' : 'Terminer et envoyer ✓'}
           </Button>
-        </>
+        </div>
       }
     >
       <div className="max-h-[72vh] space-y-4 overflow-y-auto pe-1">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-control)] border border-line bg-canvas-soft px-3 py-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="primary">{record.reference}</Badge>
-            <span className="font-semibold text-ink">
-              {record.commune} · {record.location}
-            </span>
+        {/* Location Header Summary */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-canvas-soft px-3.5 py-2.5 text-sm">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone="primary">{record.reference}</Badge>
+              <span className="font-bold text-ink">{record.commune}</span>
+            </div>
+            <p className="mt-1 truncate text-xs text-muted">{record.location}</p>
           </div>
           <Badge tone={record.status === 'treated' ? 'emerald' : 'amber'}>
-            {record.status === 'treated' ? 'Déjà traitée' : 'Prêt pour traitement'}
+            {record.status === 'treated'
+              ? isAr
+                ? 'تمت المعالجة'
+                : 'Déjà traitée'
+              : isAr
+                ? 'المرحلة 2: صورة بعد'
+                : 'Étape 2 : Photo APRÈS'}
           </Badge>
         </div>
 
         {error && (
           <div
             role="alert"
-            className="rounded-[var(--radius-control)] border border-ruby/25 bg-ruby/10 px-3 py-2 text-xs font-medium text-ruby"
+            className="rounded-xl border border-ruby/30 bg-ruby/10 px-3.5 py-2.5 text-sm font-semibold text-ruby"
           >
             {error}
           </div>
         )}
 
-        <div className="grid gap-4 lg:grid-cols-[.9fr_1.1fr]">
-          {/* Photo + street + comment */}
-          <div className="space-y-3">
-            <div className="rounded-[var(--radius-control)] border border-line bg-surface p-3">
-              <div className="mb-2 flex items-center gap-2 text-xs font-bold text-ink">
-                <Camera className="h-4 w-4 text-emerald" strokeWidth={1.75} />
-                Photo APRÈS traitement
+        <div className="grid gap-4 lg:grid-cols-[1fr_1fr]">
+          {/* Step 1: Giant Photo APRÈS */}
+          <div className="space-y-3.5">
+            <div className="rounded-2xl border border-emerald/30 bg-emerald/5 p-3.5">
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-extrabold text-ink">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald text-xs font-extrabold text-white">
+                    1
+                  </span>
+                  <span>{isAr ? 'التقط صورة بعد التنظيف' : 'Photo APRÈS nettoyage'}</span>
+                </div>
+                {photoAfter && (
+                  <span className="text-xs font-bold text-emerald">
+                    {isAr ? 'جاهزة ✓' : 'OK ✓'}
+                  </span>
+                )}
               </div>
-              <div className="mb-2 flex aspect-[16/10] items-center justify-center overflow-hidden rounded-[var(--radius-control)] border border-dashed border-line bg-canvas-soft">
-                {photoAfter ? (
+
+              {photoAfter && (
+                <div className="relative mb-2.5 overflow-hidden rounded-xl border border-line bg-surface">
                   <img
                     src={photoAfter}
                     alt="Résultat du traitement"
-                    className="h-full w-full object-cover"
+                    className="h-44 w-full object-cover"
                   />
-                ) : (
-                  <div className="px-4 text-center text-[11px] text-muted">
-                    Aucune photo après — requise pour clôturer
-                  </div>
-                )}
-              </div>
-              <label className="inline-flex min-h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-primary/25 bg-primary/10 px-3 text-xs font-semibold text-primary hover:bg-primary/15">
-                <Camera className="h-4 w-4" strokeWidth={1.75} />
-                {photoAfter ? 'Remplacer la photo' : 'Capturer / importer la photo'}
+                  <button
+                    type="button"
+                    onClick={() => setPhotoAfter('')}
+                    aria-label="Retirer la photo"
+                    className="absolute end-2 top-2 inline-flex min-h-10 min-w-10 items-center justify-center rounded-full bg-ink/80 text-white hover:bg-ink cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
+
+              <label className="flex min-h-14 w-full cursor-pointer items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed border-emerald/50 bg-surface px-4 text-sm font-extrabold text-emerald hover:bg-emerald/10">
+                <Camera className="h-5 w-5" strokeWidth={2} />
+                <span>
+                  {photoAfter
+                    ? isAr
+                      ? 'تغيير الصورة'
+                      : 'Reprendre la photo APRÈS'
+                    : isAr
+                      ? 'افتح الكاميرا (صورة بعد)'
+                      : 'Prendre la photo APRÈS'}
+                </span>
                 <input
                   type="file"
                   accept="image/*"
@@ -333,199 +420,278 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
                   onChange={(e) => void handlePhotoChange(e.target.files?.[0])}
                 />
               </label>
-              {photoAfter && (
-                <button
-                  type="button"
-                  onClick={() => setPhotoAfter('')}
-                  className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-ruby hover:underline cursor-pointer"
-                >
-                  <X className="h-3 w-3" /> Retirer
-                </button>
+            </div>
+
+            {/* Step 3: 1-Tap Quick Messages + Optional Voice */}
+            <div className="rounded-2xl border border-line bg-surface p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-extrabold text-ink">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-extrabold text-white">
+                    3
+                  </span>
+                  <span>
+                    {isAr ? 'رسالة سريعة (اختياري)' : 'Message rapide (sans taper)'}
+                  </span>
+                </div>
+                {voice.supported && (
+                  <button
+                    type="button"
+                    onClick={voice.listening ? voice.stop : voice.start}
+                    className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-bold cursor-pointer ${
+                      voice.listening
+                        ? 'bg-ruby text-white'
+                        : 'border border-line bg-canvas-soft text-primary hover:bg-surface'
+                    }`}
+                  >
+                    {voice.listening ? (
+                      <MicOff className="h-4 w-4" />
+                    ) : (
+                      <Mic className="h-4 w-4" />
+                    )}
+                    <span>
+                      {voice.listening
+                        ? isAr
+                          ? 'إيقاف'
+                          : 'Stop'
+                        : isAr
+                          ? 'تسجيل صوتي'
+                          : 'Dicter'}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_TREATMENT_PRESETS.map((preset) => {
+                  const text = isAr ? preset.labelAr : preset.labelFr;
+                  const active = comment === text;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => setComment(active ? '' : text)}
+                      className={`min-h-11 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                        active
+                          ? 'border-emerald bg-emerald text-white'
+                          : 'border-line bg-canvas-soft text-ink hover:border-primary/40'
+                      }`}
+                    >
+                      {text}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <textarea
+                id="traitement-commentaire"
+                rows={2}
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                placeholder={
+                  isAr
+                    ? 'أو اكتب ملاحظة قصيرة هنا…'
+                    : 'Ou écrivez une note courte (optionnel)…'
+                }
+                className={`${inputClass} min-h-16 py-2.5`}
+              />
+            </div>
+          </div>
+
+          {/* Step 2: Position GPS & Rue */}
+          <div className="space-y-3 rounded-2xl border border-primary/20 bg-primary/5 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-extrabold text-ink">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-extrabold text-white">
+                  2
+                </span>
+                <span>{isAr ? 'الموقع والشارع' : 'Position GPS & Rue'}</span>
+              </div>
+              {coordinates && (
+                <span className="text-xs font-bold text-emerald">
+                  {isAr ? 'GPS جاهز ✓' : 'GPS OK ✓'}
+                </span>
               )}
             </div>
+
+            <button
+              type="button"
+              onClick={handleGeolocation}
+              disabled={gpsBusy}
+              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-white shadow-xs hover:brightness-110 disabled:opacity-60 cursor-pointer"
+            >
+              {gpsBusy ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Navigation className="h-4 w-4" strokeWidth={2} />
+              )}
+              <span>
+                {gpsBusy
+                  ? isAr
+                    ? 'جاري التحديد…'
+                    : 'Recherche GPS…'
+                  : isAr
+                    ? 'تحديد موقعي الحالي الآن'
+                    : 'Utiliser ma position GPS actuelle'}
+              </span>
+            </button>
 
             <div>
               <label
                 htmlFor="traitement-rue"
-                className="mb-1.5 block text-xs font-bold text-ink"
+                className="mb-1 block text-xs font-bold text-ink"
               >
-                Rue / adresse enregistrée
+                {isAr ? 'الشارع / المكان' : 'Rue / repère'}
               </label>
               <input
                 id="traitement-rue"
                 type="text"
                 value={street}
                 onChange={(e) => setStreet(e.target.value)}
-                placeholder="Renseignée automatiquement depuis la carte"
+                placeholder={
+                  isAr
+                    ? 'اسم الشارع أو الحي…'
+                    : 'Nom de la rue ou quartier…'
+                }
                 className={inputClass}
               />
-              <p className="mt-1 text-[10px] text-muted">
-                Cette valeur est enregistrée dans la base avec les coordonnées GPS.
-              </p>
             </div>
 
-            <div>
-              <label
-                htmlFor="traitement-commentaire"
-                className="mb-1.5 block text-xs font-bold text-ink"
-              >
-                Commentaire d&apos;intervention (optionnel)
-              </label>
-              <textarea
-                id="traitement-commentaire"
-                rows={2}
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                placeholder="Ex : dépôt évacué, voirie nettoyée…"
-                className={`${inputClass} py-2`}
-              />
-            </div>
-          </div>
-
-          {/* Map */}
-          <div className="space-y-2.5 rounded-[var(--radius-card)] border border-primary/20 bg-primary/5 p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
-                <MapPin className="h-4 w-4 text-primary" strokeWidth={1.75} />
-                Localisation du traitement
-              </div>
-              <div className="inline-flex items-center gap-1 rounded-[var(--radius-control)] border border-line bg-surface p-0.5">
-                {(
-                  [
-                    { id: 'plan', label: 'Plan' },
-                    { id: 'satellite', label: 'Satellite' },
-                  ] as const
-                ).map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    onClick={() => setTileLayer(option.id)}
-                    className={`min-h-7 rounded-[var(--radius-control)] px-2.5 text-[11px] font-semibold cursor-pointer ${
-                      tileLayer === option.id
-                        ? 'bg-primary text-white'
-                        : 'text-muted hover:text-primary'
-                    }`}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="relative flex items-center gap-2">
-              <div className="relative flex-1">
-                <Search
-                  className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted"
-                  strokeWidth={1.75}
-                />
-                <input
-                  type="text"
-                  value={mapSearch}
-                  onChange={(e) => setMapSearch(e.target.value)}
-                  placeholder="Rechercher une rue à Alger..."
-                  className={`${inputClass} ps-8`}
-                />
-                {mapSuggestions.length > 0 && (
-                  <ul className="absolute inset-x-0 top-full z-[1100] mt-1 max-h-44 divide-y divide-line overflow-y-auto rounded-[var(--radius-control)] border border-line bg-surface shadow-4">
-                    {mapSuggestions.map((result) => (
-                      <li key={result.placeId}>
-                        <button
-                          type="button"
-                          onClick={() => handleSuggestionSelect(result)}
-                          className="w-full px-2.5 py-2 text-start text-[11px] hover:bg-canvas-soft cursor-pointer"
-                        >
-                          <span className="block truncate font-semibold text-ink">
-                            {result.shortName}
-                          </span>
-                          <span className="block truncate text-[10px] text-muted">
-                            {result.displayName}
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={handleGeolocation}
-                title="Utiliser ma position GPS"
-                aria-label="Utiliser ma position GPS"
-                className="inline-flex min-h-10 items-center gap-1 rounded-[var(--radius-control)] border border-line bg-surface px-2.5 text-[11px] font-semibold text-ink hover:bg-canvas-soft cursor-pointer whitespace-nowrap"
-              >
-                <Navigation className="h-3.5 w-3.5 text-emerald" strokeWidth={1.75} />
-                Ma position
-              </button>
-            </div>
-
-            <div className="h-56 overflow-hidden rounded-[var(--radius-control)] border border-line bg-canvas-soft">
-              <OsMap
-                ref={mapRef}
-                center={
-                  coordinates ? [coordinates.lat, coordinates.lng] : ALGIERS_CENTER
-                }
-                zoom={coordinates ? 16 : 12}
-                minZoom={10}
-                markers={markers}
-                pickEnabled
-                onPick={handleMapPick}
-                tileLayer={tileLayer}
-                className="h-full w-full"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="inline-flex items-center gap-1.5 text-[11px] text-ink cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={autoFillStreet}
-                  onChange={(e) => setAutoFillStreet(e.target.checked)}
-                  className="accent-[var(--color-primary)]"
-                />
-                Détecter la rue automatiquement
-              </label>
-              {coordinates && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCoordinates(undefined);
-                    setPlaceId(undefined);
-                    setMapStatus(null);
-                  }}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-ruby hover:underline cursor-pointer"
-                >
-                  <X className="h-3 w-3" /> Effacer la position
-                </button>
-              )}
-            </div>
-
-            <p className="flex min-h-4 items-center gap-1.5 text-[11px] text-muted">
-              {geocoding && <Loader2 className="h-3 w-3 animate-spin" />}
+            <p className="flex min-h-4 items-center gap-1.5 text-xs font-medium text-muted">
+              {geocoding && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {mapStatus ||
-                'Cliquez sur la carte pour placer le point : la rue est détectée automatiquement via le géocodage inverse.'}
+                (coordinates
+                  ? isAr
+                    ? 'الموقع مسجّل. يمكنك التعديل على الخريطة إذا لزم الأمر.'
+                    : 'Position enregistrée. Ajustez sur la carte uniquement si besoin.'
+                  : isAr
+                    ? 'اضغط على الزر الأزرق أعلاه أو اختر من الخريطة.'
+                    : 'Appuyez sur le bouton bleu ci-dessus ou choisissez sur la carte.')}
             </p>
 
-            <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted">
-              <span className="inline-flex items-center gap-1">
-                <Crosshair className="h-3.5 w-3.5" strokeWidth={1.75} />
-                {coordinates
-                  ? `GPS ${coordinates.lat.toFixed(5)}, ${coordinates.lng.toFixed(5)}`
-                  : 'Aucun point sélectionné'}
+            <button
+              type="button"
+              onClick={() => setShowMapAdjust((v) => !v)}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-bold text-primary hover:bg-canvas-soft cursor-pointer"
+            >
+              <Crosshair className="h-4 w-4" />
+              <span>
+                {showMapAdjust
+                  ? isAr
+                    ? 'إخفاء الخريطة'
+                    : 'Masquer la carte'
+                  : isAr
+                    ? 'تعديل النقطة على الخريطة'
+                    : 'Ajuster sur la carte'}
               </span>
-              <span className="inline-flex items-center gap-1">
-                <Layers className="h-3.5 w-3.5" strokeWidth={1.75} />
-                Wilaya d’Alger (16)
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <Wrench className="h-3.5 w-3.5" strokeWidth={1.75} />
-                {record.status === 'treated'
-                  ? 'Mise à jour du dossier traité'
-                  : 'Clôture après photo'}
-              </span>
-            </div>
+            </button>
+
+            {showMapAdjust && (
+              <div className="space-y-2.5 pt-1">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="relative flex-1">
+                    <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+                    <input
+                      type="text"
+                      value={mapSearch}
+                      onChange={(e) => setMapSearch(e.target.value)}
+                      placeholder={
+                        isAr ? 'ابحث عن شارع…' : 'Chercher une rue à Alger…'
+                      }
+                      className={`${inputClass} min-h-11 ps-9`}
+                    />
+                    {mapSuggestions.length > 0 && (
+                      <ul className="absolute inset-x-0 top-full z-[1100] mt-1 max-h-44 divide-y divide-line overflow-y-auto rounded-xl border border-line bg-surface shadow-4">
+                        {mapSuggestions.map((result) => (
+                          <li key={result.placeId}>
+                            <button
+                              type="button"
+                              onClick={() => handleSuggestionSelect(result)}
+                              className="min-h-11 w-full px-3 py-2 text-start text-xs hover:bg-canvas-soft cursor-pointer"
+                            >
+                              <span className="block truncate font-semibold text-ink">
+                                {result.shortName}
+                              </span>
+                              <span className="block truncate text-[11px] text-muted">
+                                {result.displayName}
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                  <div className="inline-flex items-center gap-1 rounded-xl border border-line bg-surface p-1">
+                    {(
+                      [
+                        { id: 'plan', label: 'Plan' },
+                        { id: 'satellite', label: 'Sat' },
+                      ] as const
+                    ).map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        onClick={() => setTileLayer(option.id)}
+                        className={`min-h-9 rounded-lg px-2.5 text-xs font-semibold cursor-pointer ${
+                          tileLayer === option.id
+                            ? 'bg-primary text-white'
+                            : 'text-muted hover:text-primary'
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="h-48 overflow-hidden rounded-xl border border-line bg-canvas-soft">
+                  <OsMap
+                    ref={mapRef}
+                    center={
+                      coordinates ? [coordinates.lat, coordinates.lng] : ALGIERS_CENTER
+                    }
+                    zoom={coordinates ? 16 : 12}
+                    minZoom={10}
+                    markers={markers}
+                    pickEnabled
+                    onPick={handleMapPick}
+                    tileLayer={tileLayer}
+                    className="h-full w-full"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="inline-flex min-h-10 items-center gap-2 text-xs text-ink cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={autoFillStreet}
+                      onChange={(e) => setAutoFillStreet(e.target.checked)}
+                      className="h-4 w-4 accent-[var(--color-primary)]"
+                    />
+                    {isAr
+                      ? 'كتابة الشارع تلقائياً'
+                      : 'Remplir la rue automatiquement'}
+                  </label>
+                  {coordinates && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCoordinates(undefined);
+                        setPlaceId(undefined);
+                        setMapStatus(null);
+                      }}
+                      className="inline-flex min-h-10 items-center gap-1 text-xs font-semibold text-ruby hover:underline cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      {isAr ? 'مسح الموقع' : 'Effacer'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
     </Modal>
   );
 };
+

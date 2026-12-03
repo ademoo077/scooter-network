@@ -820,13 +820,17 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
 
             <div className="rounded-2xl border border-slate-200 bg-white p-4">
               <div className="text-xs font-semibold text-slate-500">
-                En attente validation Chef
+                {settings?.validationRequired
+                  ? 'En attente validation Chef'
+                  : 'Validation Chef'}
               </div>
               <div className="mt-1 text-2xl font-bold tabular-nums text-amber-700">
                 {pendingValidationCount}
               </div>
               <div className="mt-1 text-xs text-slate-500">
-                Traitements à vérifier
+                {settings?.validationRequired
+                  ? 'Traitements à vérifier'
+                  : 'Désactivée (validation directe)'}
               </div>
             </div>
 

@@ -86,7 +86,9 @@ function renderHorizontalBars<T extends string>(
           const isDimmed =
             (hovered && hovered !== row.key) ||
             (selectedKey && selectedKey !== row.key);
-          const displayLabel = row.shortLabel ?? row.label;
+          const rawLabel = row.shortLabel ?? row.label;
+          const displayLabel =
+            rawLabel.length > 15 ? `${rawLabel.slice(0, 14)}…` : rawLabel;
 
           if (isRate) {
             const wRate = Math.max(0, Math.min(100, row.rate) * scale);
@@ -106,6 +108,7 @@ function renderHorizontalBars<T extends string>(
                   textAnchor="end"
                   fontSize={8.5}
                   fontWeight={600}
+                  fontFamily="Cairo, Public Sans, sans-serif"
                   fill="var(--color-muted)"
                 >
                   {displayLabel}
@@ -162,6 +165,7 @@ function renderHorizontalBars<T extends string>(
                   textAnchor="end"
                   fontSize={8.5}
                   fontWeight={600}
+                  fontFamily="Cairo, Public Sans, sans-serif"
                   fill="var(--color-muted)"
                 >
                   {displayLabel}
@@ -221,6 +225,7 @@ function renderHorizontalBars<T extends string>(
                 textAnchor="end"
                 fontSize={8.8}
                 fontWeight={600}
+                fontFamily="Cairo, Public Sans, sans-serif"
                 fill="var(--color-muted)"
               >
                 {displayLabel}
@@ -638,12 +643,13 @@ export const HorizontalStackedChart: React.FC<HorizontalStackedChartProps> = ({
   );
 };
 
-interface AnomalyDonutChartProps extends SharedColors {
-  rows: BreakdownRow<AnomalyTypeId>[];
+interface AnomalyDonutChartProps<T extends string = AnomalyTypeId>
+  extends SharedColors {
+  rows: BreakdownRow<T>[];
   total: number;
-  selectedKey?: AnomalyTypeId | null;
+  selectedKey?: T | null;
   chartType?: TypeChartType;
-  onSelect?: (id: AnomalyTypeId) => void;
+  onSelect?: (id: T) => void;
 }
 
 function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
@@ -684,7 +690,7 @@ function describePieSector(
   ].join(' ');
 }
 
-export const AnomalyDonutChart: React.FC<AnomalyDonutChartProps> = ({
+export function AnomalyDonutChart<T extends string = AnomalyTypeId>({
   rows,
   total,
   selectedKey,
@@ -693,8 +699,8 @@ export const AnomalyDonutChart: React.FC<AnomalyDonutChartProps> = ({
   untreatedColor = 'var(--color-ruby)',
   accentColor = 'var(--color-primary-bright)',
   onSelect,
-}) => {
-  const [hovered, setHovered] = useState<AnomalyTypeId | null>(null);
+}: AnomalyDonutChartProps<T>) {
+  const [hovered, setHovered] = useState<T | null>(null);
   const colors = {
     treated: treatedColor,
     untreated: untreatedColor,
@@ -880,6 +886,11 @@ export const AnomalyDonutChart: React.FC<AnomalyDonutChartProps> = ({
             const isDimmed =
               (hovered && hovered !== slice.key) ||
               (selectedKey && selectedKey !== slice.key);
+            const rawSliceLabel = slice.shortLabel ?? slice.label;
+            const sliceLabel =
+              rawSliceLabel.length > 16
+                ? `${rawSliceLabel.slice(0, 15)}…`
+                : rawSliceLabel;
             return (
               <g
                 key={slice.key}
@@ -909,7 +920,7 @@ export const AnomalyDonutChart: React.FC<AnomalyDonutChartProps> = ({
                   fontWeight={600}
                   fill="var(--color-muted)"
                 >
-                  {slice.shortLabel ?? slice.label}
+                  {sliceLabel}
                 </text>
                 <rect
                   x={145}
@@ -927,12 +938,12 @@ export const AnomalyDonutChart: React.FC<AnomalyDonutChartProps> = ({
 
       {activeSlice && (
         <div className="no-print pointer-events-none absolute -top-7 right-0 bg-slate-900 text-white text-[10px] px-2 py-1 rounded shadow-sm font-mono-tabular whitespace-nowrap z-10">
-          {activeSlice.subLabel ?? activeSlice.label} : {activeSlice.reported} ({formatFrDecimal(activeSlice.share)}%)
+          {activeSlice.label} : {activeSlice.reported} ({formatFrDecimal(activeSlice.share)}%)
         </div>
       )}
     </div>
   );
-};
+}
 
 interface VerticalStackedChartProps extends SharedColors {
   rows: BreakdownRow<EpicCode>[];
