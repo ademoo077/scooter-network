@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   AlertCircle,
@@ -387,6 +387,8 @@ export default function App() {
   const [registryFilters, setRegistryFilters] =
     useState<RegistryFilters>(DEFAULT_FILTERS);
 
+  const hasAutoSelectedWeekRef = useRef(false);
+
   const refreshData = useCallback(async () => {
     if (!user) return;
     setDataLoading(true);
@@ -397,6 +399,41 @@ export default function App() {
       ]);
       setAnomalies(anomRes.anomalies);
       setSocialPages(pagesRes.pages);
+
+      if (!hasAutoSelectedWeekRef.current && anomRes.anomalies.length > 0) {
+        hasAutoSelectedWeekRef.current = true;
+        const weeksWithData = getCalendarWeeks(
+          new Date(),
+          anomRes.anomalies.map((a) => a.week)
+        ).filter((w) => anomRes.anomalies.some((a) => a.week === w.id));
+        const latestPopulatedWeek = weeksWithData[0];
+
+        if (
+          latestPopulatedWeek &&
+          customSynthesisConfig.dateRangeMode === 'week' &&
+          customSynthesisConfig.weeks.length === 1
+        ) {
+          const currentSelected = customSynthesisConfig.weeks[0];
+          const hasDataInCurrent = anomRes.anomalies.some(
+            (a) => a.week === currentSelected
+          );
+          if (!hasDataInCurrent) {
+            setSelectedWeek(latestPopulatedWeek.id);
+            setCustomSynthesisConfig((prev) =>
+              prev.dateRangeMode === 'week' &&
+              prev.weeks.length === 1 &&
+              prev.weeks[0] === currentSelected
+                ? {
+                    ...prev,
+                    weeks: [latestPopulatedWeek.id],
+                    dateFrom: latestPopulatedWeek.startDate || prev.dateFrom,
+                    dateTo: latestPopulatedWeek.endDate || prev.dateTo,
+                  }
+                : prev
+            );
+          }
+        }
+      }
     } catch (err) {
       if (err instanceof ApiError && err.status !== 401) {
         setActionError(err.message);
@@ -404,7 +441,11 @@ export default function App() {
     } finally {
       setDataLoading(false);
     }
-  }, [user]);
+  }, [
+    user,
+    customSynthesisConfig.dateRangeMode,
+    customSynthesisConfig.weeks,
+  ]);
 
   const { pendingCount, isSyncing, triggerSync } = useOfflineQueue(refreshData);
 
@@ -412,6 +453,7 @@ export default function App() {
     if (user && !user.mustChangePassword) {
       void refreshData();
     } else if (!user) {
+      hasAutoSelectedWeekRef.current = false;
       setAnomalies([]);
       setSocialPages([]);
     }

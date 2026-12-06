@@ -2945,7 +2945,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                               <option value="">-- Page source --</option>
                               {socialPages.map((p) => (
                                 <option key={p.id} value={p.id}>
-                                  {p.name} ({p.commune})
+                                  {p.name} ({p.commune || 'Wilaya'})
                                 </option>
                               ))}
                             </select>

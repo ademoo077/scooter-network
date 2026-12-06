@@ -41,7 +41,7 @@ async function main() {
 
   console.log('Base PostgreSQL initialisée avec succès.');
   if (created.length === 0) {
-    console.log('Les comptes de démonstration existent déjà.');
+    console.log('Les comptes initiaux existent déjà.');
   } else {
     console.log('Comptes créés :');
     for (const acc of created) {

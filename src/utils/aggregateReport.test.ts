@@ -28,10 +28,10 @@ test('getPresetDateRange and filterRecordsByDateRange isolate 2-day and 3-day wi
   const range3 = getPresetDateRange(all, 3);
   const range2 = getPresetDateRange(all, 2);
 
-  assert.equal(range3.dateFrom, '2026-11-26');
-  assert.equal(range3.dateTo, '2026-11-28');
-  assert.equal(range2.dateFrom, '2026-11-27');
-  assert.equal(range2.dateTo, '2026-11-28');
+  assert.equal(range3.dateFrom, '2026-11-29');
+  assert.equal(range3.dateTo, '2026-12-01');
+  assert.equal(range2.dateFrom, '2026-11-30');
+  assert.equal(range2.dateTo, '2026-12-01');
 
   const records3 = filterRecordsByDateRange(all, range3.dateFrom, range3.dateTo);
   const records2 = filterRecordsByDateRange(all, range2.dateFrom, range2.dateTo);
@@ -40,7 +40,7 @@ test('getPresetDateRange and filterRecordsByDateRange isolate 2-day and 3-day wi
   assert.ok(records2.length > 0 && records2.length <= records3.length);
   for (const r of records3) {
     const iso = parseFrDateToIso(r.reportedAt)!;
-    assert.ok(iso >= '2026-11-26' && iso <= '2026-11-28');
+    assert.ok(iso >= '2026-11-29' && iso <= '2026-12-01');
   }
 });
 

@@ -1,17 +1,13 @@
 import {
   AnomalyRecord,
-  AnomalyStatus,
-  AnomalyTypeId,
   AnomalyTypeMeta,
   CirconscriptionId,
   CirconscriptionMeta,
   EpicCode,
   EpicMeta,
-  WeekId,
   WeekMeta,
 } from '../types/anomaly';
-import { getDefaultTaxonomyForMacro } from './anomalyTaxonomy';
-import { INITIAL_SOCIAL_PAGES } from './socialPagesData';
+import { REAL_ANOMALIES } from './realData';
 import { getCalendarWeeks } from '../utils/weekCalendar';
 
 function makeCirconscription(
@@ -414,6 +410,53 @@ export const EPICS: EpicMeta[] = [
     scopeFr: 'Selon le territoire de compétence de chaque commune',
     allowedCirconscriptions: 'all',
   },
+  {
+    code: 'GESTIMMO',
+    displayCode: 'GESTIMMO',
+    label: 'Gestion Immobilière (AADL / GESTIMMO)',
+    fullName: 'Société de Gestion Immobilière (Cités AADL)',
+    missionsAr: [
+      'صيانة المحيط الداخلي للأحياء السكنية المدمجة',
+      'إصلاح أغطية البالوعات والطرقات الداخلية داخل الأحياء المسيرة',
+    ],
+    missionsFr: [
+      'Entretien et maintenance des cités gérées (AADL)',
+      'Réparation des voiries et regards à l’intérieur des résidences',
+    ],
+    scopeAr: 'الأحياء السكنية المسيرة عبر ولاية الجزائر',
+    scopeFr: 'Cités résidentielles gérées à travers la Wilaya d’Alger',
+    allowedCirconscriptions: 'all',
+  },
+  {
+    code: 'OPGI',
+    displayCode: 'OPGI',
+    label: 'OPGI (Habitat Social)',
+    fullName: 'Office de Promotion et de Gestion Immobilière',
+    missionsAr: [
+      'صيانة البنايات والأرصفة والشبكات التابعة لحظيرة ديوان الترقية والتسيير العقاري',
+    ],
+    missionsFr: [
+      'Maintenance des voiries, trottoirs et réseaux des cités OPGI',
+    ],
+    scopeAr: 'الأحياء التابعة لدواوين الترقية والتسيير العقاري',
+    scopeFr: 'Cités relevant des OPGI d’Alger',
+    allowedCirconscriptions: 'all',
+  },
+  {
+    code: 'DEPTIC',
+    displayCode: 'DEPTIC',
+    label: 'Réseaux & Infrastructures (DEPTIC)',
+    fullName: 'Direction des Équipements Publics / Réseaux Techniques',
+    missionsAr: [
+      'إعادة تهيئة الطرقات والأرصفة بعد أشغال الشبكات التقنية',
+    ],
+    missionsFr: [
+      'Remise en état des chaussées après travaux sur réseaux techniques',
+    ],
+    scopeAr: 'كل المقاطعات الإدارية لولاية الجزائر',
+    scopeFr: 'Toutes les circonscriptions administratives de la Wilaya d’Alger',
+    allowedCirconscriptions: 'all',
+  },
 ];
 
 export function getEpicDisplayCode(code: EpicCode): string {
@@ -422,388 +465,11 @@ export function getEpicDisplayCode(code: EpicCode): string {
 
 export const WEEKS: WeekMeta[] = getCalendarWeeks();
 
-const LOCATIONS_BY_CIRC: Record<CirconscriptionId, string[]> = {
-  sidi_mhamed: [
-    'Rue Didouche Mourad',
-    'Place Audin',
-    'Boulevard Mohamed V',
-    'Rue Hassiba Ben Bouali',
-    'Avenue de l’ALN',
-    'Chemin Abdelkader',
-    'Rue Larbi Ben M’Hidi',
-    'Place du 1er Mai',
-  ],
-  bab_el_oued: [
-    'Place des Trois Horloges',
-    'Avenue du 1er Novembre',
-    'Boulevard Abderrahmane Mira',
-    'Rue Ali Boumendjel',
-    'Front de Mer Bologhine',
-    'Montée de la Casbah',
-    'Rue Triolet',
-  ],
-  hussein_dey: [
-    'Rue Tripoli',
-    'Avenue de l’Indépendance',
-    'Cité Garidi II',
-    'Boulevard des Frères Bouadou',
-    'Rue Ben Omar',
-    'Esplanade Riadh El Feth',
-  ],
-  bir_mourad_rais: [
-    'Val d’Hydra',
-    'Rue Ahmed Ouaked',
-    'Chemin Doudou Mokhtar',
-    'Place El Qods',
-    'Route de Birkhadem',
-    'Rue des Frères Bouadou',
-  ],
-  el_harrach: [
-    'Avenue du 5 Juillet',
-    'Quartier Belfort',
-    'Zone Industrielle Oued Smar',
-    'Rue des Martyrs',
-    'Cité 8 Mai 1945',
-    'Boulevard Bourouba',
-  ],
-  zeralda: [
-    'Centre-Ville Zéralda',
-    'Corniche de Staoueli',
-    'Route de Souidania',
-  ],
-  sidi_abdallah: [
-    'Nouvelle Ville Sidi Abdallah',
-    'Pôle Universitaire Mahelma',
-    'Route de Rahmania',
-  ],
-  cheraga: [
-    'Place Chéraga',
-    'Avenue Ouled Fayet',
-    'Corniche Aïn Benian',
-    'Bois des Cars Dely Brahim',
-  ],
-  draria: [
-    'Centre Draria',
-    'Route de Douéra',
-    'Cité El Achour',
-    'Boulevard Khraïssia',
-  ],
-  birtouta: [
-    'Place de Birtouta',
-    'Route d’Ouled Chebel',
-    'Tessala El Merdja Centre',
-  ],
-  bouzareah: [
-    'Place Bouzaréah',
-    'Avenue El Biar',
-    'Route de Ben Aknoun',
-    'Cité Béni Messous',
-  ],
-  baraki: [
-    'Avenue de Baraki',
-    'Centre Les Eucalyptus',
-    'Route de Sidi Moussa',
-  ],
-  dar_el_beida: [
-    'Quartier Bab Ezzouar',
-    'Place Dar El Beïda',
-    'Front de Mer Bordj El Kiffan',
-    'Avenue Bordj El Bahri',
-  ],
-  rouiba: [
-    'Zone Industrielle Rouiba',
-    'Centre-Ville Réghaïa',
-    'Corniche Aïn Taya',
-    'Port d’El Marsa',
-  ],
-};
-
-const NOTES_BY_TYPE: Record<AnomalyTypeId, string[]> = {
-  dechets_menagers: [
-    'Débordement de bacs à ordures en bordure de voie principale.',
-    'Accumulation de sacs ménagers hors horaires de passage.',
-    'Point de regroupement nécessitant un enlèvement supplémentaire.',
-  ],
-  decharge_sauvage: [
-    'Dépôt illicite de déchets mixtes sur terrain vague urbain.',
-    'Amas de déchets encombrants signalé en lisière d’espace vert.',
-    'Point noir récurrent identifié lors de la tournée matinale.',
-  ],
-  regards_assainissement: [
-    'Tampon de regard déplacé ou endommagé sur chaussée.',
-    'Grille d’avaloir obstruée nécessitant curage et sécurisation.',
-    'Couvercle de canalisation manquant à proximité du passage piéton.',
-  ],
-  gravats_construction: [
-    'Dépôt de gravats et débris de démolition sur trottoir.',
-    'Résidus de chantier non évacués entravant la circulation piétonne.',
-    'Tas de matériaux inertes abandonnés après travaux.',
-  ],
-  fuite_eaux_usees: [
-    'Écoulement d’eaux usées en surface suite à engorgement du collecteur.',
-    'Stagnation d’eaux résiduaires signalée près d’une bouche d’égout.',
-    'Débordement de regard sanitaire nécessitant intervention urgente.',
-  ],
-};
-
-interface CellSpec {
-  c: CirconscriptionId;
-  t: AnomalyTypeId;
-  e: EpicCode;
-  s: AnomalyStatus;
-  n: number;
-}
-
-// Exact balanced S48 matrix summing to:
-// Total: 148 | Treated: 112 | Untreated: 36 (75.7%)
-// Circonscriptions: Sidi M'Hamed 42/34, Bab El Oued 35/28, Hussein Dey 28/21, Bir Mourad Raïs 24/17, El Harrach 19/12
-// Types: dechets_menagers 52/38, decharge_sauvage 46/36, regards_assainissement 20/14, gravats_construction 18/16, fuite_eaux_usees 12/8
-// EPICs: ASROUT 38/31, NETCOM 34/27, EDIVAL 30/22, EXTRANET 26/18, HURBAL 20/14
-const S48_CELLS: CellSpec[] = [
-  // --- TREATED (112) ---
-  // T0 -> NETCOM (27) & EXTRANET (11)
-  { c: 'sidi_mhamed', t: 'dechets_menagers', e: 'NETCOM', s: 'treated', n: 10 },
-  { c: 'sidi_mhamed', t: 'dechets_menagers', e: 'EXTRANET', s: 'treated', n: 2 },
-  { c: 'bab_el_oued', t: 'dechets_menagers', e: 'NETCOM', s: 'treated', n: 8 },
-  { c: 'bab_el_oued', t: 'dechets_menagers', e: 'EXTRANET', s: 'treated', n: 2 },
-  { c: 'hussein_dey', t: 'dechets_menagers', e: 'NETCOM', s: 'treated', n: 5 },
-  { c: 'hussein_dey', t: 'dechets_menagers', e: 'EXTRANET', s: 'treated', n: 2 },
-  { c: 'bir_mourad_rais', t: 'dechets_menagers', e: 'NETCOM', s: 'treated', n: 2 },
-  { c: 'bir_mourad_rais', t: 'dechets_menagers', e: 'EXTRANET', s: 'treated', n: 3 },
-  { c: 'el_harrach', t: 'dechets_menagers', e: 'NETCOM', s: 'treated', n: 2 },
-  { c: 'el_harrach', t: 'dechets_menagers', e: 'EXTRANET', s: 'treated', n: 2 },
-
-  // T1 -> ASROUT (7), EDIVAL (22), EXTRANET (7)
-  { c: 'sidi_mhamed', t: 'decharge_sauvage', e: 'ASROUT', s: 'treated', n: 3 },
-  { c: 'sidi_mhamed', t: 'decharge_sauvage', e: 'EDEVAL', s: 'treated', n: 6 },
-  { c: 'sidi_mhamed', t: 'decharge_sauvage', e: 'EXTRANET', s: 'treated', n: 2 },
-  { c: 'bab_el_oued', t: 'decharge_sauvage', e: 'ASROUT', s: 'treated', n: 2 },
-  { c: 'bab_el_oued', t: 'decharge_sauvage', e: 'EDEVAL', s: 'treated', n: 5 },
-  { c: 'bab_el_oued', t: 'decharge_sauvage', e: 'EXTRANET', s: 'treated', n: 2 },
-  { c: 'hussein_dey', t: 'decharge_sauvage', e: 'ASROUT', s: 'treated', n: 1 },
-  { c: 'hussein_dey', t: 'decharge_sauvage', e: 'EDEVAL', s: 'treated', n: 5 },
-  { c: 'hussein_dey', t: 'decharge_sauvage', e: 'EXTRANET', s: 'treated', n: 1 },
-  { c: 'bir_mourad_rais', t: 'decharge_sauvage', e: 'ASROUT', s: 'treated', n: 1 },
-  { c: 'bir_mourad_rais', t: 'decharge_sauvage', e: 'EDEVAL', s: 'treated', n: 3 },
-  { c: 'bir_mourad_rais', t: 'decharge_sauvage', e: 'EXTRANET', s: 'treated', n: 1 },
-  { c: 'el_harrach', t: 'decharge_sauvage', e: 'EDEVAL', s: 'treated', n: 3 },
-  { c: 'el_harrach', t: 'decharge_sauvage', e: 'EXTRANET', s: 'treated', n: 1 },
-
-  // T2 -> HURBAL (14)
-  { c: 'sidi_mhamed', t: 'regards_assainissement', e: 'HUPE', s: 'treated', n: 4 },
-  { c: 'bab_el_oued', t: 'regards_assainissement', e: 'HUPE', s: 'treated', n: 3 },
-  { c: 'hussein_dey', t: 'regards_assainissement', e: 'HUPE', s: 'treated', n: 3 },
-  { c: 'bir_mourad_rais', t: 'regards_assainissement', e: 'HUPE', s: 'treated', n: 2 },
-  { c: 'el_harrach', t: 'regards_assainissement', e: 'HUPE', s: 'treated', n: 2 },
-
-  // T3 -> ASROUT (16)
-  { c: 'sidi_mhamed', t: 'gravats_construction', e: 'ASROUT', s: 'treated', n: 5 },
-  { c: 'bab_el_oued', t: 'gravats_construction', e: 'ASROUT', s: 'treated', n: 4 },
-  { c: 'hussein_dey', t: 'gravats_construction', e: 'ASROUT', s: 'treated', n: 3 },
-  { c: 'bir_mourad_rais', t: 'gravats_construction', e: 'ASROUT', s: 'treated', n: 3 },
-  { c: 'el_harrach', t: 'gravats_construction', e: 'ASROUT', s: 'treated', n: 1 },
-
-  // T4 -> ASROUT (8)
-  { c: 'sidi_mhamed', t: 'fuite_eaux_usees', e: 'ASROUT', s: 'treated', n: 2 },
-  { c: 'bab_el_oued', t: 'fuite_eaux_usees', e: 'ASROUT', s: 'treated', n: 2 },
-  { c: 'hussein_dey', t: 'fuite_eaux_usees', e: 'ASROUT', s: 'treated', n: 1 },
-  { c: 'bir_mourad_rais', t: 'fuite_eaux_usees', e: 'ASROUT', s: 'treated', n: 2 },
-  { c: 'el_harrach', t: 'fuite_eaux_usees', e: 'ASROUT', s: 'treated', n: 1 },
-
-  // --- UNTREATED (36) ---
-  // T0 -> NETCOM (7) & EXTRANET (7)
-  { c: 'sidi_mhamed', t: 'dechets_menagers', e: 'NETCOM', s: 'untreated', n: 2 },
-  { c: 'sidi_mhamed', t: 'dechets_menagers', e: 'EXTRANET', s: 'untreated', n: 1 },
-  { c: 'bab_el_oued', t: 'dechets_menagers', e: 'NETCOM', s: 'untreated', n: 2 },
-  { c: 'bab_el_oued', t: 'dechets_menagers', e: 'EXTRANET', s: 'untreated', n: 1 },
-  { c: 'hussein_dey', t: 'dechets_menagers', e: 'NETCOM', s: 'untreated', n: 1 },
-  { c: 'hussein_dey', t: 'dechets_menagers', e: 'EXTRANET', s: 'untreated', n: 2 },
-  { c: 'bir_mourad_rais', t: 'dechets_menagers', e: 'NETCOM', s: 'untreated', n: 1 },
-  { c: 'bir_mourad_rais', t: 'dechets_menagers', e: 'EXTRANET', s: 'untreated', n: 2 },
-  { c: 'el_harrach', t: 'dechets_menagers', e: 'NETCOM', s: 'untreated', n: 1 },
-  { c: 'el_harrach', t: 'dechets_menagers', e: 'EXTRANET', s: 'untreated', n: 1 },
-
-  // T1 -> ASROUT (1), EDIVAL (8), EXTRANET (1)
-  { c: 'sidi_mhamed', t: 'decharge_sauvage', e: 'ASROUT', s: 'untreated', n: 1 },
-  { c: 'sidi_mhamed', t: 'decharge_sauvage', e: 'EDEVAL', s: 'untreated', n: 1 },
-  { c: 'bab_el_oued', t: 'decharge_sauvage', e: 'EDEVAL', s: 'untreated', n: 2 },
-  { c: 'hussein_dey', t: 'decharge_sauvage', e: 'EDEVAL', s: 'untreated', n: 2 },
-  { c: 'bir_mourad_rais', t: 'decharge_sauvage', e: 'EDEVAL', s: 'untreated', n: 2 },
-  { c: 'el_harrach', t: 'decharge_sauvage', e: 'EDEVAL', s: 'untreated', n: 1 },
-  { c: 'el_harrach', t: 'decharge_sauvage', e: 'EXTRANET', s: 'untreated', n: 1 },
-
-  // T2 -> HURBAL (6)
-  { c: 'sidi_mhamed', t: 'regards_assainissement', e: 'HUPE', s: 'untreated', n: 1 },
-  { c: 'bab_el_oued', t: 'regards_assainissement', e: 'HUPE', s: 'untreated', n: 1 },
-  { c: 'hussein_dey', t: 'regards_assainissement', e: 'HUPE', s: 'untreated', n: 1 },
-  { c: 'bir_mourad_rais', t: 'regards_assainissement', e: 'HUPE', s: 'untreated', n: 1 },
-  { c: 'el_harrach', t: 'regards_assainissement', e: 'HUPE', s: 'untreated', n: 2 },
-
-  // T3 -> ASROUT (2)
-  { c: 'sidi_mhamed', t: 'gravats_construction', e: 'ASROUT', s: 'untreated', n: 1 },
-  { c: 'hussein_dey', t: 'gravats_construction', e: 'ASROUT', s: 'untreated', n: 1 },
-
-  // T4 -> ASROUT (4)
-  { c: 'sidi_mhamed', t: 'fuite_eaux_usees', e: 'ASROUT', s: 'untreated', n: 1 },
-  { c: 'bab_el_oued', t: 'fuite_eaux_usees', e: 'ASROUT', s: 'untreated', n: 1 },
-  { c: 'bir_mourad_rais', t: 'fuite_eaux_usees', e: 'ASROUT', s: 'untreated', n: 1 },
-  { c: 'el_harrach', t: 'fuite_eaux_usees', e: 'ASROUT', s: 'untreated', n: 1 },
-];
-
-// S47 matrix: Total 136 (148 - 12 = +12 vs S47) | Treated 98 (112 - 14 = +14 vs S47) | Rate 72.1%
-const S47_CELLS: CellSpec[] = [
-  { c: 'sidi_mhamed', t: 'dechets_menagers', e: 'NETCOM', s: 'treated', n: 10 },
-  { c: 'sidi_mhamed', t: 'decharge_sauvage', e: 'EDEVAL', s: 'treated', n: 9 },
-  { c: 'sidi_mhamed', t: 'regards_assainissement', e: 'HUPE', s: 'treated', n: 4 },
-  { c: 'sidi_mhamed', t: 'gravats_construction', e: 'ASROUT', s: 'treated', n: 5 },
-  { c: 'sidi_mhamed', t: 'fuite_eaux_usees', e: 'ASROUT', s: 'treated', n: 2 },
-  { c: 'bab_el_oued', t: 'dechets_menagers', e: 'NETCOM', s: 'treated', n: 8 },
-  { c: 'bab_el_oued', t: 'decharge_sauvage', e: 'EDEVAL', s: 'treated', n: 7 },
-  { c: 'bab_el_oued', t: 'regards_assainissement', e: 'HUPE', s: 'treated', n: 3 },
-  { c: 'bab_el_oued', t: 'gravats_construction', e: 'ASROUT', s: 'treated', n: 4 },
-  { c: 'bab_el_oued', t: 'fuite_eaux_usees', e: 'ASROUT', s: 'treated', n: 2 },
-  { c: 'hussein_dey', t: 'dechets_menagers', e: 'EXTRANET', s: 'treated', n: 6 },
-  { c: 'hussein_dey', t: 'decharge_sauvage', e: 'EDEVAL', s: 'treated', n: 6 },
-  { c: 'hussein_dey', t: 'regards_assainissement', e: 'HUPE', s: 'treated', n: 3 },
-  { c: 'hussein_dey', t: 'gravats_construction', e: 'ASROUT', s: 'treated', n: 3 },
-  { c: 'bir_mourad_rais', t: 'dechets_menagers', e: 'EXTRANET', s: 'treated', n: 6 },
-  { c: 'bir_mourad_rais', t: 'decharge_sauvage', e: 'ASROUT', s: 'treated', n: 5 },
-  { c: 'bir_mourad_rais', t: 'regards_assainissement', e: 'HUPE', s: 'treated', n: 2 },
-  { c: 'bir_mourad_rais', t: 'gravats_construction', e: 'ASROUT', s: 'treated', n: 2 },
-  { c: 'el_harrach', t: 'dechets_menagers', e: 'NETCOM', s: 'treated', n: 5 },
-  { c: 'el_harrach', t: 'decharge_sauvage', e: 'EXTRANET', s: 'treated', n: 4 },
-  { c: 'el_harrach', t: 'fuite_eaux_usees', e: 'ASROUT', s: 'treated', n: 2 },
-
-  // S47 Untreated (38)
-  { c: 'sidi_mhamed', t: 'dechets_menagers', e: 'NETCOM', s: 'untreated', n: 4 },
-  { c: 'sidi_mhamed', t: 'decharge_sauvage', e: 'EDEVAL', s: 'untreated', n: 3 },
-  { c: 'sidi_mhamed', t: 'regards_assainissement', e: 'HUPE', s: 'untreated', n: 2 },
-  { c: 'bab_el_oued', t: 'dechets_menagers', e: 'EXTRANET', s: 'untreated', n: 4 },
-  { c: 'bab_el_oued', t: 'decharge_sauvage', e: 'EDEVAL', s: 'untreated', n: 2 },
-  { c: 'bab_el_oued', t: 'fuite_eaux_usees', e: 'ASROUT', s: 'untreated', n: 2 },
-  { c: 'hussein_dey', t: 'dechets_menagers', e: 'NETCOM', s: 'untreated', n: 3 },
-  { c: 'hussein_dey', t: 'decharge_sauvage', e: 'EDEVAL', s: 'untreated', n: 3 },
-  { c: 'hussein_dey', t: 'regards_assainissement', e: 'HUPE', s: 'untreated', n: 2 },
-  { c: 'bir_mourad_rais', t: 'dechets_menagers', e: 'EXTRANET', s: 'untreated', n: 3 },
-  { c: 'bir_mourad_rais', t: 'gravats_construction', e: 'ASROUT', s: 'untreated', n: 3 },
-  { c: 'el_harrach', t: 'dechets_menagers', e: 'NETCOM', s: 'untreated', n: 3 },
-  { c: 'el_harrach', t: 'decharge_sauvage', e: 'EDEVAL', s: 'untreated', n: 2 },
-  { c: 'el_harrach', t: 'regards_assainissement', e: 'HUPE', s: 'untreated', n: 2 },
-];
-
-// S46 matrix: Total 128 | Treated 89 | Untreated 39 (69.5%)
-const S46_CELLS: CellSpec[] = [
-  { c: 'sidi_mhamed', t: 'dechets_menagers', e: 'NETCOM', s: 'treated', n: 10 },
-  { c: 'sidi_mhamed', t: 'decharge_sauvage', e: 'EDEVAL', s: 'treated', n: 8 },
-  { c: 'sidi_mhamed', t: 'regards_assainissement', e: 'HUPE', s: 'treated', n: 4 },
-  { c: 'sidi_mhamed', t: 'gravats_construction', e: 'ASROUT', s: 'treated', n: 5 },
-  { c: 'bab_el_oued', t: 'dechets_menagers', e: 'NETCOM', s: 'treated', n: 8 },
-  { c: 'bab_el_oued', t: 'decharge_sauvage', e: 'EDEVAL', s: 'treated', n: 6 },
-  { c: 'bab_el_oued', t: 'regards_assainissement', e: 'HUPE', s: 'treated', n: 3 },
-  { c: 'bab_el_oued', t: 'gravats_construction', e: 'ASROUT', s: 'treated', n: 4 },
-  { c: 'hussein_dey', t: 'dechets_menagers', e: 'EXTRANET', s: 'treated', n: 6 },
-  { c: 'hussein_dey', t: 'decharge_sauvage', e: 'EDEVAL', s: 'treated', n: 5 },
-  { c: 'hussein_dey', t: 'regards_assainissement', e: 'HUPE', s: 'treated', n: 3 },
-  { c: 'hussein_dey', t: 'fuite_eaux_usees', e: 'ASROUT', s: 'treated', n: 3 },
-  { c: 'bir_mourad_rais', t: 'dechets_menagers', e: 'EXTRANET', s: 'treated', n: 5 },
-  { c: 'bir_mourad_rais', t: 'decharge_sauvage', e: 'ASROUT', s: 'treated', n: 5 },
-  { c: 'bir_mourad_rais', t: 'gravats_construction', e: 'ASROUT', s: 'treated', n: 4 },
-  { c: 'el_harrach', t: 'dechets_menagers', e: 'NETCOM', s: 'treated', n: 4 },
-  { c: 'el_harrach', t: 'decharge_sauvage', e: 'EXTRANET', s: 'treated', n: 4 },
-  { c: 'el_harrach', t: 'fuite_eaux_usees', e: 'ASROUT', s: 'treated', n: 2 },
-
-  // S46 Untreated (39)
-  { c: 'sidi_mhamed', t: 'dechets_menagers', e: 'NETCOM', s: 'untreated', n: 4 },
-  { c: 'sidi_mhamed', t: 'decharge_sauvage', e: 'EDEVAL', s: 'untreated', n: 4 },
-  { c: 'sidi_mhamed', t: 'fuite_eaux_usees', e: 'ASROUT', s: 'untreated', n: 2 },
-  { c: 'bab_el_oued', t: 'dechets_menagers', e: 'EXTRANET', s: 'untreated', n: 4 },
-  { c: 'bab_el_oued', t: 'decharge_sauvage', e: 'EDEVAL', s: 'untreated', n: 3 },
-  { c: 'bab_el_oued', t: 'regards_assainissement', e: 'HUPE', s: 'untreated', n: 2 },
-  { c: 'hussein_dey', t: 'dechets_menagers', e: 'NETCOM', s: 'untreated', n: 3 },
-  { c: 'hussein_dey', t: 'decharge_sauvage', e: 'EDEVAL', s: 'untreated', n: 3 },
-  { c: 'hussein_dey', t: 'regards_assainissement', e: 'HUPE', s: 'untreated', n: 2 },
-  { c: 'bir_mourad_rais', t: 'dechets_menagers', e: 'EXTRANET', s: 'untreated', n: 3 },
-  { c: 'bir_mourad_rais', t: 'gravats_construction', e: 'ASROUT', s: 'untreated', n: 3 },
-  { c: 'el_harrach', t: 'dechets_menagers', e: 'NETCOM', s: 'untreated', n: 3 },
-  { c: 'el_harrach', t: 'regards_assainissement', e: 'HUPE', s: 'untreated', n: 3 },
-];
-
-const WEEK_START_DAY: Record<WeekId, number> = {
-  S48: 22,
-  S47: 15,
-  S46: 8,
-};
-
-function expandCells(week: WeekId, cells: CellSpec[]): AnomalyRecord[] {
-  const records: AnomalyRecord[] = [];
-  const circMap = new Map(CIRCONSCRIPTIONS.map((c) => [c.id, c]));
-  const pagesByCirc = new Map<CirconscriptionId, typeof INITIAL_SOCIAL_PAGES>();
-  for (const p of INITIAL_SOCIAL_PAGES) {
-    const arr = pagesByCirc.get(p.circonscription) ?? [];
-    arr.push(p);
-    pagesByCirc.set(p.circonscription, arr);
-  }
-  const startDay = WEEK_START_DAY[week];
-  let seq = 1;
-
-  for (const cell of cells) {
-    const circMeta = circMap.get(cell.c)!;
-    const locations = LOCATIONS_BY_CIRC[cell.c];
-    const notes = NOTES_BY_TYPE[cell.t];
-    const circPages = pagesByCirc.get(cell.c) ?? [];
-
-    for (let i = 0; i < cell.n; i++) {
-      const idx = seq;
-      const dayOffset = (idx * 3 + i) % 7;
-      const day = String(startDay + dayOffset).padStart(2, '0');
-      const commune = circMeta.communes[(idx + i) % circMeta.communes.length];
-      const location = `${locations[(idx + i) % locations.length]}, ${commune}`;
-      const reportedAt = `${day}/11/2026`;
-      const resolvedDay = String(
-        Math.min(startDay + 6, startDay + dayOffset + 1)
-      ).padStart(2, '0');
-
-      const tax = getDefaultTaxonomyForMacro(cell.t);
-      const ref = `ANO-${week}-${String(idx).padStart(3, '0')}`;
-      const linkedPage =
-        circPages.length > 0 && idx % 3 !== 0
-          ? circPages[(idx + i) % circPages.length]
-          : undefined;
-
-      records.push({
-        id: `${week}-${String(idx).padStart(3, '0')}`,
-        reference: ref,
-        week,
-        circonscription: cell.c,
-        commune,
-        type: cell.t,
-        groupeOrdre: tax.groupeOrdre,
-        domaineOrdre: tax.domaineOrdre,
-        domaineAr: tax.domaineAr,
-        subTypeOrdre: tax.subTypeOrdre,
-        subTypeAr: tax.subTypeAr,
-        epic: cell.e,
-        status: cell.s,
-        reportedAt,
-        resolvedAt: cell.s === 'treated' ? `${resolvedDay}/11/2026` : undefined,
-        location,
-        notes: notes[(idx + i) % notes.length],
-        sourcePageId: linkedPage?.id,
-        sourcePlatform: linkedPage?.platform,
-        sourceUrl: linkedPage ? `${linkedPage.pageUrl}?post=${ref}` : undefined,
-      });
-      seq++;
-    }
-  }
-  return records;
-}
-
 export function buildInitialAnomalies(): AnomalyRecord[] {
-  return [
-    ...expandCells('S48', S48_CELLS),
-    ...expandCells('S47', S47_CELLS),
-    ...expandCells('S46', S46_CELLS),
-  ];
+  return REAL_ANOMALIES.map((record) => ({
+    ...record,
+    coordinates: record.coordinates ? { ...record.coordinates } : undefined,
+  }));
 }
 
 export function formatFrDecimal(value: number, decimals = 1): string {

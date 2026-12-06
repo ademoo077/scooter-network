@@ -501,8 +501,12 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
     setSourcePageId(nextPageId);
     const page = socialPages.find((p) => p.id === nextPageId);
     if (page) {
-      handleCircChange(page.circonscription);
-      setCommune(page.commune);
+      if (page.circonscription) {
+        handleCircChange(page.circonscription);
+      }
+      if (page.commune) {
+        setCommune(page.commune);
+      }
       if (!sourceUrl) {
         setSourceUrl(page.pageUrl);
       }
@@ -1168,7 +1172,8 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
                   <option value="">Signalement direct (sans page)</option>
                   {socialPages.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.name} ({getSocialPlatformLabel(p.platform)} · {p.commune})
+                      {p.name} ({getSocialPlatformLabel(p.platform)}
+                      {p.commune ? ` · ${p.commune}` : ''})
                     </option>
                   ))}
                 </select>
