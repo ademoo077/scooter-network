@@ -497,12 +497,18 @@ export async function createApp(options: CreateAppOptions = {}) {
 
 export async function startServer() {
   const { app, db, telemetryHub } = await createApp();
+  const port = getServerConfig().port;
+  const httpServer = http.createServer(app);
+  telemetryHub.attachWebSocketServer(httpServer);
 
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -529,10 +535,6 @@ export async function startServer() {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
-
-  const port = getServerConfig().port;
-  const httpServer = http.createServer(app);
-  telemetryHub.attachWebSocketServer(httpServer);
 
   const shutdown = () => {
     telemetryHub.close();

@@ -32,6 +32,8 @@ interface OsMapProps {
   pickEnabled?: boolean;
   onPick?: (lat: number, lng: number) => void;
   tileLayer?: OsmTileLayer;
+  zoomControl?: boolean;
+  accuracyCircle?: { lat: number; lng: number; radiusMeters: number } | null;
   className?: string;
 }
 
@@ -53,6 +55,8 @@ export const OsMap = forwardRef<OsMapHandle, OsMapProps>(function OsMap(
     pickEnabled = false,
     onPick,
     tileLayer = 'satellite',
+    zoomControl = true,
+    accuracyCircle = null,
     className = '',
   },
   ref
@@ -60,6 +64,7 @@ export const OsMap = forwardRef<OsMapHandle, OsMapProps>(function OsMap(
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<LeafletMap | null>(null);
   const markerLayerRef = useRef<L.LayerGroup | null>(null);
+  const accuracyCircleRef = useRef<L.Circle | null>(null);
   const planLayerRef = useRef<L.TileLayer | null>(null);
   const satelliteLayerRef = useRef<L.TileLayer | null>(null);
   const onPickRef = useRef(onPick);
@@ -80,7 +85,7 @@ export const OsMap = forwardRef<OsMapHandle, OsMapProps>(function OsMap(
       minZoom,
       maxBounds,
       maxBoundsViscosity: 0.85,
-      zoomControl: true,
+      zoomControl,
       attributionControl: true,
       worldCopyJump: false,
     });
@@ -126,6 +131,7 @@ export const OsMap = forwardRef<OsMapHandle, OsMapProps>(function OsMap(
       map.remove();
       mapRef.current = null;
       markerLayerRef.current = null;
+      accuracyCircleRef.current = null;
       planLayerRef.current = null;
       satelliteLayerRef.current = null;
     };
@@ -178,6 +184,29 @@ export const OsMap = forwardRef<OsMapHandle, OsMapProps>(function OsMap(
       layer.addLayer(leafletMarker);
     }
   }, [markers, selectedMarkerId]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (accuracyCircleRef.current) {
+      accuracyCircleRef.current.remove();
+      accuracyCircleRef.current = null;
+    }
+    if (accuracyCircle && accuracyCircle.radiusMeters > 0) {
+      accuracyCircleRef.current = L.circle(
+        [accuracyCircle.lat, accuracyCircle.lng],
+        {
+          radius: Math.min(Math.max(accuracyCircle.radiusMeters, 12), 400),
+          color: '#1d4ed8',
+          weight: 1.5,
+          opacity: 0.55,
+          fillColor: '#3b82f6',
+          fillOpacity: 0.14,
+          interactive: false,
+        }
+      ).addTo(map);
+    }
+  }, [accuracyCircle]);
 
   useEffect(() => {
     if (containerRef.current) {

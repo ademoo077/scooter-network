@@ -5,57 +5,116 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-export function usePWAInstall() {
-  const [deferredPrompt, setDeferredPrompt] =
-    useState<BeforeInstallPromptEvent | null>(null);
-  const [isInstalled, setIsInstalled] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return (
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as Navigator & { standalone?: boolean }).standalone ===
-        true
-    );
+function checkStandaloneInstalled(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.matchMedia('(display-mode: window-controls-overlay)').matches ||
+    (window.navigator as Navigator & { standalone?: boolean }).standalone === true
+  );
+}
+
+// Module-level shared store so late-mounted tabs (e.g. ScooterProfileTab)
+// still receive the beforeinstallprompt captured at page load.
+let sharedDeferredPrompt: BeforeInstallPromptEvent | null = null;
+let sharedInstalled = checkStandaloneInstalled();
+let listenersAttached = false;
+const subscribers = new Set<() => void>();
+
+function notifySubscribers() {
+  for (const cb of subscribers) {
+    cb();
+  }
+}
+
+function ensureGlobalPwaListeners() {
+  if (typeof window === 'undefined' || listenersAttached) return;
+  listenersAttached = true;
+
+  window.addEventListener('beforeinstallprompt', (e: Event) => {
+    e.preventDefault();
+    sharedDeferredPrompt = e as BeforeInstallPromptEvent;
+    notifySubscribers();
   });
 
-  const isIOS =
-    typeof navigator !== 'undefined' &&
-    /iPad|iPhone|iPod/.test(navigator.userAgent) &&
-    !(window as unknown as { MSStream?: unknown }).MSStream;
+  window.addEventListener('appinstalled', () => {
+    sharedInstalled = true;
+    sharedDeferredPrompt = null;
+    notifySubscribers();
+  });
+
+  const standaloneMq = window.matchMedia('(display-mode: standalone)');
+  const onDisplayChange = () => {
+    sharedInstalled = checkStandaloneInstalled();
+    notifySubscribers();
+  };
+  if (typeof standaloneMq.addEventListener === 'function') {
+    standaloneMq.addEventListener('change', onDisplayChange);
+  }
+}
+
+export function usePWAInstall() {
+  ensureGlobalPwaListeners();
+
+  const [, setTick] = useState(0);
 
   useEffect(() => {
-    const onBeforeInstall = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
-    };
-    const onAppInstalled = () => {
-      setIsInstalled(true);
-      setDeferredPrompt(null);
-    };
-
-    window.addEventListener('beforeinstallprompt', onBeforeInstall);
-    window.addEventListener('appinstalled', onAppInstalled);
+    const cb = () => setTick((n) => n + 1);
+    subscribers.add(cb);
     return () => {
-      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
-      window.removeEventListener('appinstalled', onAppInstalled);
+      subscribers.delete(cb);
     };
   }, []);
 
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const platform = typeof navigator !== 'undefined' ? navigator.platform : '';
+  const maxTouchPoints =
+    typeof navigator !== 'undefined' ? navigator.maxTouchPoints ?? 0 : 0;
+
+  const isIOS =
+    typeof window !== 'undefined' &&
+    (/iPad|iPhone|iPod/.test(ua) || (platform === 'MacIntel' && maxTouchPoints > 1)) &&
+    !(window as unknown as { MSStream?: unknown }).MSStream;
+
+  const isIOSSafari =
+    isIOS &&
+    /Safari/i.test(ua) &&
+    !/CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo/i.test(ua);
+
+  const isAndroid = /Android/i.test(ua);
+  const isMobile = isIOS || isAndroid || /Mobi/i.test(ua);
+  const isInIframe =
+    typeof window !== 'undefined' &&
+    (() => {
+      try {
+        return window.self !== window.top;
+      } catch {
+        return true;
+      }
+    })();
+
   const install = async () => {
-    if (!deferredPrompt) return false;
-    await deferredPrompt.prompt();
-    const choice = await deferredPrompt.userChoice;
-    setDeferredPrompt(null);
+    if (!sharedDeferredPrompt) return false;
+    await sharedDeferredPrompt.prompt();
+    const choice = await sharedDeferredPrompt.userChoice;
+    sharedDeferredPrompt = null;
     if (choice.outcome === 'accepted') {
-      setIsInstalled(true);
+      sharedInstalled = true;
+      notifySubscribers();
       return true;
     }
+    notifySubscribers();
     return false;
   };
 
   return {
-    canInstall: Boolean(deferredPrompt) && !isInstalled,
-    isIOS: isIOS && !isInstalled,
-    isInstalled,
+    canInstall: Boolean(sharedDeferredPrompt) && !sharedInstalled,
+    isIOS: isIOS && !sharedInstalled,
+    isIOSSafari: isIOSSafari && !sharedInstalled,
+    isAndroid: isAndroid && !sharedInstalled,
+    isMobile: isMobile && !sharedInstalled,
+    isInIframe,
+    isInstalled: sharedInstalled,
     install,
   };
 }

@@ -83,10 +83,10 @@ import {
 import { AnomalyLocationPicker } from './AnomalyLocationPicker';
 import { BeforeAfterSlider } from './BeforeAfterSlider';
 import { FieldTreatmentModal } from './FieldTreatmentModal';
-import { SatellitePointsNoirsView } from './SatellitePointsNoirsView';
-import { SCOOTER_LOGO_SRC, ScooterLogo } from './ScooterLogo';
+import { ScooterLogo } from './ScooterLogo';
 import { ScooterGuideModal } from './scooter/ScooterGuideModal';
 import { ScooterHistorySection } from './scooter/ScooterHistorySection';
+import { ScooterMobileMap } from './scooter/ScooterMobileMap';
 import { ScooterProfileTab } from './scooter/ScooterProfileTab';
 import {
   matchQuickCategoryDomain,
@@ -260,13 +260,6 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
       setUserGps({ lat: deviceTelemetry.lat, lng: deviceTelemetry.lng });
     }
   }, [deviceTelemetry.lat, deviceTelemetry.lng]);
-
-  const [mapFocusPoint, setMapFocusPoint] = useState<{
-    lat: number;
-    lng: number;
-    zoom?: number;
-    seq: number;
-  } | null>(null);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(initialOpenCreate);
@@ -638,10 +631,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
       ? visibleAnomalies[0]
       : null;
 
-  const activateLiveGps = async (options?: {
-    sortByNearest?: boolean;
-    focusMap?: boolean;
-  }) => {
+  const activateLiveGps = async (options?: { sortByNearest?: boolean }) => {
     setGpsBusy(true);
     setGpsNotice(null);
     const fix = await deviceTelemetry.requestGpsNow();
@@ -650,14 +640,6 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
       setUserGps(fix);
       if (options?.sortByNearest) {
         setSortMode('nearest');
-      }
-      if (options?.focusMap) {
-        setMapFocusPoint((prev) => ({
-          lat: fix.lat,
-          lng: fix.lng,
-          zoom: 16,
-          seq: (prev?.seq ?? 0) + 1,
-        }));
       }
       if (!isInAlgiers(fix)) {
         setGpsNotice(
@@ -1220,114 +1202,62 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
           deviceTelemetry={deviceTelemetry}
         />
       ) : tab === 'map' ? (
-        <div className="space-y-3">
-          <div className="ui-card flex flex-wrap items-center justify-between gap-2.5 p-3">
-            <div className="flex items-center gap-2.5 text-xs">
-              <ScooterLogo size="sm" shape="circle" />
-              <div>
-                <div className="font-bold text-ink">
-                  {deviceTelemetry.lat !== null && deviceTelemetry.lng !== null
-                    ? `Position en direct active${
-                        deviceTelemetry.accuracyMeters
-                          ? ` (±${deviceTelemetry.accuracyMeters} m)`
-                          : ''
-                      }`
-                    : userGps
-                      ? 'Position GPS mémorisée'
-                      : deviceTelemetry.gpsStatus === 'denied'
-                        ? 'Permission GPS bloquée par le navigateur'
-                        : 'Position GPS requise pour localiser votre scooter'}
-                </div>
-                {(deviceTelemetry.lat !== null || userGps) && (
-                  <div className="font-mono-tabular text-[11px] text-muted">
-                    {(deviceTelemetry.lat ?? userGps!.lat).toFixed(5)},{' '}
-                    {(deviceTelemetry.lng ?? userGps!.lng).toFixed(5)}
-                  </div>
-                )}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => void activateLiveGps({ focusMap: true })}
-              disabled={gpsBusy || deviceTelemetry.gpsRequesting}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-bold text-white hover:brightness-110 disabled:opacity-60 cursor-pointer"
-            >
-              {gpsBusy || deviceTelemetry.gpsRequesting ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Navigation className="h-3.5 w-3.5" />
-              )}
-              <span>
-                {deviceTelemetry.lat !== null || userGps
-                  ? 'Centrer sur ma position'
-                  : 'Activer ma position GPS'}
-              </span>
-            </button>
-          </div>
-
-          <div className="ui-card overflow-hidden p-2 sm:p-3">
-            <SatellitePointsNoirsView
-              weekLabel={selectedWeek}
-              anomalies={anomalies}
-              focusedAnomalyId={selectedId}
-              onClearFocusedAnomaly={() => setSelectedId(null)}
-              extraMarkers={
-                deviceTelemetry.lat !== null && deviceTelemetry.lng !== null
-                  ? [
-                      {
-                        id: `scooter-self-${user?.id ?? 'me'}`,
-                        lat: deviceTelemetry.lat,
-                        lng: deviceTelemetry.lng,
-                        label: `Ma position (${user?.fullName ?? 'Scooter'})${
-                          deviceTelemetry.accuracyMeters
-                            ? ` · ±${deviceTelemetry.accuracyMeters} m`
-                            : ''
-                        }`,
-                        color: 'blue',
-                        badge: 'MOI',
-                        iconUrl: SCOOTER_LOGO_SRC,
-                      },
-                    ]
-                  : userGps
-                    ? [
-                        {
-                          id: `scooter-self-${user?.id ?? 'me'}`,
-                          lat: userGps.lat,
-                          lng: userGps.lng,
-                          label: `Ma position (${user?.fullName ?? 'Scooter'})`,
-                          color: 'blue',
-                          badge: 'MOI',
-                          iconUrl: SCOOTER_LOGO_SRC,
-                        },
-                      ]
-                    : []
-              }
-              focusedPoint={mapFocusPoint}
-              onToggleStatus={(id) => setSelectedId(id)}
-              onAssignCoordinates={async (id, nextCoords, nextPlaceId) => {
-                await api.patchAnomaly(id, {
-                  coordinates: nextCoords,
-                  placeId: nextPlaceId,
-                });
-                await onRefresh();
-              }}
-              onOpenNewWithLocation={(prefill) => {
-                if (
-                  prefill.circonscription &&
-                  allowedCircs.some((c) => c.id === prefill.circonscription)
-                ) {
-                  setCircId(prefill.circonscription);
-                }
-                if (prefill.commune && allowedCommunes.includes(prefill.commune)) {
-                  setCommune(prefill.commune);
-                }
-                if (prefill.location) setLocation(prefill.location);
-                if (prefill.coordinates) setCoords(prefill.coordinates);
-                setShowCreate(true);
-              }}
-            />
-          </div>
-        </div>
+        <ScooterMobileMap
+          anomalies={anomalies}
+          availableCommunes={availableCommunes}
+          userGps={
+            deviceTelemetry.lat !== null && deviceTelemetry.lng !== null
+              ? { lat: deviceTelemetry.lat, lng: deviceTelemetry.lng }
+              : userGps
+          }
+          gpsAccuracyMeters={deviceTelemetry.accuracyMeters}
+          gpsBusy={gpsBusy || deviceTelemetry.gpsRequesting}
+          gpsStatus={deviceTelemetry.gpsStatus}
+          gpsError={deviceTelemetry.gpsError}
+          userName={user?.fullName ?? 'Scooter'}
+          canCreate={canCreate}
+          canEditLocation={canEditLocation}
+          canQualify={canQualify}
+          onRequestGps={() => activateLiveGps()}
+          onOpenAnomaly={(id) => setSelectedId(id)}
+          onTreatAnomaly={(id) => setExpertTreatmentId(id)}
+          onAssignCoordinates={async (id, nextCoords, nextPlaceId, street) => {
+            const target = anomalies.find((a) => a.id === id);
+            const shouldFillStreet =
+              Boolean(street) && (!target?.location || target.location.trim().length < 4);
+            await api.patchAnomaly(id, {
+              coordinates: nextCoords,
+              placeId: nextPlaceId,
+              ...(shouldFillStreet ? { location: street } : {}),
+            });
+            await onRefresh();
+          }}
+          onOpenNewWithLocation={(prefill) => {
+            if (
+              prefill.circonscription &&
+              allowedCircs.some((c) => c.id === prefill.circonscription)
+            ) {
+              setCircId(prefill.circonscription);
+            }
+            if (prefill.commune && allowedCommunes.includes(prefill.commune)) {
+              setCommune(prefill.commune);
+            }
+            if (prefill.location) setLocation(prefill.location);
+            if (prefill.coordinates) {
+              setCoords(prefill.coordinates);
+              setPlaceId(
+                `osm:${prefill.coordinates.lat.toFixed(6)},${prefill.coordinates.lng.toFixed(6)}`
+              );
+              setCreateGpsStatus(
+                prefill.location
+                  ? `GPS + rue : ${prefill.location}`
+                  : `GPS ${prefill.coordinates.lat.toFixed(5)}, ${prefill.coordinates.lng.toFixed(5)}`
+              );
+            }
+            setCreateStep(1);
+            setShowCreate(true);
+          }}
+        />
       ) : (
         <div className={`space-y-3.5 ${xlMode ? 'text-[15px]' : ''}`}>
           {/* Road Safety Speed Notice (Non-blocking) */}

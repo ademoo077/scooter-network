@@ -6,11 +6,21 @@ import { TaxonomyProvider } from './context/TaxonomyContext';
 import { I18nProvider } from './i18n';
 import './index.css';
 
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {
-      // ignore SW registration failure in restricted frames
-    });
+import { registerSW } from 'virtual:pwa-register';
+
+if ('serviceWorker' in navigator) {
+  registerSW({
+    immediate: true,
+    onRegisteredSW(_swUrl, registration) {
+      if (registration) {
+        window.setInterval(() => {
+          registration.update().catch(() => undefined);
+        }, 60 * 60 * 1000);
+      }
+    },
+    onRegisterError() {
+      // ignore SW registration failure in restricted preview frames
+    },
   });
 }
 
