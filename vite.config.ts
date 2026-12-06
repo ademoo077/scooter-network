@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { VitePWA } from 'vite-plugin-pwa';
 import {defineConfig, Plugin} from 'vite';
 
 const CONFIG_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -127,6 +128,116 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      VitePWA({
+        registerType: 'autoUpdate',
+        devOptions: {
+          enabled: true,
+          type: 'module',
+        },
+        includeAssets: [
+          'assets/wilaya-logo.png',
+          'icon.svg',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
+        ],
+        manifest: {
+          id: '/',
+          name: "Wilaya d'Alger · Voirie & Synthèse",
+          short_name: 'Alger Voirie',
+          description:
+            "Contrôle des anomalies environnementales et suivi terrain des scooters inspecteurs — Wilaya d'Alger (16).",
+          theme_color: '#0f766e',
+          background_color: '#f6f8fb',
+          display: 'standalone',
+          orientation: 'portrait-primary',
+          scope: '/',
+          start_url: '/',
+          lang: 'fr',
+          categories: ['productivity', 'utilities'],
+          shortcuts: [
+            {
+              name: 'Ma tournée',
+              short_name: 'Tournée',
+              description: 'Voir les anomalies à traiter dans mon périmètre',
+              url: '/?tab=todo',
+              icons: [
+                {
+                  src: '/pwa-192x192.png',
+                  sizes: '192x192',
+                  type: 'image/png',
+                },
+              ],
+            },
+            {
+              name: 'Signaler un point noir',
+              short_name: 'Signaler',
+              description: 'Prendre une photo et géolocaliser une anomalie',
+              url: '/?action=new-report',
+              icons: [
+                {
+                  src: '/pwa-192x192.png',
+                  sizes: '192x192',
+                  type: 'image/png',
+                },
+              ],
+            },
+            {
+              name: 'Carte terrain',
+              short_name: 'Carte',
+              description: 'Afficher la carte interactive des anomalies',
+              url: '/?tab=map',
+              icons: [
+                {
+                  src: '/pwa-192x192.png',
+                  sizes: '192x192',
+                  type: 'image/png',
+                },
+              ],
+            },
+          ],
+          icons: [
+            {
+              src: '/pwa-192x192.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/pwa-512x512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/pwa-maskable-512x512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+          ],
+        },
+        workbox: {
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest}'],
+          maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
+          navigateFallbackDenylist: [/^\/api\//, /^\/uploads\//],
+          runtimeCaching: [
+            {
+              urlPattern: /^https:\/\/fonts\.(?:googleapis|gstatic)\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'google-fonts-cache',
+                expiration: {
+                  maxEntries: 20,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+          ],
+        },
+      }),
       projectSourceArchivePlugin(CONFIG_DIR),
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve

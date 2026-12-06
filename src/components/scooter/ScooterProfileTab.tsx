@@ -29,6 +29,7 @@ import type { LocalScooterDeviceTelemetry } from '../../hooks/useScooterTelemetr
 import { useI18n } from '../../i18n';
 import type { AnomalyRecord } from '../../types/anomaly';
 import { useOfflineQueue } from '../../utils/offlineQueue';
+import { PWAInstallGuideModal } from '../PWAInstallButton';
 import { ScooterLogo } from '../ScooterLogo';
 
 interface ScooterProfileTabProps {
@@ -60,7 +61,15 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
   const { lang, toggleLang, t } = useI18n();
   const isAr = lang === 'ar';
   const online = useOnlineStatus();
-  const { canInstall, isIOS, isInstalled, install } = usePWAInstall();
+  const {
+    canInstall,
+    isIOS,
+    isIOSSafari,
+    isInIframe,
+    isInstalled,
+    install,
+  } = usePWAInstall();
+  const [installGuideOpen, setInstallGuideOpen] = React.useState(false);
   const { pendingOps, pendingCount, isSyncing, triggerSync, removeOfflineOp } =
     useOfflineQueue(onSynced);
 
@@ -570,10 +579,10 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
         </div>
       </section>
 
-      {/* PWA Mobile Installation */}
+      {/* PWA Mobile Installation (Android & iPhone/iPad) */}
       <section className="ui-card p-4 sm:p-5">
         <div className="flex items-start gap-3">
-          <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+          <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald/15 text-emerald">
             <Smartphone className="h-5 w-5" />
           </span>
           <div className="min-w-0 flex-1">
@@ -585,33 +594,60 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
                 <CheckCircle2 className="h-4 w-4 shrink-0" />
                 <span>{t('pwaInstalled')}</span>
               </p>
-            ) : canInstall ? (
-              <div className="mt-2 space-y-2">
-                <p className="text-xs text-muted">
-                  Installez l&apos;application sur l’écran d’accueil pour l’ouvrir en un seul appui.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => void install()}
-                  className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald px-4 text-sm font-bold text-white shadow-sm hover:brightness-110 cursor-pointer"
-                >
-                  <Download className="h-4 w-4" />
-                  <span>{t('installApp')}</span>
-                </button>
-              </div>
-            ) : isIOS ? (
-              <p className="mt-1 text-xs leading-relaxed text-muted">
-                Sur iPhone / iPad : ouvrez <strong>Partager</strong> puis{' '}
-                <strong>« Sur l&apos;écran d&apos;accueil »</strong>.
-              </p>
             ) : (
-              <p className="mt-1 text-xs leading-relaxed text-muted">
-                Dans le menu du navigateur, touchez « Ajouter à l&apos;écran d&apos;accueil ».
-              </p>
+              <div className="mt-2 space-y-2.5">
+                <p className="text-xs leading-relaxed text-muted">
+                  {isAr
+                    ? 'ثبّت التطبيق على الشاشة الرئيسية للفتح السريع بملء الشاشة على أندرويد وآيفون.'
+                    : "Ajoutez l'application à votre écran d'accueil pour l'ouvrir en plein écran sur Android et iPhone (iOS)."}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {canInstall && (
+                    <button
+                      type="button"
+                      onClick={() => void install()}
+                      className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald px-4 text-sm font-extrabold text-white shadow-sm hover:brightness-110 cursor-pointer"
+                    >
+                      <Download className="h-4 w-4" />
+                      <span>{t('installApp')}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setInstallGuideOpen(true)}
+                    className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-4 text-xs font-extrabold cursor-pointer ${
+                      canInstall
+                        ? 'border border-line bg-canvas-soft text-ink hover:bg-surface'
+                        : 'flex-1 bg-primary text-white shadow-sm hover:brightness-110'
+                    }`}
+                  >
+                    <Download className="h-4 w-4" />
+                    <span>
+                      {isIOS
+                        ? isAr
+                          ? 'دليل التثبيت على آيفون (iOS)'
+                          : 'Installer sur iPhone / iPad'
+                        : isAr
+                          ? 'خطوات التثبيت (Android / iOS)'
+                          : 'Guide installation Android / iOS'}
+                    </span>
+                  </button>
+                </div>
+              </div>
             )}
           </div>
         </div>
       </section>
+
+      <PWAInstallGuideModal
+        open={installGuideOpen}
+        onClose={() => setInstallGuideOpen(false)}
+        isIOS={isIOS}
+        isIOSSafari={isIOSSafari}
+        isInIframe={isInIframe}
+        canInstall={canInstall}
+        onNativeInstall={install}
+      />
     </div>
   );
 };

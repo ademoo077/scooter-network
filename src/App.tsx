@@ -1082,8 +1082,9 @@ export default function App() {
                 />
               </button>
 
+              <PWAInstallButton compactOnMobile />
+
               <div className="hidden lg:flex items-center gap-1.5">
-                <PWAInstallButton />
                 <ThemeToggle
                   dark={darkMode}
                   onToggle={() => setDarkMode((v) => !v)}
