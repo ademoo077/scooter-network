@@ -285,17 +285,38 @@ export interface ReferentielResponse extends TaxonomyData {
   socialPlatforms: { id: SocialPlatform; label: string }[];
 }
 
+export interface ScooterScoreBreakdown {
+  resolutionPts: number;
+  slaPts: number;
+  evidencePts: number;
+  qualityPts: number;
+  volumePts: number;
+}
+
 export interface ScooterLeaderboardItem {
+  rank: number;
   userId: number;
   username: string;
   fullName: string;
   sectionId: number | null;
+  sectionName: string | null;
   active: boolean;
+  assignedCommunes: string[];
   assignedCount: number;
   treatedCount: number;
+  inProgressCount: number;
   openCount: number;
+  overdueCount: number;
+  criticalTreatedCount: number;
+  weekTreatedCount: number;
   avgDelayDays: number | null;
+  resolutionRate: number;
+  onTimeRate: number;
+  evidenceRate: number;
   rejectionRate: number;
+  hasActivity: boolean;
+  score: number;
+  scoreBreakdown: ScooterScoreBreakdown;
 }
 
 export const api = {
@@ -539,12 +560,19 @@ export const api = {
       method: 'DELETE',
     }),
 
-  getStatsSummary: (week?: WeekId) =>
-    apiFetch<{
+  getStatsSummary: (week?: WeekId, period: 'week' | 'all' = 'all') => {
+    const qs = new URLSearchParams();
+    if (week) qs.set('week', week);
+    if (period) qs.set('period', period);
+    const q = qs.toString();
+    return apiFetch<{
+      period: 'week' | 'all';
+      week: WeekId;
       overdueCount: number;
       pendingValidationCount: number;
       scooterLeaderboard: ScooterLeaderboardItem[];
-    }>(`/api/stats/summary${week ? `?week=${encodeURIComponent(week)}` : ''}`),
+    }>(`/api/stats/summary${q ? `?${q}` : ''}`);
+  },
 
   listSocialPages: () =>
     apiFetch<{ pages: SocialPageRecord[] }>('/api/social-pages'),

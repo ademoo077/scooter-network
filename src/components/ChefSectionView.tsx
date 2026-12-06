@@ -18,9 +18,11 @@ import {
   CirconscriptionId,
   UserRecord,
 } from '../types/anomaly';
-import { api, ApiError } from '../utils/api';
+import { api, ApiError, ScooterLeaderboardItem } from '../utils/api';
+import { getCurrentWeekId } from '../utils/weekCalendar';
 import { BeforeAfterSlider } from './BeforeAfterSlider';
 import { FieldTreatmentModal } from './FieldTreatmentModal';
+import { ScooterLeaderboardPanel } from './ScooterLeaderboardPanel';
 
 interface ChefSectionViewProps {
   anomalies: AnomalyRecord[];
@@ -35,6 +37,8 @@ export const ChefSectionView: React.FC<ChefSectionViewProps> = ({
   const { t, formatStatus } = useI18n();
 
   const [scooters, setScooters] = useState<UserRecord[]>([]);
+  const [leaderboard, setLeaderboard] = useState<ScooterLeaderboardItem[]>([]);
+  const [leaderboardPeriod, setLeaderboardPeriod] = useState<'week' | 'all'>('all');
   const [proposals, setProposals] = useState<AssignmentProposalRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [expertTreatmentId, setExpertTreatmentId] = useState<string | null>(null);
@@ -42,6 +46,7 @@ export const ChefSectionView: React.FC<ChefSectionViewProps> = ({
   const [reassignUserId, setReassignUserId] = useState<number | ''>('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const currentWeek = useMemo(() => getCurrentWeekId(), []);
 
   // Proposal form
   const [propTargetId, setPropTargetId] = useState<number | ''>('');
@@ -49,14 +54,16 @@ export const ChefSectionView: React.FC<ChefSectionViewProps> = ({
   const [propCommune, setPropCommune] = useState<string>('Alger-Centre');
   const [propReason, setPropReason] = useState('');
 
-  const loadSectionData = async () => {
+  const loadSectionData = async (period = leaderboardPeriod) => {
     try {
-      const [uRes, pRes] = await Promise.all([
+      const [uRes, pRes, stRes] = await Promise.all([
         api.listUsers(),
         api.listProposals(),
+        api.getStatsSummary(currentWeek, period),
       ]);
       const sc = uRes.users.filter((u) => u.role === 'scooter');
       setScooters(sc);
+      setLeaderboard(stRes.scooterLeaderboard);
       if (sc.length > 0 && propTargetId === '') {
         setPropTargetId(sc[0].id);
       }
@@ -67,8 +74,8 @@ export const ChefSectionView: React.FC<ChefSectionViewProps> = ({
   };
 
   useEffect(() => {
-    void loadSectionData();
-  }, []);
+    void loadSectionData(leaderboardPeriod);
+  }, [leaderboardPeriod]);
 
   const pendingValidations = useMemo(
     () =>
@@ -414,44 +421,51 @@ export const ChefSectionView: React.FC<ChefSectionViewProps> = ({
         </section>
       </div>
 
+      {/* Section Ranked Leaderboard */}
+      <ScooterLeaderboardPanel
+        leaderboard={leaderboard}
+        selectedWeek={currentWeek}
+        period={leaderboardPeriod}
+        onPeriodChange={setLeaderboardPeriod}
+        compact
+      />
+
       {/* Section Scooters + Assignment Proposal */}
       <div className="grid gap-5 lg:grid-cols-2">
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-          <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-900">
-            <Users className="h-4 w-4 text-emerald-700" />
+        <section className="rounded-2xl border border-line bg-surface p-5 shadow-xs">
+          <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-ink">
+            <Users className="h-4 w-4 text-emerald" />
             <span>Scooters de la section ({scooters.length})</span>
           </h3>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 text-[11px] uppercase text-slate-500">
+              <thead className="border-b border-line text-[11px] uppercase text-muted">
                 <tr>
                   <th className="py-2 pr-2">Inspecteur</th>
                   <th className="py-2 pr-2">Communes actives</th>
                   <th className="py-2">Statut</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-line">
                 {scooters.map((sc) => (
                   <tr key={sc.id}>
                     <td className="py-2.5 pr-2">
-                      <div className="font-semibold text-slate-900">
+                      <div className="font-semibold text-ink">
                         {sc.fullName}
                       </div>
-                      <div className="text-[11px] text-slate-500">
+                      <div className="text-[11px] text-muted">
                         {sc.username}
                       </div>
                     </td>
-                    <td className="py-2.5 pr-2 text-slate-700">
+                    <td className="py-2.5 pr-2 text-ink">
                       {(sc.activeAssignments || [])
                         .map((a) => a.commune)
                         .join(', ') || 'Aucune'}
                     </td>
                     <td className="py-2.5">
                       <span
-                        className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
-                          sc.active
-                            ? 'bg-emerald-50 text-emerald-800'
-                            : 'bg-slate-100 text-slate-500'
+                        className={`text-[11px] font-bold ${
+                          sc.active ? 'text-emerald' : 'text-muted'
                         }`}
                       >
                         {sc.active ? 'Actif' : 'Désactivé'}

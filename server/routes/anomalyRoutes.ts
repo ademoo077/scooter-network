@@ -1647,6 +1647,9 @@ export function createAnomalyRouter(db: QueryableDb): Router {
       const scope = req.authScope!;
       const rawWeek = typeof req.query.week === 'string' ? req.query.week.trim() : '';
       const week = isValidWeekId(rawWeek) ? rawWeek : getCurrentWeekId();
+      const rawPeriod = typeof req.query.period === 'string' ? req.query.period.trim() : 'all';
+      const period: 'week' | 'all' = rawPeriod === 'week' ? 'week' : 'all';
+
       const rows = await db.all<RawAnomalyRow>(
         `${ANOMALY_SELECT} WHERE a.deleted_at IS NULL`
       );
@@ -1659,7 +1662,7 @@ export function createAnomalyRouter(db: QueryableDb): Router {
 
       const settings = await getAppSettings(db);
       const now = Date.now();
-      const overdue = hydrated.filter((a) => {
+      const isOverdueAnomaly = (a: (typeof hydrated)[number]): boolean => {
         if (a.status === 'treated') return false;
         const iso = parseFrDateToIso(a.reportedAt);
         if (!iso) return false;
@@ -1671,7 +1674,9 @@ export function createAnomalyRouter(db: QueryableDb): Router {
             ? settings.overdueDaysHaute
             : settings.overdueDaysNormale;
         return ageDays > limit;
-      });
+      };
+
+      const overdue = hydrated.filter(isOverdueAnomaly);
 
       const pendingValidations = hydrated.filter(
         (a) => a.validationStatus === 'en_attente'
@@ -1682,10 +1687,13 @@ export function createAnomalyRouter(db: QueryableDb): Router {
         username: string;
         full_name: string;
         section_id: number | null;
+        section_name: string | null;
         active: number;
       }>(
-        `SELECT id, username, full_name, section_id, active
-         FROM users WHERE role = 'scooter'`
+        `SELECT u.id, u.username, u.full_name, u.section_id, s.name AS section_name, u.active
+         FROM users u
+         LEFT JOIN sections s ON s.id = u.section_id
+         WHERE u.role = 'scooter'`
       );
 
       const visibleScooters =
@@ -1693,17 +1701,46 @@ export function createAnomalyRouter(db: QueryableDb): Router {
           ? scooterUsers
           : scooterUsers.filter((s) => scope.sectionScooterIds.has(s.id));
 
-      const scooterLeaderboard = visibleScooters.map((sc) => {
-        const assigned = hydrated.filter(
+      const activeAssignmentsRows = await db.all<{
+        user_id: number;
+        commune: string;
+      }>(
+        `SELECT user_id, commune FROM assignments WHERE active_to IS NULL ORDER BY is_primary DESC, commune ASC`
+      );
+      const communesByUser = new Map<number, string[]>();
+      for (const row of activeAssignmentsRows) {
+        const list = communesByUser.get(row.user_id) || [];
+        list.push(row.commune);
+        communesByUser.set(row.user_id, list);
+      }
+
+      const leaderboardPool =
+        period === 'week'
+          ? hydrated.filter((a) => a.week === week)
+          : hydrated;
+
+      const weekPool = hydrated.filter((a) => a.week === week);
+
+      const rawMetrics = visibleScooters.map((sc) => {
+        const assigned = leaderboardPool.filter(
           (a) => a.assignedTo === sc.id || a.treatedBy === sc.id
         );
         const treatedList = assigned.filter((a) => a.status === 'treated');
+        const inProgressCount = assigned.filter(
+          (a) => a.status === 'in_progress'
+        ).length;
+        const openCount = assigned.filter((a) => a.status !== 'treated').length;
+        const overdueForScooter = assigned.filter(isOverdueAnomaly).length;
         const rejectedCount = assigned.filter(
           (a) => a.validationStatus === 'rejete'
+        ).length;
+        const criticalTreatedCount = treatedList.filter(
+          (a) => a.priority === 'critique' || a.priority === 'haute'
         ).length;
 
         let delaySum = 0;
         let delayCount = 0;
+        let onTimeCount = 0;
         for (const a of treatedList) {
           const repIso = parseFrDateToIso(a.reportedAt);
           const resIso = parseFrDateToIso(a.resolvedAt);
@@ -1714,33 +1751,172 @@ export function createAnomalyRouter(db: QueryableDb): Router {
             );
             delaySum += d;
             delayCount++;
+            const limit =
+              a.priority === 'critique'
+                ? settings.overdueDaysCritique
+                : a.priority === 'haute'
+                ? settings.overdueDaysHaute
+                : settings.overdueDaysNormale;
+            if (d <= limit) onTimeCount++;
           }
         }
+
+        const withAfterAndGpsCount = treatedList.filter(
+          (a) =>
+            Boolean(a.coordinates) &&
+            Boolean(a.photoAfter || (a.photosApres && a.photosApres.length > 0))
+        ).length;
+        const withGpsAssignedCount = assigned.filter((a) =>
+          Boolean(a.coordinates)
+        ).length;
+
+        const resolutionRate =
+          assigned.length > 0
+            ? Number(((treatedList.length / assigned.length) * 100).toFixed(1))
+            : 0;
+
+        const onTimeRate =
+          delayCount > 0
+            ? Number(((onTimeCount / delayCount) * 100).toFixed(1))
+            : treatedList.length > 0
+            ? 100
+            : 0;
+
+        const evidenceRate =
+          treatedList.length > 0
+            ? Number(
+                ((withAfterAndGpsCount / treatedList.length) * 100).toFixed(1)
+              )
+            : assigned.length > 0
+            ? Number(
+                ((withGpsAssignedCount / assigned.length) * 100).toFixed(1)
+              )
+            : 0;
+
+        const rejectionRate =
+          treatedList.length + rejectedCount > 0
+            ? Number(
+                (
+                  (rejectedCount / (treatedList.length + rejectedCount)) *
+                  100
+                ).toFixed(1)
+              )
+            : 0;
+
+        const avgDelayDays =
+          delayCount > 0 ? Number((delaySum / delayCount).toFixed(1)) : null;
+
+        const weekTreatedCount = weekPool.filter(
+          (a) =>
+            (a.assignedTo === sc.id || a.treatedBy === sc.id) &&
+            a.status === 'treated'
+        ).length;
 
         return {
           userId: sc.id,
           username: sc.username,
           fullName: sc.full_name,
           sectionId: sc.section_id,
+          sectionName: sc.section_name ?? null,
           active: sc.active === 1,
+          assignedCommunes: communesByUser.get(sc.id) || [],
           assignedCount: assigned.length,
           treatedCount: treatedList.length,
-          openCount: assigned.filter((a) => a.status !== 'treated').length,
-          avgDelayDays:
-            delayCount > 0 ? Number((delaySum / delayCount).toFixed(1)) : null,
-          rejectionRate:
-            treatedList.length + rejectedCount > 0
-              ? Number(
-                  (
-                    (rejectedCount / (treatedList.length + rejectedCount)) *
-                    100
-                  ).toFixed(1)
-                )
-              : 0,
+          inProgressCount,
+          openCount,
+          overdueCount: overdueForScooter,
+          criticalTreatedCount,
+          weekTreatedCount,
+          avgDelayDays,
+          resolutionRate,
+          onTimeRate,
+          evidenceRate,
+          rejectionRate,
         };
       });
 
+      const maxTreated = Math.max(
+        1,
+        ...rawMetrics.map((m) => m.treatedCount)
+      );
+
+      const scored = rawMetrics.map((m) => {
+        const hasActivity = m.assignedCount > 0 || m.treatedCount > 0;
+        if (!hasActivity) {
+          return {
+            ...m,
+            hasActivity: false,
+            score: 0,
+            scoreBreakdown: {
+              resolutionPts: 0,
+              slaPts: 0,
+              evidencePts: 0,
+              qualityPts: 0,
+              volumePts: 0,
+            },
+          };
+        }
+
+        const resolutionPts = Number(
+          ((m.resolutionRate / 100) * 35).toFixed(1)
+        );
+        const rawSla = (m.onTimeRate / 100) * 25;
+        const overduePenalty = Math.min(10, m.overdueCount * 2.5);
+        const slaPts = Number(Math.max(0, rawSla - overduePenalty).toFixed(1));
+        const evidencePts = Number(((m.evidenceRate / 100) * 20).toFixed(1));
+        const qualityPts = Number(
+          Math.max(0, 10 - m.rejectionRate / 10).toFixed(1)
+        );
+        const volumePts = Number(
+          ((m.treatedCount / maxTreated) * 10).toFixed(1)
+        );
+
+        const totalScore = Math.min(
+          100,
+          Math.max(
+            0,
+            Math.round(
+              resolutionPts + slaPts + evidencePts + qualityPts + volumePts
+            )
+          )
+        );
+
+        return {
+          ...m,
+          hasActivity: true,
+          score: totalScore,
+          scoreBreakdown: {
+            resolutionPts,
+            slaPts,
+            evidencePts,
+            qualityPts,
+            volumePts,
+          },
+        };
+      });
+
+      scored.sort((a, b) => {
+        if (a.active !== b.active) return a.active ? -1 : 1;
+        if (a.hasActivity !== b.hasActivity) return a.hasActivity ? -1 : 1;
+        if (b.score !== a.score) return b.score - a.score;
+        if (b.treatedCount !== a.treatedCount)
+          return b.treatedCount - a.treatedCount;
+        const da = a.avgDelayDays ?? Number.POSITIVE_INFINITY;
+        const db = b.avgDelayDays ?? Number.POSITIVE_INFINITY;
+        if (da !== db) return da - db;
+        if (a.overdueCount !== b.overdueCount)
+          return a.overdueCount - b.overdueCount;
+        return a.fullName.localeCompare(b.fullName, 'fr');
+      });
+
+      const scooterLeaderboard = scored.map((item, idx) => ({
+        rank: idx + 1,
+        ...item,
+      }));
+
       res.json({
+        period,
+        week,
         weeklyReport,
         overdueCount: overdue.length,
         pendingValidationCount: pendingValidations.length,

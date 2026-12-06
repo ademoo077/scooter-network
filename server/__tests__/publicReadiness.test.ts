@@ -432,5 +432,58 @@ describe('Public Launch Readiness: CORS, Proxy CSRF, Validation, Scope & Interce
       });
     });
     expect(wsMessage.type).toBe('telemetry:snapshot');
+
+    // 6. Verify upgraded scooter ranking & period support in /api/stats/summary
+    const statsWeekRes = await fetch(`${baseUrl}/api/stats/summary?week=S48&period=week`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(statsWeekRes.status).toBe(200);
+    const statsWeek = (await statsWeekRes.json()) as {
+      period: string;
+      week: string;
+      scooterLeaderboard: Array<{
+        rank: number;
+        userId: number;
+        username: string;
+        score: number;
+        hasActivity: boolean;
+        treatedCount: number;
+        resolutionRate: number;
+        evidenceRate: number;
+        scoreBreakdown: {
+          resolutionPts: number;
+          slaPts: number;
+          evidencePts: number;
+          qualityPts: number;
+          volumePts: number;
+        };
+      }>;
+    };
+    expect(statsWeek.period).toBe('week');
+    expect(statsWeek.week).toBe('S48');
+    expect(statsWeek.scooterLeaderboard.length).toBeGreaterThanOrEqual(2);
+    expect(statsWeek.scooterLeaderboard[0].rank).toBe(1);
+    const scCentreRank = statsWeek.scooterLeaderboard.find((s) => s.username === 'scooter.centre');
+    expect(scCentreRank).toBeDefined();
+    expect(scCentreRank!.hasActivity).toBe(true);
+    expect(scCentreRank!.treatedCount).toBeGreaterThanOrEqual(1);
+    expect(scCentreRank!.score).toBeGreaterThan(0);
+    expect(scCentreRank!.score).toBeLessThanOrEqual(100);
+    expect(scCentreRank!.evidenceRate).toBeGreaterThan(0);
+    expect(scCentreRank!.evidenceRate).toBeLessThanOrEqual(100);
+    expect(scCentreRank!.scoreBreakdown.evidencePts).toBe(
+      Number(((scCentreRank!.evidenceRate / 100) * 20).toFixed(1))
+    );
+
+    const statsAllRes = await fetch(`${baseUrl}/api/stats/summary?week=S48&period=all`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(statsAllRes.status).toBe(200);
+    const statsAll = (await statsAllRes.json()) as { period: string; scooterLeaderboard: Array<{ rank: number }> };
+    expect(statsAll.period).toBe('all');
+    expect(statsAll.scooterLeaderboard.map((s) => s.rank)).toEqual(
+      statsAll.scooterLeaderboard.map((_, i) => i + 1)
+    );
   });
 });
+

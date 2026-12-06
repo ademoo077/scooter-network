@@ -23,10 +23,10 @@ import {
   Printer,
   Moon,
   RefreshCw,
+  Compass,
   ShieldCheck,
   SlidersHorizontal,
   Smartphone,
-  Sparkles,
   Sun,
   UserCheck,
   Users,
@@ -1135,7 +1135,7 @@ export default function App() {
               {
                 id: 'expert',
                 label: t('tabExpert'),
-                icon: Sparkles,
+                icon: Compass,
               },
               {
                 id: 'admin',
@@ -1765,6 +1765,14 @@ export default function App() {
                     metrics={metrics}
                     anomalies={anomalies}
                     weekId={selectedWeek}
+                    onInspectStatus={(status) => {
+                      setRegistryFilters({
+                        ...DEFAULT_FILTERS,
+                        status,
+                      });
+                      setActiveTab('registry');
+                    }}
+                    onOpenPerformance={() => setActiveTab('epic')}
                   />
                 )}
                 {customSynthesisConfig.appearance.showNarrativeSummary !== false && (
@@ -2013,6 +2021,7 @@ export default function App() {
             {activeTab === 'expert' && user.role === 'admin' && (
               <div className="max-w-[1280px] mx-auto pb-10">
                 <ExpertWorkspace
+                  weekId={selectedWeek}
                   weekLabel={`${metrics.weekMeta.label} (${metrics.weekMeta.periodLabel})`}
                   anomalies={anomalies}
                   onRefresh={refreshData}
@@ -2024,6 +2033,10 @@ export default function App() {
                     setModalPrefill(prefill);
                     setIsNewModalOpen(true);
                   }}
+                  onOpenDetails={(rec) => {
+                    setDetailModalTab('details');
+                    setEvidenceRecordId(rec.id);
+                  }}
                 />
               </div>
             )}
@@ -2034,6 +2047,13 @@ export default function App() {
                   selectedWeek={selectedWeek}
                   onRefreshData={refreshData}
                   onOpenExpert={() => setActiveTab('expert')}
+                  onInspectRegistryStatus={(status) => {
+                    setRegistryFilters({
+                      ...DEFAULT_FILTERS,
+                      status,
+                    });
+                    setActiveTab('registry');
+                  }}
                 />
               </div>
             )}

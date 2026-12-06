@@ -30,9 +30,17 @@ import { Button, Card, StatCard } from './ui';
 interface ExpertTelemetryPanelProps {
   onFocusScooter?: (unit: ScooterTelemetryUnit) => void;
   onSnapshotChange?: (snapshot: ScooterTelemetrySnapshot) => void;
+  onFilterByScooter?: (unit: ScooterTelemetryUnit) => void;
+  openCountByUserId?: Record<number, number>;
 }
 
-type StateFilter = 'all' | 'connected' | TelemetryConnectionState;
+type StateFilter =
+  | 'all'
+  | 'connected'
+  | 'low_battery'
+  | TelemetryConnectionState;
+
+type SortMode = 'status' | 'battery_asc' | 'speed_desc' | 'name';
 
 const STATE_META: Record<
   TelemetryConnectionState,
@@ -141,6 +149,8 @@ function Sparkline({
 export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
   onFocusScooter,
   onSnapshotChange,
+  onFilterByScooter,
+  openCountByUserId,
 }) => {
   const [snapshot, setSnapshot] = useState<ScooterTelemetrySnapshot | null>(null);
   const [loading, setLoading] = useState(true);
@@ -149,6 +159,7 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
   const [pingBusy, setPingBusy] = useState(false);
   const [pingFeedback, setPingFeedback] = useState<string | null>(null);
   const [stateFilter, setStateFilter] = useState<StateFilter>('all');
+  const [sortMode, setSortMode] = useState<SortMode>('status');
   const [search, setSearch] = useState('');
   const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
   const [, setTick] = useState(0);
@@ -321,13 +332,17 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
 
   const filteredUnits = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return units.filter((u) => {
+    const list = units.filter((u) => {
       if (stateFilter === 'connected' && u.connectionState === 'offline') {
+        return false;
+      }
+      if (stateFilter === 'low_battery' && u.batteryLevel >= 25) {
         return false;
       }
       if (
         stateFilter !== 'all' &&
         stateFilter !== 'connected' &&
+        stateFilter !== 'low_battery' &&
         u.connectionState !== stateFilter
       ) {
         return false;
@@ -344,7 +359,31 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
         (u.sectionName || '').toLowerCase().includes(q)
       );
     });
-  }, [units, stateFilter, search, circLabelById]);
+
+    const sorted = [...list];
+    const stateWeight: Record<TelemetryConnectionState, number> = {
+      online: 0,
+      charging: 1,
+      idle: 2,
+      offline: 3,
+    };
+    sorted.sort((a, b) => {
+      if (sortMode === 'battery_asc') {
+        return a.batteryLevel - b.batteryLevel;
+      }
+      if (sortMode === 'speed_desc') {
+        return b.currentSpeedKmh - a.currentSpeedKmh;
+      }
+      if (sortMode === 'name') {
+        return a.fullName.localeCompare(b.fullName, 'fr');
+      }
+      const sa = stateWeight[a.connectionState] ?? 9;
+      const sb = stateWeight[b.connectionState] ?? 9;
+      if (sa !== sb) return sa - sb;
+      return b.batteryLevel - a.batteryLevel;
+    });
+    return sorted;
+  }, [units, stateFilter, sortMode, search, circLabelById]);
 
   const selectedUnit = useMemo(() => {
     if (selectedUserId !== null) {
@@ -414,6 +453,12 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
             hint={`${summary?.onlineCount ?? 0} en tournée · ${summary?.chargingCount ?? 0} en charge`}
             icon={<Radio className="h-4 w-4" />}
             tone="emerald"
+            active={stateFilter === 'connected'}
+            onClick={() =>
+              setStateFilter((prev) =>
+                prev === 'connected' ? 'all' : 'connected'
+              )
+            }
           />
           <StatCard
             label="Batterie moyenne"
@@ -423,6 +468,12 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
             tone={
               (summary?.avgBatteryLevel ?? 0) < 30 ? 'amber' : 'primary'
             }
+            active={sortMode === 'battery_asc'}
+            onClick={() =>
+              setSortMode((prev) =>
+                prev === 'battery_asc' ? 'status' : 'battery_asc'
+              )
+            }
           />
           <StatCard
             label="Vitesse moyenne"
@@ -430,6 +481,12 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
             hint="Vitesse GPS de déplacement"
             icon={<Gauge className="h-4 w-4" />}
             tone="primary"
+            active={sortMode === 'speed_desc'}
+            onClick={() =>
+              setSortMode((prev) =>
+                prev === 'speed_desc' ? 'status' : 'speed_desc'
+              )
+            }
           />
           <StatCard
             label="Alertes batterie (< 25%)"
@@ -441,6 +498,12 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
             }
             icon={<AlertTriangle className="h-4 w-4" />}
             tone={(summary?.lowBatteryCount ?? 0) > 0 ? 'ruby' : 'emerald'}
+            active={stateFilter === 'low_battery'}
+            onClick={() =>
+              setStateFilter((prev) =>
+                prev === 'low_battery' ? 'all' : 'low_battery'
+              )
+            }
           />
         </div>
 
@@ -469,13 +532,17 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
                   id: 'offline',
                   label: `Hors ligne (${summary?.offlineCount ?? 0})`,
                 },
+                {
+                  id: 'low_battery',
+                  label: `Batterie < 25% (${summary?.lowBatteryCount ?? 0})`,
+                },
               ] as { id: StateFilter; label: string }[]
             ).map((chip) => (
               <button
                 key={chip.id}
                 type="button"
                 onClick={() => setStateFilter(chip.id)}
-                className={`cursor-pointer rounded-[var(--radius-control)] border px-2.5 py-1 text-[11px] font-semibold transition ${
+                className={`cursor-pointer rounded-[var(--radius-control)] border px-2.5 py-1 text-[11px] font-semibold transition whitespace-nowrap ${
                   stateFilter === chip.id
                     ? 'border-primary bg-primary text-white'
                     : 'border-line bg-surface text-muted hover:text-ink'
@@ -486,15 +553,29 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
             ))}
           </div>
 
-          <div className="relative min-w-[220px]">
-            <Search className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Rechercher scooter ou secteur…"
-              className="w-full rounded-[var(--radius-control)] border border-line bg-surface py-1.5 pe-3 ps-8 text-xs text-ink placeholder:text-muted focus:border-primary focus:outline-none"
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={sortMode}
+              onChange={(e) => setSortMode(e.target.value as SortMode)}
+              aria-label="Trier la flotte"
+              className="min-h-8 rounded-[var(--radius-control)] border border-line bg-surface px-2.5 text-xs font-semibold text-ink cursor-pointer"
+            >
+              <option value="status">Tri : Connectés d&apos;abord</option>
+              <option value="battery_asc">Tri : Batterie croissante</option>
+              <option value="speed_desc">Tri : Vitesse décroissante</option>
+              <option value="name">Tri : Nom A→Z</option>
+            </select>
+
+            <div className="relative min-w-[200px]">
+              <Search className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Rechercher scooter ou secteur…"
+                className="w-full rounded-[var(--radius-control)] border border-line bg-surface py-1.5 pe-3 ps-8 text-xs text-ink placeholder:text-muted focus:border-primary focus:outline-none"
+              />
+            </div>
           </div>
         </div>
 
@@ -542,7 +623,7 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
                       className={`cursor-pointer p-3 transition ${
                         isSelected
                           ? 'bg-primary/5 ring-1 ring-inset ring-primary/30'
-                          : 'hover:bg-surface-2/60'
+                          : 'hover:bg-canvas-soft'
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -567,6 +648,12 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
                                   <Smartphone className="h-3 w-3" /> Direct
                                 </span>
                               )}
+                              {openCountByUserId &&
+                                (openCountByUserId[unit.userId] ?? 0) > 0 && (
+                                  <span className="font-mono-tabular text-[11px] font-bold text-amber">
+                                    · {openCountByUserId[unit.userId]} ouv.
+                                  </span>
+                                )}
                             </div>
                           <p className="mt-1 truncate text-[11px] text-muted">
                             {unit.circonscriptions.length > 0
@@ -609,7 +696,7 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
                                 {unit.isCharging ? 'Charge' : 'Batterie'}
                               </span>
                             </div>
-                            <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-surface-2">
+                            <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-line">
                               <div
                                 className={`h-full rounded-full transition-all duration-300 ${batColor}`}
                                 style={{ width: `${unit.batteryLevel}%` }}
@@ -650,7 +737,7 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
             )}
           </div>
 
-          <div className="rounded-[var(--radius-control)] border border-line bg-surface-2/40 p-4">
+          <div className="rounded-[var(--radius-control)] border border-line bg-canvas-soft p-4">
             {selectedUnit ? (
               <div className="space-y-4">
                 <div className="flex items-start justify-between gap-2">
@@ -780,17 +867,29 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
                   </div>
                 </div>
 
-                {selectedUnit.coordinates && onFocusScooter && (
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    className="w-full"
-                    onClick={() => onFocusScooter(selectedUnit)}
-                  >
-                    <MapPin className="h-3.5 w-3.5" />
-                    Localiser ce scooter sur la carte
-                  </Button>
-                )}
+                <div className="flex flex-wrap gap-2">
+                  {selectedUnit.coordinates && onFocusScooter && (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      className="flex-1"
+                      onClick={() => onFocusScooter(selectedUnit)}
+                    >
+                      <MapPin className="h-3.5 w-3.5" />
+                      Localiser sur carte
+                    </Button>
+                  )}
+                  {onFilterByScooter && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      className="flex-1"
+                      onClick={() => onFilterByScooter(selectedUnit)}
+                    >
+                      Filtrer ses dossiers
+                    </Button>
+                  )}
+                </div>
               </div>
             ) : (
               <div className="py-10 text-center text-xs text-muted">

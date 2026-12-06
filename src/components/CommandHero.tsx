@@ -16,6 +16,8 @@ interface CommandHeroProps {
   metrics: WeeklyReportMetrics;
   anomalies: AnomalyRecord[];
   weekId: WeekId;
+  onInspectStatus?: (status: 'all' | 'treated' | 'untreated') => void;
+  onOpenPerformance?: () => void;
 }
 
 function Sparkline({ values }: { values: number[] }) {
@@ -68,6 +70,8 @@ export const CommandHero: React.FC<CommandHeroProps> = ({
   metrics,
   anomalies,
   weekId,
+  onInspectStatus,
+  onOpenPerformance,
 }) => {
   const reduce = useReducedMotion();
   const trio = useMemo(() => {
@@ -199,6 +203,7 @@ export const CommandHero: React.FC<CommandHeroProps> = ({
               : `Variation ${metrics.deltaTotal > 0 ? '+' : ''}${metrics.deltaTotal} vs semaine précédente`
           }
           delay={0.03}
+          onClick={onInspectStatus ? () => onInspectStatus('all') : undefined}
         />
         <StatCard
           label="Dossiers traités"
@@ -208,6 +213,7 @@ export const CommandHero: React.FC<CommandHeroProps> = ({
           tone="emerald"
           progress={rate}
           delay={0.07}
+          onClick={onInspectStatus ? () => onInspectStatus('treated') : undefined}
         />
         <StatCard
           label="En attente"
@@ -217,11 +223,12 @@ export const CommandHero: React.FC<CommandHeroProps> = ({
           tone="ruby"
           progress={100 - rate}
           delay={0.11}
+          onClick={onInspectStatus ? () => onInspectStatus('untreated') : undefined}
         />
         <StatCard
           label="Taux de traitement"
-          value={Math.round(rate)}
-          hint="Indicateur de performance"
+          value={`${Math.round(rate)}%`}
+          hint="Performance par circonscription & EPIC"
           icon={<TrendingUp className="h-4 w-4" strokeWidth={1.75} />}
           tone="amber"
           trend={
@@ -230,6 +237,7 @@ export const CommandHero: React.FC<CommandHeroProps> = ({
               : `${metrics.deltaRatePts > 0 ? '+' : ''}${metrics.deltaRatePts.toFixed(1)} pt vs S−1`
           }
           delay={0.15}
+          onClick={onOpenPerformance}
         />
       </div>
     </section>
