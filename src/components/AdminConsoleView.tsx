@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -6,6 +6,7 @@ import {
   ArrowRightLeft,
   CheckCircle2,
   ClipboardList,
+  Compass,
   Database,
   Download,
   History,
@@ -20,7 +21,6 @@ import {
   Settings,
   ShieldCheck,
   SlidersHorizontal,
-  Sparkles,
   Trash2,
   Upload,
   UserCheck,
@@ -45,6 +45,7 @@ import {
 import { api, ApiError, ScooterLeaderboardItem } from '../utils/api';
 import { AdminOptionsPanel } from './AdminOptionsPanel';
 import { AdminScooterFleetPanel } from './AdminScooterFleetPanel';
+import { ScooterLeaderboardPanel } from './ScooterLeaderboardPanel';
 import { TaxonomyControlPanel } from './TaxonomyControlPanel';
 
 type AdminSubTab =
@@ -61,15 +62,19 @@ interface AdminConsoleViewProps {
   selectedWeek: WeekId;
   onRefreshData: () => Promise<void>;
   onOpenExpert?: () => void;
+  onInspectRegistryStatus?: (status: 'untreated' | 'treated' | 'all') => void;
 }
 
 export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   selectedWeek,
   onRefreshData,
   onOpenExpert,
+  onInspectRegistryStatus,
 }) => {
   const { user: currentUser, refreshMe } = useAuth();
   const [subTab, setSubTab] = useState<AdminSubTab>('supervision');
+  const [leaderboardPeriod, setLeaderboardPeriod] = useState<'week' | 'all'>('all');
+  const proposalsSectionRef = useRef<HTMLElement | null>(null);
   const [users, setUsers] = useState<
     (UserRecord & { activeAssignments: AssignmentRecord[] })[]
   >([]);
@@ -144,14 +149,14 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   const [editSecNameAr, setEditSecNameAr] = useState('');
   const [editSecChefId, setEditSecChefId] = useState('');
 
-  const loadAll = async () => {
+  const loadAll = async (period = leaderboardPeriod) => {
     try {
       const [uRes, sRes, pRes, stRes, covRes, setRes, audRes, telRes] =
         await Promise.all([
           api.listUsers(),
           api.listSections(),
           api.listProposals(),
-          api.getStatsSummary(selectedWeek),
+          api.getStatsSummary(selectedWeek, period),
           api.getCoverage(),
           api.getSettings(),
           api.listAuditLogs({ limit: 80 }),
@@ -190,8 +195,8 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   };
 
   useEffect(() => {
-    void loadAll();
-  }, [selectedWeek]);
+    void loadAll(leaderboardPeriod);
+  }, [selectedWeek, leaderboardPeriod]);
 
   const scooters = useMemo(
     () => users.filter((u) => u.role === 'scooter'),
@@ -681,7 +686,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Sub-navigation */}
-      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-xs">
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface p-2 shadow-xs">
         {[
           {
             id: 'supervision' as const,
@@ -723,10 +728,10 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               key={item.id}
               type="button"
               onClick={() => setSubTab(item.id)}
-              className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
+              className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                 active
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-700 hover:bg-slate-100'
+                  ? 'bg-primary text-white shadow-xs'
+                  : 'text-muted hover:bg-canvas-soft hover:text-ink'
               }`}
             >
               <Icon className="h-3.5 w-3.5" />
@@ -738,21 +743,21 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
           <button
             type="button"
             onClick={onOpenExpert}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-emerald-600 bg-emerald-600/10 px-3.5 py-2 text-xs font-bold text-emerald-900 hover:bg-emerald-600/20 cursor-pointer"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-emerald/35 bg-emerald/10 px-3.5 py-2 text-xs font-bold text-emerald hover:bg-emerald/15 cursor-pointer whitespace-nowrap"
           >
-            <Sparkles className="h-3.5 w-3.5" />
+            <Compass className="h-3.5 w-3.5" />
             <span>Nav Expert</span>
           </button>
         )}
       </div>
 
       {banner && (
-        <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900">
+        <div className="flex items-center justify-between rounded-xl border border-emerald/25 bg-emerald/10 px-4 py-3 text-xs font-medium text-emerald">
           <span>{banner}</span>
           <button
             type="button"
             onClick={() => setBanner(null)}
-            className="text-emerald-700 hover:text-emerald-950"
+            className="text-emerald hover:opacity-75 cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -784,7 +789,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             <button
               type="button"
               onClick={() => setOneTimeSecret(null)}
-              className="rounded-lg bg-amber-900 px-3 py-1.5 text-xs font-semibold text-white"
+              className="rounded-lg bg-amber-900 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
             >
               J&apos;ai noté
             </button>
@@ -796,11 +801,15 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
       {subTab === 'supervision' && (
         <div className="space-y-5">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-2xl border border-slate-200 bg-white p-4">
-              <div className="text-xs font-semibold text-slate-500">
+            <button
+              type="button"
+              onClick={() => setSubTab('assignments')}
+              className="group rounded-2xl border border-line bg-surface p-4 text-start transition hover:border-primary/45 hover:shadow-2 cursor-pointer"
+            >
+              <div className="text-xs font-semibold text-muted">
                 Couverture 57 communes
               </div>
-              <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900">
+              <div className="mt-1 text-2xl font-bold tabular-nums text-ink">
                 {coverage
                   ? `${coverage.coveredCommunes} / ${coverage.totalCommunes}`
                   : '—'}
@@ -808,79 +817,119 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               <div
                 className={`mt-1 text-xs font-semibold ${
                   coverage && coverage.uncoveredCount > 0
-                    ? 'text-rose-600'
-                    : 'text-emerald-700'
+                    ? 'text-ruby'
+                    : 'text-emerald'
                 }`}
               >
                 {coverage && coverage.uncoveredCount > 0
                   ? `${coverage.uncoveredCount} commune(s) non couverte(s)`
-                  : 'Couverture intégrale'}
+                  : 'Couverture intégrale · Gérer →'}
               </div>
-            </div>
+            </button>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-4">
-              <div className="text-xs font-semibold text-slate-500">
+            <button
+              type="button"
+              onClick={() => {
+                if (settings?.validationRequired && onInspectRegistryStatus) {
+                  onInspectRegistryStatus('treated');
+                } else {
+                  setSubTab('options');
+                }
+              }}
+              className="group rounded-2xl border border-line bg-surface p-4 text-start transition hover:border-primary/45 hover:shadow-2 cursor-pointer"
+            >
+              <div className="text-xs font-semibold text-muted">
                 {settings?.validationRequired
                   ? 'En attente validation Chef'
                   : 'Validation Chef'}
               </div>
-              <div className="mt-1 text-2xl font-bold tabular-nums text-amber-700">
+              <div className="mt-1 text-2xl font-bold tabular-nums text-amber">
                 {pendingValidationCount}
               </div>
-              <div className="mt-1 text-xs text-slate-500">
+              <div className="mt-1 text-xs text-muted group-hover:text-primary">
                 {settings?.validationRequired
-                  ? 'Traitements à vérifier'
-                  : 'Désactivée (validation directe)'}
+                  ? 'Traitements à vérifier →'
+                  : 'Validation directe · Configurer →'}
               </div>
-            </div>
+            </button>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-4">
-              <div className="text-xs font-semibold text-slate-500">
+            <button
+              type="button"
+              onClick={() => {
+                if (onInspectRegistryStatus) {
+                  onInspectRegistryStatus('untreated');
+                } else {
+                  setSubTab('options');
+                }
+              }}
+              className="group rounded-2xl border border-line bg-surface p-4 text-start transition hover:border-primary/45 hover:shadow-2 cursor-pointer"
+            >
+              <div className="text-xs font-semibold text-muted">
                 Anomalies hors délai
               </div>
-              <div className="mt-1 text-2xl font-bold tabular-nums text-rose-700">
+              <div className="mt-1 text-2xl font-bold tabular-nums text-ruby">
                 {overdueCount}
               </div>
-              <div className="mt-1 text-xs text-slate-500">
-                Selon seuils par priorité
+              <div className="mt-1 text-xs text-muted group-hover:text-primary">
+                {overdueCount > 0
+                  ? 'Voir les dossiers ouverts →'
+                  : 'Aucun dépassement SLA'}
               </div>
-            </div>
+            </button>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-4">
-              <div className="text-xs font-semibold text-slate-500">
+            <button
+              type="button"
+              onClick={() => {
+                if (pendingProposals.length > 0) {
+                  proposalsSectionRef.current?.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'center',
+                  });
+                } else {
+                  setSubTab('assignments');
+                }
+              }}
+              className="group rounded-2xl border border-line bg-surface p-4 text-start transition hover:border-primary/45 hover:shadow-2 cursor-pointer"
+            >
+              <div className="text-xs font-semibold text-muted">
                 Propositions d&apos;affectation
               </div>
-              <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900">
+              <div className="mt-1 text-2xl font-bold tabular-nums text-ink">
                 {pendingProposals.length}
               </div>
-              <div className="mt-1 text-xs text-slate-500">
-                En attente d&apos;approbation
+              <div className="mt-1 text-xs text-muted group-hover:text-primary">
+                {pendingProposals.length > 0
+                  ? 'En attente d’approbation →'
+                  : 'Ouvrir les affectations →'}
               </div>
-            </div>
+            </button>
           </div>
 
           {pendingProposals.length > 0 && (
-            <section className="rounded-2xl border border-amber-200 bg-white p-5 shadow-xs">
-              <h3 className="mb-3 text-sm font-bold text-slate-900">
+            <section
+              ref={proposalsSectionRef}
+              className="rounded-2xl border border-amber/35 bg-surface p-5 shadow-xs"
+            >
+              <h3 className="mb-3 text-sm font-bold text-ink">
                 Propositions de changement d&apos;affectation (Chefs de Section)
               </h3>
               <div className="space-y-2">
                 {pendingProposals.map((p) => (
                   <div
                     key={p.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-canvas-soft p-3 text-xs"
                   >
                     <div>
-                      <span className="font-bold text-slate-900">
+                      <span className="font-bold text-ink">
                         {p.userName || `Scooter #${p.userId}`}
                       </span>{' '}
                       →{' '}
-                      <span className="font-semibold text-emerald-700">
+                      <span className="font-semibold text-emerald">
                         {p.communes
                           .map((c) => `${c.commune} (${c.circonscriptionId})`)
                           .join(', ')}
                       </span>
-                      <div className="text-[11px] text-slate-600">
+                      <div className="text-[11px] text-muted">
                         Proposé par {p.proposedByName} · Motif : {p.reason}
                       </div>
                     </div>
@@ -889,7 +938,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                         type="button"
                         disabled={busy}
                         onClick={() => void handleDecideProposal(p.id, 'approved')}
-                        className="rounded-lg bg-emerald-700 px-3 py-1.5 font-semibold text-white hover:bg-emerald-800"
+                        className="rounded-lg bg-emerald px-3 py-1.5 font-semibold text-white hover:brightness-110 cursor-pointer"
                       >
                         Approuver
                       </button>
@@ -897,7 +946,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                         type="button"
                         disabled={busy}
                         onClick={() => void handleDecideProposal(p.id, 'rejected')}
-                        className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 font-semibold text-rose-700 hover:bg-rose-50"
+                        className="rounded-lg border border-ruby/35 bg-surface px-3 py-1.5 font-semibold text-ruby hover:bg-ruby/10 cursor-pointer"
                       >
                         Refuser
                       </button>
@@ -908,62 +957,21 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             </section>
           )}
 
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <h3 className="mb-3 text-sm font-bold text-slate-900">
-              Classement opérationnel des Scooters ({selectedWeek})
-            </h3>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 text-[11px] uppercase text-slate-500">
-                  <tr>
-                    <th className="py-2 pr-3">Scooter</th>
-                    <th className="py-2 pr-3 text-right">Affectées</th>
-                    <th className="py-2 pr-3 text-right">Traitées</th>
-                    <th className="py-2 pr-3 text-right">Ouvertes</th>
-                    <th className="py-2 pr-3 text-right">Délai moyen</th>
-                    <th className="py-2 text-right">Taux rejet</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 tabular-nums">
-                  {leaderboard.map((row) => (
-                    <tr key={row.userId}>
-                      <td className="py-2.5 pr-3">
-                        <div className="font-semibold text-slate-900">
-                          {row.fullName}
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          {row.username}
-                        </div>
-                      </td>
-                      <td className="py-2.5 pr-3 text-right font-medium">
-                        {row.assignedCount}
-                      </td>
-                      <td className="py-2.5 pr-3 text-right font-bold text-emerald-700">
-                        {row.treatedCount}
-                      </td>
-                      <td className="py-2.5 pr-3 text-right text-amber-700">
-                        {row.openCount}
-                      </td>
-                      <td className="py-2.5 pr-3 text-right">
-                        {row.avgDelayDays !== null ? `${row.avgDelayDays} j` : '—'}
-                      </td>
-                      <td className="py-2.5 text-right">
-                        <span
-                          className={`rounded px-1.5 py-0.5 font-semibold ${
-                            row.rejectionRate > 15
-                              ? 'bg-rose-50 text-rose-700'
-                              : 'bg-slate-100 text-slate-700'
-                          }`}
-                        >
-                          {row.rejectionRate}%
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
+          <ScooterLeaderboardPanel
+            leaderboard={leaderboard}
+            selectedWeek={selectedWeek}
+            period={leaderboardPeriod}
+            onPeriodChange={setLeaderboardPeriod}
+            sections={sections}
+            telemetry={telemetry}
+            loading={busy}
+            onOpenAssignmentsForUser={(uid) => {
+              selectUserForEdit(uid);
+              setSubTab('assignments');
+            }}
+            onOpenFleetTab={() => setSubTab('scooters')}
+            onOpenExpertMap={onOpenExpert}
+          />
         </div>
       )}
 

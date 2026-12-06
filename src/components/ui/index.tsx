@@ -126,6 +126,9 @@ export interface StatCardProps {
   trend?: string;
   progress?: number;
   delay?: number;
+  onClick?: () => void;
+  active?: boolean;
+  actionHint?: string;
 }
 
 export function StatCard({
@@ -137,6 +140,9 @@ export function StatCard({
   trend,
   progress,
   delay = 0,
+  onClick,
+  active = false,
+  actionHint,
 }: StatCardProps) {
   const reduce = useReducedMotion();
   const numeric = typeof value === 'number' ? value : null;
@@ -160,14 +166,16 @@ export function StatCard({
     return () => cancelAnimationFrame(frame);
   }, [numeric, reduce]);
 
-  return (
-    <motion.div
-      initial={reduce ? false : { opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.24, delay, ease: [0.2, 0.8, 0.2, 1] }}
-      className="ui-card relative overflow-hidden p-4"
-    >
-      <span className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-primary to-primary-bright" />
+  const cardBody = (
+    <>
+      <span
+        className={cx(
+          'absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r',
+          active
+            ? 'from-emerald to-primary-bright'
+            : 'from-primary to-primary-bright'
+        )}
+      />
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted truncate">
@@ -175,12 +183,16 @@ export function StatCard({
           </p>
           <p className="font-mono-tabular font-display mt-1.5 text-2xl font-extrabold leading-none text-ink tabular-nums">
             {numeric === null ? value : display}
-            {typeof value === 'string' && value.endsWith('%') ? '' : ''}
           </p>
           {hint && <p className="mt-1.5 text-[11px] text-muted truncate">{hint}</p>}
         </div>
         {icon && (
-          <span className={cx('inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] border', TONE_CLASSES[tone])}>
+          <span
+            className={cx(
+              'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] border',
+              TONE_CLASSES[tone]
+            )}
+          >
             {icon}
           </span>
         )}
@@ -200,6 +212,41 @@ export function StatCard({
           {trend}
         </p>
       )}
+      {actionHint && (
+        <p className="mt-1.5 text-[10px] font-semibold text-primary opacity-80 group-hover:opacity-100">
+          {actionHint}
+        </p>
+      )}
+    </>
+  );
+
+  if (onClick) {
+    return (
+      <motion.button
+        type="button"
+        onClick={onClick}
+        aria-pressed={active}
+        initial={reduce ? false : { opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.24, delay, ease: [0.2, 0.8, 0.2, 1] }}
+        className={cx(
+          'ui-card group relative w-full overflow-hidden p-4 text-start transition-all cursor-pointer hover:border-primary/45 hover:shadow-2',
+          active && 'ring-2 ring-primary/45 border-primary bg-primary/[0.03]'
+        )}
+      >
+        {cardBody}
+      </motion.button>
+    );
+  }
+
+  return (
+    <motion.div
+      initial={reduce ? false : { opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.24, delay, ease: [0.2, 0.8, 0.2, 1] }}
+      className="ui-card relative overflow-hidden p-4"
+    >
+      {cardBody}
     </motion.div>
   );
 }

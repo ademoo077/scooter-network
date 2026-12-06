@@ -450,6 +450,11 @@ export const AdminScooterFleetPanel: React.FC<AdminScooterFleetPanelProps> = ({
                     <ScooterLogo size="md" shape="circle" />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2 text-xs">
+                        {stats && stats.hasActivity && (
+                          <span className="font-mono-tabular font-extrabold text-primary">
+                            #{stats.rank}
+                          </span>
+                        )}
                         <span className="font-display text-sm font-extrabold text-ink">
                           {u.fullName}
                         </span>
@@ -460,6 +465,14 @@ export const AdminScooterFleetPanel: React.FC<AdminScooterFleetPanelProps> = ({
                       </div>
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted">
                       <span>{u.sectionName || 'Sans section'}</span>
+                      {stats && stats.hasActivity && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono-tabular font-bold text-ink">
+                            Score {stats.score}/100
+                          </span>
+                        </>
+                      )}
                       {u.phone && (
                         <>
                           <span aria-hidden="true">·</span>

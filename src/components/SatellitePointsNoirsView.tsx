@@ -55,6 +55,7 @@ interface SatellitePointsNoirsViewProps {
   onClearFocusedAnomaly?: () => void;
   extraMarkers?: OsMapMarker[];
   focusedPoint?: { lat: number; lng: number; zoom?: number; seq: number } | null;
+  embedded?: boolean;
   onToggleStatus: (id: string) => void;
   onAssignCoordinates: (
     id: string,
@@ -80,6 +81,7 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
   onClearFocusedAnomaly,
   extraMarkers = [],
   focusedPoint = null,
+  embedded = false,
   onToggleStatus,
   onAssignCoordinates,
   onOpenNewWithLocation,
@@ -470,8 +472,8 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
   };
 
   return (
-    <div className="max-w-[1280px] mx-auto space-y-4 pb-10">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-[var(--radius-card)] border border-line bg-surface p-4 shadow-2">
+    <div className={embedded ? 'space-y-4' : 'max-w-[1280px] mx-auto space-y-4 pb-10'}>
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-[var(--radius-card)] border border-line bg-surface p-4 shadow-1">
         <div>
           <h2 className="font-display text-lg font-bold text-ink">
             Carte des Points Noirs · Vue satellite · {weekLabel}
@@ -543,8 +545,16 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[380px_1fr] gap-4 items-stretch">
-        <aside className="ui-glass flex h-[620px] flex-col overflow-hidden rounded-[var(--radius-card)] shadow-3">
+      <div
+        className={`grid grid-cols-1 gap-4 items-stretch ${
+          embedded ? 'lg:grid-cols-[290px_1fr]' : 'lg:grid-cols-[380px_1fr]'
+        }`}
+      >
+        <aside
+          className={`ui-glass flex flex-col overflow-hidden rounded-[var(--radius-card)] shadow-2 ${
+            embedded ? 'h-[560px]' : 'h-[620px]'
+          }`}
+        >
           <div className="p-3.5 border-b border-line space-y-2.5">
             <div className="relative">
               <Search className="w-4 h-4 text-muted absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -802,7 +812,11 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
           </div>
         </aside>
 
-        <div className="relative h-[620px] overflow-hidden rounded-[var(--radius-card)] border border-line bg-slate-900 shadow-3">
+        <div
+          className={`relative overflow-hidden rounded-[var(--radius-card)] border border-line bg-slate-900 shadow-2 ${
+            embedded ? 'h-[560px]' : 'h-[620px]'
+          }`}
+        >
           <OsMap
             ref={mapRef}
             center={ALGIERS_CENTER}
