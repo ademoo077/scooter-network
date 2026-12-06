@@ -17,6 +17,8 @@ import {
 import { loadTaxonomy } from '../taxonomyStore';
 import { CirconscriptionId } from '../../src/types/anomaly';
 
+import { ALL_CIRCONSCRIPTION_IDS } from '../referentiel';
+
 const socialPageSchema = z.object({
   name: z.string().trim().min(2).max(120),
   handle: z.string().trim().max(80).optional(),
@@ -27,10 +29,17 @@ const socialPageSchema = z.object({
     .url()
     .refine((u) => /^https?:\/\//i.test(u), 'URL http/https requise'),
   circonscription: z.string().trim(),
-  commune: z.string().trim().min(1).max(80),
+  commune: z.string().trim().max(80),
   focus: z.string().trim().max(200).optional(),
   active: z.boolean().optional(),
 });
+
+function isValidSocialTerritory(circ: string, commune: string): boolean {
+  if (!circ) return commune === '';
+  if (!ALL_CIRCONSCRIPTION_IDS.has(circ as CirconscriptionId)) return false;
+  if (!commune) return true;
+  return isValidCommuneInCirc(circ as CirconscriptionId, commune);
+}
 
 export function createReferentielRouter(db: QueryableDb): Router {
   const router = Router();
@@ -113,7 +122,7 @@ export function createReferentielRouter(db: QueryableDb): Router {
       }
 
       const d = parsed.data;
-      if (!isValidCommuneInCirc(d.circonscription as CirconscriptionId, d.commune)) {
+      if (!isValidSocialTerritory(d.circonscription, d.commune)) {
         res.status(400).json({
           code: 'INVALID_TERRITORY',
           error: 'Commune incohérente avec la circonscription.',
@@ -194,9 +203,19 @@ export function createReferentielRouter(db: QueryableDb): Router {
       }
 
       const d = parsed.data;
-      const nextCirc = (d.circonscription ?? existing.circonscription) as CirconscriptionId;
-      const nextCommune = (d.commune ?? existing.commune) as string;
-      if (!isValidCommuneInCirc(nextCirc, nextCommune)) {
+      const nextCirc = String(
+        d.circonscription !== undefined
+          ? d.circonscription
+          : existing.circonscription ?? ''
+      );
+      const nextCommune = String(
+        d.commune !== undefined
+          ? d.commune
+          : d.circonscription === ''
+            ? ''
+            : existing.commune ?? ''
+      );
+      if (!isValidSocialTerritory(nextCirc, nextCommune)) {
         res.status(400).json({
           code: 'INVALID_TERRITORY',
           error: 'Commune incohérente avec la circonscription.',

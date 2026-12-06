@@ -229,7 +229,8 @@ export const AnomalyEvidenceModal: React.FC<AnomalyEvidenceModalProps> = ({
                 <option value="">Signalement direct (sans page sociale)</option>
                 {socialPages.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name} ({getSocialPlatformLabel(p.platform)} · {p.commune})
+                    {p.name} ({getSocialPlatformLabel(p.platform)}
+                    {p.commune ? ` · ${p.commune}` : ''})
                   </option>
                 ))}
               </select>

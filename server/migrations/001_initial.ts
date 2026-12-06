@@ -1,4 +1,5 @@
 import type { QueryableDb } from '../db';
+import { buildInitialAnomalies, EPICS } from '../../src/data/anomaliesData';
 
 export interface Migration {
   version: number;
@@ -356,6 +357,146 @@ export const MIGRATIONS: Migration[] = [
       await db.run(
         `UPDATE anomalies SET validation_status = 'valide', updated_at = now() WHERE status = 'treated' AND validation_status = 'en_attente'`
       );
+    },
+  },
+  {
+    version: 6,
+    name: '006_real_datasets_sync',
+    up: async (db) => {
+      // 1. Ensure newly added EPICs (GESTIMMO, OPGI, DEPTIC) exist in taxonomy_epics
+      for (const epic of EPICS) {
+        await db.run(
+          `INSERT INTO taxonomy_epics
+             (code, display_code, label, full_name, missions_ar, missions_fr,
+              scope_ar, scope_fr, allowed_circonscriptions, note_scope)
+           VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8, $9::jsonb, $10)
+           ON CONFLICT (code) DO NOTHING`,
+          [
+            epic.code,
+            epic.displayCode,
+            epic.label,
+            epic.fullName,
+            JSON.stringify(epic.missionsAr ?? []),
+            JSON.stringify(epic.missionsFr ?? []),
+            epic.scopeAr ?? '',
+            epic.scopeFr ?? '',
+            JSON.stringify(epic.allowedCirconscriptions ?? 'all'),
+            epic.noteScope ?? null,
+          ]
+        );
+      }
+
+      // 2. Remove legacy synthetic anomalies (S46/S47/S48 generated cells & DEMO-FIELD)
+      const allAnomRows = await db.all<{ id: string }>('SELECT id FROM anomalies');
+      const syntheticAnomIds = allAnomRows
+        .map((r) => r.id)
+        .filter((id) => /^(S4[678]-\d{3}|DEMO-FIELD-\d+)$/.test(id));
+
+      if (syntheticAnomIds.length > 0) {
+        await db.run(
+          'DELETE FROM photos WHERE anomaly_id = ANY($1::text[])',
+          [syntheticAnomIds]
+        );
+        await db.run(
+          'DELETE FROM anomaly_events WHERE anomaly_id = ANY($1::text[])',
+          [syntheticAnomIds]
+        );
+        await db.run('DELETE FROM anomalies WHERE id = ANY($1::text[])', [
+          syntheticAnomIds,
+        ]);
+      }
+
+      // 3. Remove legacy 2-digit synthetic social pages (PAGE-01..PAGE-12)
+      const allPageRows = await db.all<{ id: string }>('SELECT id FROM social_pages');
+      const syntheticPageIds = allPageRows
+        .map((r) => r.id)
+        .filter((id) => /^PAGE-\d{2}$/.test(id));
+
+      if (syntheticPageIds.length > 0) {
+        await db.run('DELETE FROM social_pages WHERE id = ANY($1::text[])', [
+          syntheticPageIds,
+        ]);
+      }
+
+      // 4. If this was an existing DB whose anomalies became empty after removing synthetic rows, seed the real CSV anomalies
+      if (syntheticAnomIds.length > 0) {
+        const remainingRow = await db.get<{ cnt: number }>(
+          'SELECT COUNT(*)::int AS cnt FROM anomalies'
+        );
+        if (Number(remainingRow?.cnt ?? 0) === 0) {
+          const adminUser = await db.get<{ id: number }>(
+            "SELECT id FROM users WHERE role = 'admin' LIMIT 1"
+          );
+          const assignmentRows = await db.all<{
+            user_id: number;
+            circonscription_id: string;
+          }>(
+            'SELECT user_id, circonscription_id FROM assignments WHERE active_to IS NULL'
+          );
+          const scooterByCirc = new Map<string, number>();
+          for (const a of assignmentRows) {
+            if (!scooterByCirc.has(a.circonscription_id)) {
+              scooterByCirc.set(a.circonscription_id, a.user_id);
+            }
+          }
+
+          const baseline = buildInitialAnomalies();
+          for (const item of baseline) {
+            const assignedScooter = scooterByCirc.get(item.circonscription) ?? null;
+            const isSocial =
+              item.origin === 'reseaux_sociaux' ||
+              Boolean(item.sourcePageId || item.sourceUrl);
+            await db.run(
+              `INSERT INTO anomalies (
+                 id, reference, week, circonscription, commune, type,
+                 groupe_ordre, domaine_ordre, domaine_ar, sub_type_ordre, sub_type_ar,
+                 priority, epic, status, reported_at, resolved_at, location, notes,
+                 lat, lng, place_id, origin, report_nature, source_page_id, source_platform, source_url,
+                 created_by, assigned_to, treated_by, validation_status, source_project, updated_at
+               ) VALUES (
+                 $1, $2, $3, $4, $5, $6,
+                 $7, $8, $9, $10, $11,
+                 $12, $13, $14, $15, $16, $17, $18,
+                 $19, $20, $21, $22, $23, $24, $25, $26,
+                 $27, $28, $29, $30, 'scooter', now()
+               )
+               ON CONFLICT (id) DO NOTHING`,
+              [
+                item.id,
+                item.reference,
+                item.week,
+                item.circonscription,
+                item.commune,
+                item.type,
+                item.groupeOrdre ?? null,
+                item.domaineOrdre ?? null,
+                item.domaineAr ?? null,
+                item.subTypeOrdre ?? null,
+                item.subTypeAr ?? null,
+                item.priority ?? 'normale',
+                item.epic,
+                item.status,
+                item.reportedAt,
+                item.resolvedAt ?? null,
+                item.location,
+                item.notes,
+                item.coordinates?.lat ?? null,
+                item.coordinates?.lng ?? null,
+                item.placeId ?? null,
+                isSocial ? 'reseaux_sociaux' : 'terrain',
+                item.reportNature ?? 'signalement',
+                item.sourcePageId ?? null,
+                item.sourcePlatform ?? null,
+                item.sourceUrl ?? null,
+                adminUser?.id ?? null,
+                assignedScooter,
+                item.status === 'treated' ? assignedScooter : null,
+                item.status === 'treated' ? 'valide' : 'na',
+              ]
+            );
+          }
+        }
+      }
     },
   },
 ];

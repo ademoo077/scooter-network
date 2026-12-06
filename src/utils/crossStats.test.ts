@@ -13,13 +13,13 @@ test('buildCrossTabReport preserves exact totals across circonscription x epic',
   const s48 = buildInitialAnomalies().filter((a) => a.week === 'S48');
   const result = buildCrossTabReport(s48, createDefaultStatsConfig());
 
-  assert.equal(result.grandTotal.reported, 148);
-  assert.equal(result.grandTotal.treated, 112);
+  assert.equal(result.grandTotal.reported, 99);
+  assert.equal(result.grandTotal.treated, 26);
 
   const rowSum = result.rows.reduce((sum, r) => sum + r.reported, 0);
   const colSum = result.columns.reduce((sum, c) => sum + c.reported, 0);
-  assert.equal(rowSum, 148);
-  assert.equal(colSum, 148);
+  assert.equal(rowSum, 99);
+  assert.equal(colSum, 99);
 });
 
 test('buildCrossTabReport handles commune x domaine with overflow bucketing accurately', () => {
@@ -59,12 +59,12 @@ test('cross-tab export formatters produce valid CSV, HTML, and JSON', () => {
 
   const csv = formatCrossTabCsv(cross);
   assert.ok(csv.includes('TOTAL GÉNÉRAL'));
-  assert.ok(csv.includes(';"148";"112";'));
+  assert.ok(csv.includes(';"99";"26";'));
 
   const html = formatCrossTabHtml(
     cross,
     'Rapport EPIC x Type',
-    'S48 (23 – 29 Novembre 2026)'
+    'S48 (22 – 28 Novembre 2026)'
   );
   assert.ok(html.includes('<!doctype html>'));
   assert.ok(html.includes('Rapport EPIC x Type'));
@@ -72,7 +72,7 @@ test('cross-tab export formatters produce valid CSV, HTML, and JSON', () => {
   const json = JSON.parse(
     formatCrossTabJson(cross, 'Rapport EPIC x Type', 'S48')
   );
-  assert.equal(json.grandTotal.reported, 148);
+  assert.equal(json.grandTotal.reported, 99);
   assert.equal(json.rowDimension, 'epic');
   assert.equal(json.colDimension, 'type');
 });

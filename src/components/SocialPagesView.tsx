@@ -45,7 +45,9 @@ export const SocialPagesView: React.FC<SocialPagesViewProps> = ({
   onInspectPageInRegistry,
 }) => {
   const [search, setSearch] = useState('');
-  const [circFilter, setCircFilter] = useState<'all' | CirconscriptionId>('all');
+  const [circFilter, setCircFilter] = useState<
+    'all' | 'unassigned' | CirconscriptionId
+  >('all');
   const [communeFilter, setCommuneFilter] = useState<'all' | string>('all');
   const [platformFilter, setPlatformFilter] = useState<'all' | SocialPlatform>(
     'all'
@@ -57,7 +59,7 @@ export const SocialPagesView: React.FC<SocialPagesViewProps> = ({
   const [formHandle, setFormHandle] = useState('');
   const [formPlatform, setFormPlatform] = useState<SocialPlatform>('facebook');
   const [formUrl, setFormUrl] = useState('https://www.facebook.com/');
-  const [formCirc, setFormCirc] = useState<CirconscriptionId>('sidi_mhamed');
+  const [formCirc, setFormCirc] = useState<CirconscriptionId | ''>('sidi_mhamed');
   const [formCommune, setFormCommune] = useState(
     CIRCONSCRIPTIONS[0].communes[0]
   );
@@ -96,17 +98,24 @@ export const SocialPagesView: React.FC<SocialPagesViewProps> = ({
   );
 
   const coveredDairasCount = useMemo(
-    () => new Set(pages.map((p) => p.circonscription)).size,
+    () =>
+      new Set(
+        pages.map((p) => p.circonscription).filter((c) => Boolean(c))
+      ).size,
     [pages]
   );
 
   const selectedCircMeta =
-    circFilter === 'all' ? null : circMap.get(circFilter) ?? null;
+    circFilter === 'all' || circFilter === 'unassigned'
+      ? null
+      : circMap.get(circFilter) ?? null;
 
   const filteredPages = useMemo(() => {
     const q = search.trim().toLowerCase();
     return pages.filter((p) => {
-      if (circFilter !== 'all' && p.circonscription !== circFilter) {
+      if (circFilter === 'unassigned') {
+        if (p.circonscription !== '') return false;
+      } else if (circFilter !== 'all' && p.circonscription !== circFilter) {
         return false;
       }
       if (communeFilter !== 'all' && p.commune !== communeFilter) {
@@ -116,13 +125,15 @@ export const SocialPagesView: React.FC<SocialPagesViewProps> = ({
         return false;
       }
       if (q) {
-        const circMeta = circMap.get(p.circonscription);
+        const circMeta = p.circonscription
+          ? circMap.get(p.circonscription)
+          : undefined;
         const hay = [
           p.name,
           p.handle ?? '',
           p.commune,
           p.focus ?? '',
-          circMeta?.label ?? '',
+          circMeta?.label ?? 'Wilaya Non rattachée',
           circMeta?.labelAr ?? '',
           getSocialPlatformLabel(p.platform),
         ]
@@ -160,8 +171,12 @@ export const SocialPagesView: React.FC<SocialPagesViewProps> = ({
     setIsFormOpen(true);
   };
 
-  const handleFormCircChange = (nextCirc: CirconscriptionId) => {
+  const handleFormCircChange = (nextCirc: CirconscriptionId | '') => {
     setFormCirc(nextCirc);
+    if (!nextCirc) {
+      setFormCommune('');
+      return;
+    }
     const meta = circMap.get(nextCirc);
     if (meta && !meta.communes.includes(formCommune)) {
       setFormCommune(meta.communes[0]);
@@ -207,7 +222,7 @@ export const SocialPagesView: React.FC<SocialPagesViewProps> = ({
     setIsFormOpen(false);
   };
 
-  const formCircMeta = circMap.get(formCirc) ?? CIRCONSCRIPTIONS[0];
+  const formCircMeta = formCirc ? circMap.get(formCirc) ?? null : null;
 
   const hasFilters =
     search !== '' ||
@@ -324,15 +339,16 @@ export const SocialPagesView: React.FC<SocialPagesViewProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Daïra / Circonscription *
+                Daïra / Circonscription
               </label>
               <select
                 value={formCirc}
                 onChange={(e) =>
-                  handleFormCircChange(e.target.value as CirconscriptionId)
+                  handleFormCircChange(e.target.value as CirconscriptionId | '')
                 }
                 className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]"
               >
+                <option value="">Wilaya d&apos;Alger (Non rattachée)</option>
                 {CIRCONSCRIPTIONS.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.label} — {c.labelAr}
@@ -343,14 +359,18 @@ export const SocialPagesView: React.FC<SocialPagesViewProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Commune *
+                Commune
               </label>
               <select
                 value={formCommune}
                 onChange={(e) => setFormCommune(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]"
+                disabled={!formCircMeta}
+                className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d4ed8] disabled:bg-slate-100 disabled:text-slate-400"
               >
-                {formCircMeta.communeDetails.map((com) => (
+                <option value="">
+                  {formCircMeta ? 'Toute la Daïra' : 'Wilaya (Non rattachée)'}
+                </option>
+                {formCircMeta?.communeDetails.map((com) => (
                   <option key={com.nameFr} value={com.nameFr}>
                     {com.nameFr} — {com.nameAr}
                   </option>
@@ -437,9 +457,14 @@ export const SocialPagesView: React.FC<SocialPagesViewProps> = ({
         <select
           value={circFilter}
           onChange={(e) => {
-            const nextCirc = e.target.value as 'all' | CirconscriptionId;
+            const nextCirc = e.target.value as
+              | 'all'
+              | 'unassigned'
+              | CirconscriptionId;
             setCircFilter(nextCirc);
-            if (nextCirc !== 'all') {
+            if (nextCirc === 'unassigned') {
+              setCommuneFilter('all');
+            } else if (nextCirc !== 'all') {
               const meta = circMap.get(nextCirc);
               if (
                 communeFilter !== 'all' &&
@@ -453,6 +478,7 @@ export const SocialPagesView: React.FC<SocialPagesViewProps> = ({
           className="px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]"
         >
           <option value="all">Toutes Daïras (14)</option>
+          <option value="unassigned">Wilaya / Non rattachées</option>
           {CIRCONSCRIPTIONS.map((c) => (
             <option key={c.id} value={c.id}>
               {c.label} — {c.labelAr}
@@ -535,7 +561,9 @@ export const SocialPagesView: React.FC<SocialPagesViewProps> = ({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredPages.map((page) => {
-            const circMeta = circMap.get(page.circonscription);
+            const circMeta = page.circonscription
+              ? circMap.get(page.circonscription)
+              : undefined;
             const stats = statsByPageId.get(page.id) ?? {
               reported: 0,
               treated: 0,
@@ -603,13 +631,13 @@ export const SocialPagesView: React.FC<SocialPagesViewProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-slate-500">Daïra :</span>
                       <span className="font-semibold text-slate-900">
-                        {circMeta?.label}
+                        {circMeta?.label ?? 'Wilaya (Non rattachée)'}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-slate-500">Commune :</span>
                       <span className="font-semibold text-[#1d4ed8]">
-                        {page.commune}
+                        {page.commune || '—'}
                       </span>
                     </div>
                   </div>
@@ -644,8 +672,10 @@ export const SocialPagesView: React.FC<SocialPagesViewProps> = ({
                       type="button"
                       onClick={() =>
                         onCreateAnomalyFromPage({
-                          circonscription: page.circonscription,
-                          commune: page.commune,
+                          ...(page.circonscription
+                            ? { circonscription: page.circonscription }
+                            : {}),
+                          ...(page.commune ? { commune: page.commune } : {}),
                           sourcePageId: page.id,
                           sourcePlatform: page.platform,
                           sourceUrl: page.pageUrl,

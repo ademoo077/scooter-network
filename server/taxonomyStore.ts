@@ -241,7 +241,7 @@ export async function ensureTaxonomySeed(db: QueryableDb): Promise<void> {
   const epicCount = await db.get<{ cnt: string | number }>(
     'SELECT COUNT(*)::int AS cnt FROM taxonomy_epics'
   );
-  if (Number(epicCount?.cnt ?? 0) === 0) {
+  if (Number(epicCount?.cnt ?? 0) < EPICS.length) {
     for (const epic of EPICS) {
       await db.run(
         `INSERT INTO taxonomy_epics

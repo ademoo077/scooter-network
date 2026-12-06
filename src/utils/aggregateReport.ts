@@ -1155,11 +1155,14 @@ export function computeCustomSynthesis(
       const subset = matchingRecords.filter((a) => a.sourcePageId === page.id);
       const rep = subset.length;
       const tr = subset.filter((a) => a.status === 'treated').length;
+      const circLabel = page.circonscription
+        ? circLabelMap.get(page.circonscription) ?? page.circonscription
+        : "Wilaya d'Alger";
       return {
         key: page.id,
         label: page.name,
         shortLabel: getSocialPlatformLabel(page.platform),
-        subLabel: `${circLabelMap.get(page.circonscription) ?? page.circonscription} · ${page.commune}`,
+        subLabel: page.commune ? `${circLabel} · ${page.commune}` : circLabel,
         reported: rep,
         treated: tr,
         untreated: rep - tr,

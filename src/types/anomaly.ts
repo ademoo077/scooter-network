@@ -45,7 +45,10 @@ export type EpicCode =
   | 'HUPE'
   | 'DRE_SEAAL'
   | 'DTP'
-  | 'COMMUNES';
+  | 'COMMUNES'
+  | 'GESTIMMO'
+  | 'OPGI'
+  | 'DEPTIC';
 
 export interface CommuneMeta {
   nameFr: string;
@@ -131,7 +134,7 @@ export interface SocialPageRecord {
   handle?: string;
   platform: SocialPlatform;
   pageUrl: string;
-  circonscription: CirconscriptionId;
+  circonscription: CirconscriptionId | '';
   commune: string;
   focus?: string;
   active: boolean;

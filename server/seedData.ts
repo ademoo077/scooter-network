@@ -1,9 +1,7 @@
 import crypto from 'crypto';
-import sharp from 'sharp';
 import { CirconscriptionId } from '../src/types/anomaly';
 import { hashPassword } from './auth';
 import type { AppDatabase } from './db';
-import { processAndSavePhoto } from './photos';
 import { buildInitialAnomalies, CIRCONSCRIPTIONS } from './referentiel';
 
 export interface SeededAccountSummary {
@@ -154,22 +152,9 @@ const SCOOTER_DISTRIBUTION: {
   },
 ];
 
-async function generateDemoPhotoBuffer(
-  label: string,
-  bgHex: string
-): Promise<Buffer> {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">
-    <rect width="800" height="500" fill="${bgHex}"/>
-    <rect x="32" y="32" width="736" height="436" rx="18" fill="none" stroke="#ffffff" stroke-opacity="0.35" stroke-width="3"/>
-    <text x="400" y="235" text-anchor="middle" font-family="sans-serif" font-size="34" font-weight="bold" fill="#ffffff">${label}</text>
-    <text x="400" y="280" text-anchor="middle" font-family="sans-serif" font-size="20" fill="#e2e8f0">Wilaya d'Alger · Photo de démonstration</text>
-  </svg>`;
-  return sharp(Buffer.from(svg)).jpeg({ quality: 85 }).toBuffer();
-}
-
 export async function seedDemoDataset(
   db: AppDatabase,
-  uploadDir: string,
+  _uploadDir: string,
   options: {
     adminPassword?: string;
     demoPassword?: string;
@@ -403,7 +388,16 @@ export async function seedDemoDataset(
         for (const item of baseline) {
           const assignedScooter =
             scooterIdByCirc.get(item.circonscription) ?? null;
-          const isSocial = Boolean(item.sourcePageId || item.sourceUrl);
+          const isSocial =
+            item.origin === 'reseaux_sociaux' ||
+            Boolean(item.sourcePageId || item.sourceUrl);
+          const reportNature =
+            item.reportNature ??
+            (item.status === 'treated'
+              ? 'signalement'
+              : isSocial && !item.photoBefore
+                ? 'interception'
+                : 'signalement');
           await tx.run(insertSql, [
             item.id,
             item.reference,
@@ -427,7 +421,7 @@ export async function seedDemoDataset(
             item.coordinates?.lng ?? null,
             item.placeId ?? null,
             isSocial ? 'reseaux_sociaux' : 'terrain',
-            isSocial && !item.photoBefore ? 'interception' : 'signalement',
+            reportNature,
             item.sourcePageId ?? null,
             item.sourcePlatform ?? null,
             item.sourceUrl ?? null,
@@ -438,109 +432,6 @@ export async function seedDemoDataset(
           ]);
         }
       });
-
-      const beforeBuf = await generateDemoPhotoBuffer(
-        'AVANT TRAITEMENT',
-        '#be123c'
-      );
-      const afterBuf = await generateDemoPhotoBuffer(
-        'APRES TRAITEMENT',
-        '#0f766e'
-      );
-
-      const demoItems = [
-        {
-          id: 'DEMO-FIELD-01',
-          reference: 'ANO-S48-901',
-          circonscription: 'sidi_mhamed' as CirconscriptionId,
-          commune: 'Alger-Centre',
-          status: 'treated' as const,
-          validationStatus: 'valide' as const,
-          location: 'Rue Didouche Mourad, face n°42, Alger-Centre',
-          notes:
-            'Dépôt évacué et trottoir nettoyé par équipe NETCOM — validé directement.',
-          lat: 36.7689,
-          lng: 3.0525,
-          withAfter: true,
-        },
-        {
-          id: 'DEMO-FIELD-02',
-          reference: 'ANO-S48-902',
-          circonscription: 'draria' as CirconscriptionId,
-          commune: 'Draria',
-          status: 'in_progress' as const,
-          validationStatus: 'na' as const,
-          location: 'Boulevard des Martyrs, entrée Draria',
-          notes: 'Intervention ASROUT démarrée par le scooter secteur littoral.',
-          lat: 36.7124,
-          lng: 3.0012,
-          withAfter: false,
-        },
-      ];
-
-      for (const d of demoItems) {
-        const scooterId = scooterIdByCirc.get(d.circonscription) ?? null;
-        await db.run(insertSql, [
-          d.id,
-          d.reference,
-          'S48',
-          d.circonscription,
-          d.commune,
-          'dechets_menagers',
-          1,
-          1,
-          'نفايات منزلية',
-          1,
-          'مفرغة عشوائية',
-          'haute',
-          d.circonscription === 'sidi_mhamed' ? 'NETCOM' : 'ASROUT',
-          d.status,
-          '28/11/2026',
-          d.status === 'treated' ? '28/11/2026' : null,
-          d.location,
-          d.notes,
-          d.lat,
-          d.lng,
-          null,
-          'terrain',
-          'signalement',
-          null,
-          null,
-          null,
-          scooterId,
-          scooterId,
-          d.status === 'treated' ? scooterId : null,
-          d.validationStatus,
-        ]);
-
-        const storedBefore = await processAndSavePhoto(beforeBuf, uploadDir);
-        await db.run(
-          `INSERT INTO photos (anomaly_id, kind, file_path, mime, size, uploaded_by)
-           VALUES ($1, 'avant', $2, $3, $4, $5)`,
-          [
-            d.id,
-            storedBefore.relativeFilePath,
-            storedBefore.mime,
-            storedBefore.size,
-            scooterId,
-          ]
-        );
-
-        if (d.withAfter) {
-          const storedAfter = await processAndSavePhoto(afterBuf, uploadDir);
-          await db.run(
-            `INSERT INTO photos (anomaly_id, kind, file_path, mime, size, uploaded_by)
-             VALUES ($1, 'apres', $2, $3, $4, $5)`,
-            [
-              d.id,
-              storedAfter.relativeFilePath,
-              storedAfter.mime,
-              storedAfter.size,
-              scooterId,
-            ]
-          );
-        }
-      }
     }
   }
 
