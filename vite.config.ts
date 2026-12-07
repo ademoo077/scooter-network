@@ -141,21 +141,45 @@ export default defineConfig(() => {
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
+          'screenshots/mobile-tournee.png',
+          'screenshots/desktop-synthese.png',
         ],
         manifest: {
           id: '/',
-          name: "Wilaya d'Alger · Voirie & Synthèse",
-          short_name: 'Alger Voirie',
+          name: "Env Réseaux · Wilaya d'Alger (16)",
+          short_name: 'Env Réseaux',
           description:
             "Contrôle des anomalies environnementales et suivi terrain des scooters inspecteurs — Wilaya d'Alger (16).",
           theme_color: '#0f766e',
           background_color: '#f6f8fb',
           display: 'standalone',
+          display_override: ['window-controls-overlay', 'standalone'],
           orientation: 'portrait-primary',
           scope: '/',
           start_url: '/',
           lang: 'fr',
+          dir: 'ltr',
+          prefer_related_applications: false,
+          launch_handler: {
+            client_mode: 'navigate-existing',
+          },
           categories: ['productivity', 'utilities'],
+          screenshots: [
+            {
+              src: '/screenshots/mobile-tournee.png',
+              sizes: '540x960',
+              type: 'image/png',
+              form_factor: 'narrow',
+              label: 'Application mobile scooter — tournée terrain et carte GPS',
+            },
+            {
+              src: '/screenshots/desktop-synthese.png',
+              sizes: '1280x720',
+              type: 'image/png',
+              form_factor: 'wide',
+              label: 'Supervision Wilaya — synthèse et suivi temps réel de la flotte',
+            },
+          ],
           shortcuts: [
             {
               name: 'Ma tournée',

@@ -178,12 +178,12 @@ export const PWAInstallGuideModal: React.FC<PWAInstallGuideModalProps> = ({
                   {isAr ? (
                     <>
                       أكّد بالضغط على <strong>تثبيت</strong>. ستظهر أيقونة{' '}
-                      <strong>Alger Voirie</strong> مع تطبيقات الهاتف.
+                      <strong>Env Réseaux</strong> مع تطبيقات الهاتف.
                     </>
                   ) : (
                     <>
                       Confirmez <strong>Installer</strong>. L&apos;icône{' '}
-                      <strong>Alger Voirie</strong> s&apos;ajoute à votre écran Android.
+                      <strong>Env Réseaux</strong> s&apos;ajoute à votre écran Android.
                     </>
                   )}
                 </div>

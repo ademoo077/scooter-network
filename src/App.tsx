@@ -1425,7 +1425,7 @@ export default function App() {
       <PlatformSidebar
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
-        title="Plateforme · Wilaya 16"
+        title="Env Réseaux · Wilaya 16"
         subtitle={user.fullName}
         groups={managementSidebarGroups}
         activeId={activeTab}
