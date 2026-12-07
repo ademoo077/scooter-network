@@ -218,6 +218,24 @@
   background: rgba(255, 255, 255, 0.85);
 }
 
+.osm-map .leaflet-control-scale-line {
+  border-color: #0f172a;
+  background: rgba(255, 255, 255, 0.88);
+  color: #0f172a;
+  font-size: 10px;
+  font-weight: 700;
+  border-radius: 0 0 4px 4px;
+}
+
+.osm-map .leaflet-tooltip {
+  border-radius: 8px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+}
+
 .osm-pin-wrapper {
   background: transparent;
   border: none;

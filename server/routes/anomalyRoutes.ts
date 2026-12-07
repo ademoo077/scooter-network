@@ -14,6 +14,7 @@ import {
   asyncHandler,
   getAppSettings,
   toIso,
+  type AppDatabase,
   type QueryableDb,
 } from '../db';
 import {
@@ -71,7 +72,7 @@ const createAnomalySchema = z.object({
     })
     .optional(),
   placeId: z.string().trim().max(200).optional(),
-  origin: z.enum(['terrain', 'reseaux_sociaux']).default('terrain'),
+  origin: z.enum(['terrain', 'reseaux_sociaux']).default('reseaux_sociaux'),
   reportNature: z.enum(['signalement', 'interception']).optional(),
   sourcePageId: z.string().trim().max(80).optional(),
   sourcePlatform: z
@@ -405,7 +406,7 @@ const ANOMALY_SELECT = `
   LEFT JOIN users uv ON uv.id = a.validated_by
 `;
 
-export function createAnomalyRouter(db: QueryableDb): Router {
+export function createAnomalyRouter(db: AppDatabase): Router {
   const router = Router();
   const requireAuth = createAuthMiddleware(db);
   const upload = multer({
@@ -1921,6 +1922,521 @@ export function createAnomalyRouter(db: QueryableDb): Router {
         overdueCount: overdue.length,
         pendingValidationCount: pendingValidations.length,
         scooterLeaderboard,
+      });
+    })
+  );
+
+  // ── Admin: Duplicate detection & lossless merge ──
+  const normalizeLocText = (txt: string | undefined | null): string =>
+    (txt || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const areLocationsSimilar = (locA: string, locB: string): boolean => {
+    const a = normalizeLocText(locA);
+    const b = normalizeLocText(locB);
+    if (!a || !b || a.length < 4 || b.length < 4) return false;
+    if (a === b) return true;
+    if (a.length >= 8 && b.length >= 8 && (a.includes(b) || b.includes(a))) {
+      return true;
+    }
+    const stop = new Set([
+      'rue',
+      'avenue',
+      'boulevard',
+      'cite',
+      'quartier',
+      'route',
+      'pres',
+      'face',
+      'alger',
+      'commune',
+      'wilaya',
+      'de',
+      'du',
+      'des',
+      'la',
+      'le',
+      'les',
+      'el',
+      'et',
+      'a',
+      'au',
+    ]);
+    const tokA = new Set(a.split(' ').filter((w) => w.length >= 3 && !stop.has(w)));
+    const tokB = new Set(b.split(' ').filter((w) => w.length >= 3 && !stop.has(w)));
+    if (tokA.size === 0 || tokB.size === 0) return false;
+    let intersection = 0;
+    for (const w of tokA) {
+      if (tokB.has(w)) intersection++;
+    }
+    const union = tokA.size + tokB.size - intersection;
+    return union > 0 && intersection >= 2 && intersection / union >= 0.65;
+  };
+
+  const getAnomalyDayMs = (a: AnomalyRecord): number => {
+    const iso = parseFrDateToIso(a.reportedAt);
+    if (iso) {
+      const ms = Date.parse(iso);
+      if (Number.isFinite(ms)) return ms;
+    }
+    if (a.updatedAt) {
+      const ms = Date.parse(a.updatedAt);
+      if (Number.isFinite(ms)) return ms;
+    }
+    return Date.now();
+  };
+
+  router.get(
+    '/admin/anomalies/duplicates',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const rawRadius = Number(req.query.radiusMeters);
+      const radiusMeters = Number.isFinite(rawRadius)
+        ? Math.max(25, Math.min(500, Math.round(rawRadius)))
+        : 100;
+      const rawDays = Number(req.query.daysWindow);
+      const daysWindow = Number.isFinite(rawDays)
+        ? Math.max(1, Math.min(90, Math.round(rawDays)))
+        : 14;
+      const includeTreated =
+        req.query.includeTreated === '1' || req.query.includeTreated === 'true';
+
+      const rows = await db.all<RawAnomalyRow>(
+        `${ANOMALY_SELECT}
+         WHERE a.deleted_at IS NULL
+         ORDER BY a.created_at DESC`
+      );
+      const allAnomalies = await hydrateAnomalies(db, rows);
+      const candidates = includeTreated
+        ? allAnomalies
+        : allAnomalies.filter((a) => a.status !== 'treated');
+
+      // Group by normalized commune + type
+      const buckets = new Map<string, AnomalyRecord[]>();
+      for (const item of candidates) {
+        const key = `${item.commune.trim().toLowerCase()}::${item.type}`;
+        const list = buckets.get(key) ?? [];
+        list.push(item);
+        buckets.set(key, list);
+      }
+
+      const maxDiffMs = daysWindow * 86_400_000;
+      const clusters: Array<{
+        clusterId: string;
+        commune: string;
+        circonscription: CirconscriptionId;
+        type: AnomalyRecord['type'];
+        maxDistanceMeters: number | null;
+        daySpan: number;
+        matchReason: 'gps_proximity' | 'location_similarity';
+        suggestedPrimaryId: string;
+        items: AnomalyRecord[];
+      }> = [];
+
+      let clusterCounter = 1;
+
+      for (const group of buckets.values()) {
+        if (group.length < 2) continue;
+        const n = group.length;
+        const parent = Array.from({ length: n }, (_, idx) => idx);
+        const find = (x: number): number => {
+          while (parent[x] !== x) {
+            parent[x] = parent[parent[x]];
+            x = parent[x];
+          }
+          return x;
+        };
+        const union = (a: number, b: number) => {
+          const ra = find(a);
+          const rb = find(b);
+          if (ra !== rb) parent[rb] = ra;
+        };
+
+        const pairDist = new Map<string, number>();
+        const pairReason = new Map<string, 'gps_proximity' | 'location_similarity'>();
+
+        for (let i = 0; i < n; i++) {
+          const a = group[i];
+          const msA = getAnomalyDayMs(a);
+          for (let j = i + 1; j < n; j++) {
+            const b = group[j];
+            const msB = getAnomalyDayMs(b);
+            if (Math.abs(msA - msB) > maxDiffMs) continue;
+
+            if (a.coordinates && b.coordinates) {
+              const dist = haversineMeters(
+                a.coordinates.lat,
+                a.coordinates.lng,
+                b.coordinates.lat,
+                b.coordinates.lng
+              );
+              if (dist <= radiusMeters) {
+                union(i, j);
+                const pk = `${i}:${j}`;
+                pairDist.set(pk, Math.round(dist));
+                pairReason.set(pk, 'gps_proximity');
+              }
+            } else if (areLocationsSimilar(a.location, b.location)) {
+              union(i, j);
+              pairReason.set(`${i}:${j}`, 'location_similarity');
+            }
+          }
+        }
+
+        const components = new Map<number, number[]>();
+        for (let i = 0; i < n; i++) {
+          const root = find(i);
+          const comp = components.get(root) ?? [];
+          comp.push(i);
+          components.set(root, comp);
+        }
+
+        for (const indices of components.values()) {
+          if (indices.length < 2) continue;
+
+          let maxDist: number | null = null;
+          let hasGpsReason = false;
+          let minDayMs = Number.POSITIVE_INFINITY;
+          let maxDayMs = Number.NEGATIVE_INFINITY;
+
+          for (let x = 0; x < indices.length; x++) {
+            const idxA = indices[x];
+            const ms = getAnomalyDayMs(group[idxA]);
+            if (ms < minDayMs) minDayMs = ms;
+            if (ms > maxDayMs) maxDayMs = ms;
+            for (let y = x + 1; y < indices.length; y++) {
+              const idxB = indices[y];
+              const lo = Math.min(idxA, idxB);
+              const hi = Math.max(idxA, idxB);
+              const d = pairDist.get(`${lo}:${hi}`);
+              if (d !== undefined) {
+                hasGpsReason = true;
+                maxDist = maxDist === null ? d : Math.max(maxDist, d);
+              }
+              if (pairReason.get(`${lo}:${hi}`) === 'gps_proximity') {
+                hasGpsReason = true;
+              }
+            }
+          }
+
+          const items = indices.map((i) => group[i]);
+          // Score items to suggest best primary record to keep
+          const scorePrimary = (item: AnomalyRecord): number => {
+            let s = 0;
+            if (item.validationStatus === 'valide') s += 1000;
+            if (item.status === 'treated') s += 500;
+            else if (item.status === 'in_progress') s += 200;
+            if (item.coordinates) s += 80;
+            const photoCount =
+              (item.photosAvant?.length ?? 0) +
+              (item.photosApres?.length ?? 0) +
+              (item.photoBefore ? 1 : 0) +
+              (item.photoAfter ? 1 : 0);
+            s += photoCount * 20;
+            if (item.sourceUrl) s += 15;
+            if (item.priority === 'critique') s += 10;
+            return s;
+          };
+
+          const sorted = [...items].sort((a, b) => {
+            const diff = scorePrimary(b) - scorePrimary(a);
+            if (diff !== 0) return diff;
+            return getAnomalyDayMs(a) - getAnomalyDayMs(b);
+          });
+
+          const daySpan = Math.max(
+            0,
+            Math.round((maxDayMs - minDayMs) / 86_400_000)
+          );
+
+          clusters.push({
+            clusterId: `dup-${clusterCounter++}-${sorted[0].id}`,
+            commune: sorted[0].commune,
+            circonscription: sorted[0].circonscription,
+            type: sorted[0].type,
+            maxDistanceMeters: maxDist,
+            daySpan,
+            matchReason: hasGpsReason ? 'gps_proximity' : 'location_similarity',
+            suggestedPrimaryId: sorted[0].id,
+            items: sorted,
+          });
+        }
+      }
+
+      clusters.sort((a, b) => {
+        if (b.items.length !== a.items.length) {
+          return b.items.length - a.items.length;
+        }
+        const da = a.maxDistanceMeters ?? 9999;
+        const db = b.maxDistanceMeters ?? 9999;
+        return da - db;
+      });
+
+      res.json({
+        clusters,
+        scannedCount: candidates.length,
+        radiusMeters,
+        daysWindow,
+      });
+    })
+  );
+
+  const mergeDuplicatesSchema = z.object({
+    primaryId: z.string().trim().min(1).max(120),
+    duplicateIds: z.array(z.string().trim().min(1).max(120)).min(1).max(25),
+  });
+
+  router.post(
+    '/admin/anomalies/merge',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const parsed = mergeDuplicatesSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          code: 'VALIDATION_ERROR',
+          error:
+            parsed.error.issues[0]?.message ||
+            'Sélection de signalements à fusionner invalide.',
+        });
+        return;
+      }
+
+      const { primaryId } = parsed.data;
+      const duplicateIds = Array.from(
+        new Set(parsed.data.duplicateIds.filter((id) => id !== primaryId))
+      );
+      if (duplicateIds.length === 0) {
+        res.status(400).json({
+          code: 'VALIDATION_ERROR',
+          error: 'Aucun doublon distinct sélectionné pour la fusion.',
+        });
+        return;
+      }
+
+      const primaryRow = await db.get<RawAnomalyRow>(
+        'SELECT * FROM anomalies WHERE id = $1 AND deleted_at IS NULL',
+        [primaryId]
+      );
+      if (!primaryRow) {
+        res.status(404).json({
+          code: 'NOT_FOUND',
+          error: 'Le signalement principal est introuvable.',
+        });
+        return;
+      }
+
+      const dupRows: RawAnomalyRow[] = [];
+      for (const dupId of duplicateIds) {
+        const dup = await db.get<RawAnomalyRow>(
+          'SELECT * FROM anomalies WHERE id = $1 AND deleted_at IS NULL',
+          [dupId]
+        );
+        if (!dup) {
+          res.status(404).json({
+            code: 'NOT_FOUND',
+            error: `Doublon introuvable ou déjà supprimé (${dupId}).`,
+          });
+          return;
+        }
+        dupRows.push(dup);
+      }
+
+      const priorityRank: Record<string, number> = {
+        critique: 3,
+        haute: 2,
+        normale: 1,
+      };
+      const allRows = [primaryRow, ...dupRows];
+
+      let bestPriority = primaryRow.priority || 'normale';
+      for (const r of allRows) {
+        const p = r.priority || 'normale';
+        if ((priorityRank[p] ?? 0) > (priorityRank[bestPriority] ?? 0)) {
+          bestPriority = p;
+        }
+      }
+
+      let mergedLat = primaryRow.lat;
+      let mergedLng = primaryRow.lng;
+      let mergedPlaceId = primaryRow.place_id;
+      for (const r of dupRows) {
+        if ((mergedLat === null || mergedLng === null) && r.lat !== null && r.lng !== null) {
+          mergedLat = r.lat;
+          mergedLng = r.lng;
+          mergedPlaceId = mergedPlaceId ?? r.place_id;
+          break;
+        }
+      }
+
+      let mergedLegacyBefore = primaryRow.photo_before_legacy;
+      let mergedLegacyAfter = primaryRow.photo_after_legacy;
+      for (const r of dupRows) {
+        if (!mergedLegacyBefore && r.photo_before_legacy) {
+          mergedLegacyBefore = r.photo_before_legacy;
+        }
+        if (!mergedLegacyAfter && r.photo_after_legacy) {
+          mergedLegacyAfter = r.photo_after_legacy;
+        }
+      }
+
+      // Preserve social metadata and collect all unique social URLs
+      const hasSocial = allRows.some(
+        (r) => r.origin === 'reseaux_sociaux' || Boolean(r.source_url || r.source_page_id)
+      );
+      const mergedOrigin = hasSocial ? 'reseaux_sociaux' : primaryRow.origin;
+      let mergedSourcePageId = primaryRow.source_page_id;
+      let mergedSourcePlatform = primaryRow.source_platform;
+      let mergedSourceUrl = primaryRow.source_url;
+      const extraSocialUrls: string[] = [];
+
+      for (const r of dupRows) {
+        if (!mergedSourcePageId && r.source_page_id) mergedSourcePageId = r.source_page_id;
+        if (!mergedSourcePlatform && r.source_platform) mergedSourcePlatform = r.source_platform;
+        if (!mergedSourceUrl && r.source_url) {
+          mergedSourceUrl = r.source_url;
+        } else if (
+          r.source_url &&
+          r.source_url !== mergedSourceUrl &&
+          !extraSocialUrls.includes(r.source_url)
+        ) {
+          extraSocialUrls.push(r.source_url);
+        }
+      }
+
+      // Merge distinct notes + extra social links losslessly
+      const noteParts: string[] = [];
+      if (primaryRow.notes?.trim()) noteParts.push(primaryRow.notes.trim());
+      for (const r of dupRows) {
+        const candidate = r.notes?.trim();
+        if (candidate && !noteParts.some((n) => n.includes(candidate))) {
+          noteParts.push(`[Fusion ${r.reference}] ${candidate}`);
+        }
+      }
+      if (extraSocialUrls.length > 0) {
+        noteParts.push(
+          `[Liens sociaux fusionnés] ${extraSocialUrls.join(' | ')}`
+        );
+      }
+      const mergedNotes = noteParts.join('\n').slice(0, 1000);
+
+      // Keep treated metadata if primary wasn't treated yet
+      let mergedStatus = primaryRow.status;
+      let mergedResolvedAt = primaryRow.resolved_at;
+      let mergedTreatedBy = primaryRow.treated_by;
+      let mergedValidationStatus = primaryRow.validation_status;
+      let mergedValidatedBy = primaryRow.validated_by;
+      if (mergedStatus !== 'treated') {
+        const treatedDonor =
+          dupRows.find((r) => r.status === 'treated' && r.validation_status === 'valide') ??
+          dupRows.find((r) => r.status === 'treated');
+        if (treatedDonor) {
+          mergedStatus = treatedDonor.status;
+          mergedResolvedAt = treatedDonor.resolved_at;
+          mergedTreatedBy = treatedDonor.treated_by;
+          mergedValidationStatus = treatedDonor.validation_status;
+          mergedValidatedBy = treatedDonor.validated_by;
+        }
+      }
+
+      const mergedRefs = dupRows.map((d) => d.reference);
+
+      await db.transaction(async (tx) => {
+        for (const dup of dupRows) {
+          await tx.run(
+            'UPDATE photos SET anomaly_id = $1 WHERE anomaly_id = $2',
+            [primaryId, dup.id]
+          );
+          await tx.run(
+            'UPDATE anomaly_events SET anomaly_id = $1 WHERE anomaly_id = $2',
+            [primaryId, dup.id]
+          );
+          await tx.run(
+            'UPDATE anomalies SET deleted_at = now(), updated_at = now() WHERE id = $1',
+            [dup.id]
+          );
+        }
+
+        await tx.run(
+          `UPDATE anomalies
+           SET priority = $1,
+               lat = $2,
+               lng = $3,
+               place_id = $4,
+               origin = $5,
+               source_page_id = $6,
+               source_platform = $7,
+               source_url = $8,
+               photo_before_legacy = $9,
+               photo_after_legacy = $10,
+               notes = $11,
+               status = $12,
+               resolved_at = $13,
+               treated_by = $14,
+               validation_status = $15,
+               validated_by = $16,
+               updated_at = now()
+           WHERE id = $17`,
+          [
+            bestPriority,
+            mergedLat,
+            mergedLng,
+            mergedPlaceId,
+            mergedOrigin,
+            mergedSourcePageId,
+            mergedSourcePlatform,
+            mergedSourceUrl,
+            mergedLegacyBefore,
+            mergedLegacyAfter,
+            mergedNotes,
+            mergedStatus,
+            mergedResolvedAt,
+            mergedTreatedBy,
+            mergedValidationStatus,
+            mergedValidatedBy,
+            primaryId,
+          ]
+        );
+
+        await recordAnomalyEvent(tx, {
+          anomalyId: primaryId,
+          userId: req.authUser!.id,
+          event: 'MERGED_DUPLICATES',
+          fromValue: mergedRefs.join(', '),
+          toValue: primaryRow.reference,
+          comment: `Fusion de ${dupRows.length} doublon(s) (${mergedRefs.join(', ')}) sans perte de photos ni liens sociaux.`,
+        });
+      });
+
+      await writeAuditLog(db, {
+        userId: req.authUser!.id,
+        action: 'ANOMALIES_MERGED',
+        entity: 'anomaly',
+        entityId: primaryId,
+        details: {
+          primaryReference: primaryRow.reference,
+          mergedIds: duplicateIds,
+          mergedReferences: mergedRefs,
+        },
+        ip: getClientIp(req),
+      });
+
+      const updatedRow = (await db.get<RawAnomalyRow>(
+        `${ANOMALY_SELECT} WHERE a.id = $1`,
+        [primaryId]
+      ))!;
+      const [hydrated] = await hydrateAnomalies(db, [updatedRow]);
+
+      res.json({
+        ok: true,
+        mergedCount: dupRows.length,
+        anomaly: hydrated,
       });
     })
   );

@@ -17,9 +17,11 @@ import {
   Satellite,
   Search,
   Share2,
+  ShieldCheck,
   SlidersHorizontal,
   Trash2,
   X,
+  XCircle,
 } from 'lucide-react';
 import {
   CIRCONSCRIPTIONS,
@@ -59,6 +61,7 @@ export interface RegistryFilters {
   epic: 'all' | EpicCode;
   origin: 'all' | 'social' | 'direct';
   sourcePageId: 'all' | string;
+  validationStatus?: 'all' | 'en_attente' | 'valide' | 'rejete';
 }
 
 const PRIORITY_VISUAL: Record<
@@ -104,6 +107,12 @@ interface AnomalyRegistryViewProps {
   onExportCsv: () => void;
   onLocateOnSatellite?: (id: string) => void;
   canDelete?: boolean;
+  canValidate?: boolean;
+  onValidate?: (
+    id: string,
+    decision: 'valide' | 'rejete',
+    comment?: string
+  ) => void;
 }
 
 export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
@@ -120,6 +129,8 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
   onExportCsv,
   onLocateOnSatellite,
   canDelete = false,
+  canValidate = false,
+  onValidate,
 }) => {
   const { lang, t } = useI18n();
   const {
@@ -245,6 +256,13 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
       ) {
         return false;
       }
+      if (
+        filters.validationStatus &&
+        filters.validationStatus !== 'all' &&
+        (item.validationStatus ?? 'na') !== filters.validationStatus
+      ) {
+        return false;
+      }
       if (tokens.length > 0) {
         const tMeta = typeMap.get(item.type);
         const circMeta = circMap.get(item.circonscription);
@@ -354,6 +372,14 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
     return counts;
   }, [filtered]);
 
+  const pendingValidationCount = useMemo(
+    () =>
+      anomalies.filter(
+        (a) => a.status === 'treated' && a.validationStatus === 'en_attente'
+      ).length,
+    [anomalies]
+  );
+
   const resetFilters = () => {
     setPage(1);
     onChangeFilters({
@@ -368,6 +394,7 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
       epic: 'all',
       origin: 'all',
       sourcePageId: 'all',
+      validationStatus: 'all',
     });
   };
 
@@ -383,6 +410,7 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
     filters.epic,
     filters.origin,
     filters.sourcePageId,
+    filters.validationStatus ?? 'all',
   ].filter((value) => value !== '' && value !== 'all').length;
 
   const hasActiveFilter =
@@ -396,45 +424,85 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
     filters.type !== 'all' ||
     filters.epic !== 'all' ||
     filters.origin !== 'all' ||
-    filters.sourcePageId !== 'all';
+    filters.sourcePageId !== 'all' ||
+    (filters.validationStatus ?? 'all') !== 'all';
 
   return (
     <div className="max-w-[1280px] mx-auto space-y-5 pb-10">
-      {/* Operational KPIs */}
+      {/* Interactive Operational KPIs (click to filter) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
           {
             label: 'Signalements',
             value: filtered.length,
-            hint: `${anomalies.length} au total cette semaine`,
+            hint: `${anomalies.length} au total · Tout afficher`,
             accent: 'from-primary-solid to-primary-bright',
             icon: Filter,
+            active: filters.status === 'all' && filters.priority === 'all',
+            onClick: () => {
+              setPage(1);
+              onChangeFilters({
+                ...filters,
+                status: 'all',
+                priority: 'all',
+                validationStatus: 'all',
+              });
+            },
           },
           {
             label: 'Taux de traitement',
             value: `${treatedRate}%`,
-            hint: `${treatedCount} clôturé${treatedCount > 1 ? 's' : ''}`,
+            hint: `${treatedCount} clôturé${treatedCount > 1 ? 's' : ''} · Filtrer traités`,
             accent: 'from-teal-700 to-emerald-600',
             icon: CheckCircle2,
+            active: filters.status === 'treated',
+            onClick: () => {
+              setPage(1);
+              onChangeFilters({
+                ...filters,
+                status: filters.status === 'treated' ? 'all' : 'treated',
+              });
+            },
           },
           {
             label: 'En intervention',
             value: inProgressCount,
-            hint: 'Suivi terrain en cours',
+            hint: 'Suivi terrain · Filtrer en cours',
             accent: 'from-amber-600 to-orange-500',
             icon: Clock,
+            active: filters.status === 'in_progress',
+            onClick: () => {
+              setPage(1);
+              onChangeFilters({
+                ...filters,
+                status:
+                  filters.status === 'in_progress' ? 'all' : 'in_progress',
+              });
+            },
           },
           {
             label: 'Urgents',
             value: priorityCounts.critique,
-            hint: 'Rouge · sécurité / assainissement',
+            hint: 'Rouge · Filtrer critiques',
             accent: 'from-rose-800 to-red-600',
             icon: MapPin,
+            active: filters.priority === 'critique',
+            onClick: () => {
+              setPage(1);
+              onChangeFilters({
+                ...filters,
+                priority: filters.priority === 'critique' ? 'all' : 'critique',
+              });
+            },
           },
         ].map((kpi) => (
-          <div
+          <button
             key={kpi.label}
-            className="relative overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface p-3.5 shadow-sm"
+            type="button"
+            onClick={kpi.onClick}
+            className={`relative overflow-hidden rounded-[var(--radius-card)] border bg-surface p-3.5 text-start shadow-sm transition-all cursor-pointer hover:border-primary/45 ${
+              kpi.active ? 'border-primary ring-2 ring-primary/15' : 'border-line'
+            }`}
           >
             <div
               className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${kpi.accent}`}
@@ -453,7 +521,7 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
                 <kpi.icon className="w-4 h-4" />
               </span>
             </div>
-          </div>
+          </button>
         ))}
       </div>
 
@@ -536,7 +604,30 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {pendingValidationCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPage(1);
+                  onChangeFilters({
+                    ...filters,
+                    validationStatus:
+                      filters.validationStatus === 'en_attente'
+                        ? 'all'
+                        : 'en_attente',
+                  });
+                }}
+                className={`inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-control)] border px-3 text-xs font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                  filters.validationStatus === 'en_attente'
+                    ? 'border-amber-600 bg-amber-600 text-white'
+                    : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                }`}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>À valider ({pendingValidationCount})</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setFiltersOpen((open) => !open)}
@@ -863,6 +954,31 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
                 {p.name} ({getSocialPlatformLabel(p.platform)})
               </option>
             ))}
+          </select>
+
+          {/* Statut de validation */}
+          <select
+            value={filters.validationStatus ?? 'all'}
+            onChange={(e) => {
+              setPage(1);
+              onChangeFilters({
+                ...filters,
+                validationStatus: e.target.value as
+                  | 'all'
+                  | 'en_attente'
+                  | 'valide'
+                  | 'rejete',
+              });
+            }}
+            aria-label="Filtrer par statut de validation"
+            className="px-3 py-2 text-xs bg-surface border border-line rounded-[var(--radius-control)] focus:outline-none focus:ring-2 focus:ring-primary-bright/25"
+          >
+            <option value="all">Toutes validations</option>
+            <option value="en_attente">
+              À valider ({pendingValidationCount})
+            </option>
+            <option value="valide">Validées</option>
+            <option value="rejete">Rejetées</option>
           </select>
 
           {hasActiveFilter && (
@@ -1231,6 +1347,49 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
                                 </>
                               )}
                             </button>
+                            {item.validationStatus &&
+                              item.validationStatus !== 'na' && (
+                                <span
+                                  title={item.validationComment || undefined}
+                                  className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold ${
+                                    item.validationStatus === 'valide'
+                                      ? 'bg-emerald/10 text-emerald'
+                                      : item.validationStatus === 'rejete'
+                                        ? 'bg-ruby/10 text-ruby'
+                                        : 'bg-amber/15 text-amber'
+                                  }`}
+                                >
+                                  {item.validationStatus === 'valide' ? (
+                                    <ShieldCheck className="w-3 h-3" />
+                                  ) : item.validationStatus === 'rejete' ? (
+                                    <XCircle className="w-3 h-3" />
+                                  ) : (
+                                    <Clock className="w-3 h-3" />
+                                  )}
+                                  {item.validationStatus === 'valide'
+                                    ? 'Validé'
+                                    : item.validationStatus === 'rejete'
+                                      ? 'Rejeté'
+                                      : 'À valider'}
+                                </span>
+                              )}
+                            {canValidate &&
+                              onValidate &&
+                              isTreated &&
+                              item.validationStatus === 'en_attente' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onValidate(item.id, 'valide', 'Conforme')
+                                  }
+                                  title="Valider immédiatement ce traitement"
+                                  aria-label={`Valider ${item.reference}`}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-[var(--radius-control)] bg-emerald text-white text-[11px] font-bold hover:brightness-110 cursor-pointer"
+                                >
+                                  <ShieldCheck className="w-3 h-3" />
+                                  <span>Valider</span>
+                                </button>
+                              )}
                             {canDelete && (
                               <button
                                 type="button"

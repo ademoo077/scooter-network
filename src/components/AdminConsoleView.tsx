@@ -9,11 +9,14 @@ import {
   Compass,
   Database,
   Download,
+  Eye,
+  GitMerge,
   History,
   KeyRound,
   Layers,
   LogOut,
   MapPin,
+  Megaphone,
   Pencil,
   Plus,
   Radio,
@@ -31,6 +34,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { CIRCONSCRIPTIONS } from '../data/anomaliesData';
 import {
+  AnomalyRecord,
   AppSettings,
   AssignmentProposalRecord,
   AssignmentRecord,
@@ -43,6 +47,8 @@ import {
   WeekId,
 } from '../types/anomaly';
 import { api, ApiError, ScooterLeaderboardItem } from '../utils/api';
+import { AdminBroadcastsPanel } from './AdminBroadcastsPanel';
+import { AdminDuplicatesPanel } from './AdminDuplicatesPanel';
 import { AdminOptionsPanel } from './AdminOptionsPanel';
 import { AdminScooterFleetPanel } from './AdminScooterFleetPanel';
 import { ScooterLeaderboardPanel } from './ScooterLeaderboardPanel';
@@ -51,6 +57,8 @@ import { TaxonomyControlPanel } from './TaxonomyControlPanel';
 type AdminSubTab =
   | 'supervision'
   | 'scooters'
+  | 'broadcasts'
+  | 'duplicates'
   | 'users'
   | 'assignments'
   | 'sections'
@@ -60,20 +68,34 @@ type AdminSubTab =
 
 interface AdminConsoleViewProps {
   selectedWeek: WeekId;
+  anomalies?: AnomalyRecord[];
   onRefreshData: () => Promise<void>;
   onOpenExpert?: () => void;
   onInspectRegistryStatus?: (status: 'untreated' | 'treated' | 'all') => void;
+  onInspectPendingValidations?: () => void;
+  onValidateAnomaly?: (
+    id: string,
+    decision: 'valide' | 'rejete',
+    comment?: string
+  ) => Promise<boolean | void>;
+  onOpenAnomalyDetails?: (record: AnomalyRecord) => void;
 }
 
 export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   selectedWeek,
+  anomalies = [],
   onRefreshData,
   onOpenExpert,
   onInspectRegistryStatus,
+  onInspectPendingValidations,
+  onValidateAnomaly,
+  onOpenAnomalyDetails,
 }) => {
   const { user: currentUser, refreshMe } = useAuth();
   const [subTab, setSubTab] = useState<AdminSubTab>('supervision');
+  const [duplicateClusterCount, setDuplicateClusterCount] = useState<number | null>(null);
   const [leaderboardPeriod, setLeaderboardPeriod] = useState<'week' | 'all'>('all');
+  const [validatingId, setValidatingId] = useState<string | null>(null);
   const proposalsSectionRef = useRef<HTMLElement | null>(null);
   const [users, setUsers] = useState<
     (UserRecord & { activeAssignments: AssignmentRecord[] })[]
@@ -683,6 +705,29 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
 
   const pendingProposals = proposals.filter((p) => p.status === 'pending');
 
+  const pendingValidations = useMemo(
+    () =>
+      anomalies.filter(
+        (a) => a.status === 'treated' && a.validationStatus === 'en_attente'
+      ),
+    [anomalies]
+  );
+  const displayedPendingValidationCount = Math.max(
+    pendingValidationCount,
+    pendingValidations.length
+  );
+
+  const handleQuickValidate = async (id: string) => {
+    if (!onValidateAnomaly) return;
+    setValidatingId(id);
+    try {
+      await onValidateAnomaly(id, 'valide');
+      await loadAll(leaderboardPeriod);
+    } finally {
+      setValidatingId(null);
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Sub-navigation */}
@@ -697,6 +742,19 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             id: 'scooters' as const,
             label: `Flotte Scooters (${scooters.length})`,
             icon: Radio,
+          },
+          {
+            id: 'broadcasts' as const,
+            label: 'Consignes Flotte',
+            icon: Megaphone,
+          },
+          {
+            id: 'duplicates' as const,
+            label:
+              duplicateClusterCount !== null && duplicateClusterCount > 0
+                ? `Doublons (${duplicateClusterCount})`
+                : 'Doublons',
+            icon: GitMerge,
           },
           { id: 'users' as const, label: 'Comptes', icon: Users },
           {
@@ -830,7 +888,16 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             <button
               type="button"
               onClick={() => {
-                if (settings?.validationRequired && onInspectRegistryStatus) {
+                if (
+                  (displayedPendingValidationCount > 0 ||
+                    settings?.validationRequired) &&
+                  onInspectPendingValidations
+                ) {
+                  onInspectPendingValidations();
+                } else if (
+                  settings?.validationRequired &&
+                  onInspectRegistryStatus
+                ) {
                   onInspectRegistryStatus('treated');
                 } else {
                   setSubTab('options');
@@ -840,16 +907,18 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             >
               <div className="text-xs font-semibold text-muted">
                 {settings?.validationRequired
-                  ? 'En attente validation Chef'
-                  : 'Validation Chef'}
+                  ? 'En attente de validation'
+                  : 'Validation des traitements'}
               </div>
               <div className="mt-1 text-2xl font-bold tabular-nums text-amber">
-                {pendingValidationCount}
+                {displayedPendingValidationCount}
               </div>
               <div className="mt-1 text-xs text-muted group-hover:text-primary">
-                {settings?.validationRequired
-                  ? 'Traitements à vérifier →'
-                  : 'Validation directe · Configurer →'}
+                {displayedPendingValidationCount > 0
+                  ? `${displayedPendingValidationCount} dossier(s) à valider →`
+                  : settings?.validationRequired
+                    ? 'Aucun dossier en attente →'
+                    : 'Validation directe · Configurer →'}
               </div>
             </button>
 
@@ -953,6 +1022,94 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                     </div>
                   </div>
                 ))}
+              </div>
+            </section>
+          )}
+
+          {pendingValidations.length > 0 && (
+            <section className="rounded-2xl border border-amber/35 bg-surface p-5 shadow-xs space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="h-4 w-4 text-amber-600" />
+                  <h3 className="text-sm font-bold text-ink">
+                    File de validation rapide ({pendingValidations.length})
+                  </h3>
+                </div>
+                {onInspectPendingValidations && (
+                  <button
+                    type="button"
+                    onClick={onInspectPendingValidations}
+                    className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+                  >
+                    Voir tout dans le registre →
+                  </button>
+                )}
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {pendingValidations.slice(0, 6).map((item) => {
+                  const thumb = item.photoAfter || item.photoBefore;
+                  const isItemBusy = validatingId === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex flex-col justify-between gap-2.5 rounded-xl border border-line bg-canvas-soft p-3 text-xs"
+                    >
+                      <div className="flex items-start gap-2.5">
+                        {thumb && (
+                          <img
+                            src={thumb}
+                            alt={item.reference}
+                            className="h-12 w-12 shrink-0 rounded-lg border border-line object-cover"
+                          />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="font-mono text-[11px] font-bold text-primary">
+                              {item.reference}
+                            </span>
+                            <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                              À valider
+                            </span>
+                          </div>
+                          <div className="mt-0.5 truncate font-bold text-ink">
+                            {item.commune}
+                          </div>
+                          <div className="truncate text-[11px] text-muted">
+                            {item.location}
+                          </div>
+                          {item.treatedByName && (
+                            <div className="mt-0.5 truncate text-[10.5px] text-emerald-700 font-medium">
+                              Traité par {item.treatedByName}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 pt-1 border-t border-line/70">
+                        {onValidateAnomaly && (
+                          <button
+                            type="button"
+                            disabled={isItemBusy || busy}
+                            onClick={() => void handleQuickValidate(item.id)}
+                            className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <span>{isItemBusy ? 'Validation…' : 'Valider'}</span>
+                          </button>
+                        )}
+                        {onOpenAnomalyDetails && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenAnomalyDetails(item)}
+                            className="inline-flex items-center justify-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[11px] font-semibold text-ink hover:bg-canvas cursor-pointer"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            <span>Inspecter</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </section>
           )}
@@ -1717,6 +1874,18 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
 
       {/* TAB 6: TAXONOMY CONTROL PANEL */}
       {subTab === 'taxonomy' && <TaxonomyControlPanel />}
+
+      {/* TAB 7: FLEET BROADCASTS */}
+      {subTab === 'broadcasts' && <AdminBroadcastsPanel sections={sections} />}
+
+      {/* TAB 8: DUPLICATES DETECTION & MERGE */}
+      {subTab === 'duplicates' && (
+        <AdminDuplicatesPanel
+          onMerged={onRefreshData}
+          onOpenAnomalyDetails={onOpenAnomalyDetails}
+          onClusterCountChange={setDuplicateClusterCount}
+        />
+      )}
 
       {/* Assignment History Modal */}
       {showHistoryModal && (

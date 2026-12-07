@@ -485,5 +485,31 @@ describe('Public Launch Readiness: CORS, Proxy CSRF, Validation, Scope & Interce
       statsAll.scooterLeaderboard.map((_, i) => i + 1)
     );
   });
+
+  it('extracts coordinates from Google Maps links and blocks untrusted hosts on /api/geo/resolve-link', async () => {
+    const gmapsUrl =
+      'https://www.google.com/maps/place/Alger-Centre/@36.76812,3.05324,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d36.76895!4d3.05412';
+    const okRes = await fetch(
+      `${baseUrl}/api/geo/resolve-link?url=${encodeURIComponent(gmapsUrl)}`,
+      { headers: { Authorization: `Bearer ${adminToken}` } }
+    );
+    expect(okRes.status).toBe(200);
+    const okJson = (await okRes.json()) as {
+      ok: boolean;
+      lat: number;
+      lng: number;
+      label?: string;
+    };
+    expect(okJson.ok).toBe(true);
+    expect(okJson.lat).toBeCloseTo(36.76895, 5);
+    expect(okJson.lng).toBeCloseTo(3.05412, 5);
+    expect(okJson.label).toBe('Alger-Centre');
+
+    const ssrfRes = await fetch(
+      `${baseUrl}/api/geo/resolve-link?url=${encodeURIComponent('http://127.0.0.1:3000/api/health')}`,
+      { headers: { Authorization: `Bearer ${adminToken}` } }
+    );
+    expect(ssrfRes.status).toBe(400);
+  });
 });
 

@@ -98,9 +98,12 @@ function makeQueryable(runner: Pool | PoolClient): QueryableDb {
 
 export function createPgDatabase(connectionString?: string): AppDatabase {
   const targetUrl = connectionString || getServerConfig().databaseUrl;
+  const poolMax = Number(process.env.PG_POOL_MAX) || 50;
   const pool = new Pool({
     connectionString: targetUrl,
-    connectionTimeoutMillis: 2500,
+    max: poolMax,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 5_000,
   });
   const base = makeQueryable(pool);
 

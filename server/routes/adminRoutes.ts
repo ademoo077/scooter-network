@@ -33,6 +33,7 @@ import {
   normalizeEpicCode,
 } from '../referentiel';
 import { CirconscriptionId } from '../../src/types/anomaly';
+import type { TelemetryHub } from '../telemetry';
 
 const createUserSchema = z.object({
   username: z
@@ -131,12 +132,50 @@ const bulkAssignSchema = z.object({
   assignedTo: z.number().int().positive().nullable(),
 });
 
+const createBroadcastSchema = z
+  .object({
+    title: z.string().trim().min(3).max(120),
+    message: z.string().trim().min(5).max(800),
+    priority: z.enum(['urgent', 'normal', 'info']).default('normal'),
+    targetType: z.enum(['all', 'section', 'circonscription']).default('all'),
+    targetSectionId: z.number().int().positive().nullable().optional(),
+    targetCirconscription: z.string().trim().nullable().optional(),
+    expiresInHours: z.number().int().min(1).max(720).nullable().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.targetType === 'section' && !data.targetSectionId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Veuillez sélectionner une section cible.',
+        path: ['targetSectionId'],
+      });
+    }
+    if (
+      data.targetType === 'circonscription' &&
+      (!data.targetCirconscription ||
+        !ALL_CIRCONSCRIPTION_IDS.has(data.targetCirconscription as CirconscriptionId))
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Veuillez sélectionner une circonscription valide.',
+        path: ['targetCirconscription'],
+      });
+    }
+  });
+
+const toggleBroadcastSchema = z.object({
+  active: z.boolean(),
+});
+
 function parsePositiveInt(raw: unknown): number | null {
   const n = Number(raw);
   return Number.isInteger(n) && n > 0 ? n : null;
 }
 
-export function createAdminRouter(db: AppDatabase): Router {
+export function createAdminRouter(
+  db: AppDatabase,
+  telemetryHub?: TelemetryHub
+): Router {
   const router = Router();
   const requireAuth = createAuthMiddleware(db);
 
@@ -1795,6 +1834,359 @@ export function createAdminRouter(db: AppDatabase): Router {
       });
 
       res.json({ importedAnomalies, importedPages });
+    })
+  );
+
+  // ── Fleet Broadcasts (consignes ciblées vers les scooters) ──
+  const mapBroadcastRow = (r: {
+    id: number;
+    title: string;
+    message: string;
+    priority: 'urgent' | 'normal' | 'info';
+    target_type: 'all' | 'section' | 'circonscription';
+    target_section_id: number | null;
+    target_section_name?: string | null;
+    target_circonscription: string | null;
+    active: boolean;
+    expires_at: Date | string | null;
+    created_by: number | null;
+    created_by_name?: string | null;
+    created_at: Date | string;
+  }) => ({
+    id: r.id,
+    title: r.title,
+    message: r.message,
+    priority: r.priority,
+    targetType: r.target_type,
+    targetSectionId: r.target_section_id ?? null,
+    targetSectionName: r.target_section_name ?? null,
+    targetCirconscription:
+      (r.target_circonscription as CirconscriptionId | null) ?? null,
+    active: Boolean(r.active),
+    expiresAt: toIsoNullable(r.expires_at),
+    createdBy: r.created_by ?? null,
+    createdByName: r.created_by_name ?? null,
+    createdAt: toIso(r.created_at),
+  });
+
+  // Active targeted broadcasts visible to current authenticated user
+  router.get(
+    '/broadcasts',
+    requireAuth,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const user = req.authUser!;
+      const scope = req.authScope!;
+      const rows = await db.all<{
+        id: number;
+        title: string;
+        message: string;
+        priority: 'urgent' | 'normal' | 'info';
+        target_type: 'all' | 'section' | 'circonscription';
+        target_section_id: number | null;
+        target_section_name: string | null;
+        target_circonscription: string | null;
+        active: boolean;
+        expires_at: Date | string | null;
+        created_by: number | null;
+        created_by_name: string | null;
+        created_at: Date | string;
+      }>(
+        `SELECT fb.*, s.name AS target_section_name, u.full_name AS created_by_name
+         FROM fleet_broadcasts fb
+         LEFT JOIN sections s ON s.id = fb.target_section_id
+         LEFT JOIN users u ON u.id = fb.created_by
+         ORDER BY fb.created_at DESC`
+      );
+
+      const nowMs = Date.now();
+      const filtered = rows
+        .filter((r) => {
+          if (!r.active) return false;
+          if (r.expires_at) {
+            const expMs =
+              r.expires_at instanceof Date
+                ? r.expires_at.getTime()
+                : Date.parse(String(r.expires_at));
+            if (Number.isFinite(expMs) && expMs <= nowMs) return false;
+          }
+          if (user.role === 'admin') return true;
+          if (r.target_type === 'all') return true;
+          if (r.target_type === 'section') {
+            return (
+              r.target_section_id !== null &&
+              user.sectionId === r.target_section_id
+            );
+          }
+          if (r.target_type === 'circonscription') {
+            return (
+              Boolean(r.target_circonscription) &&
+              scope.circonscriptions.has(
+                r.target_circonscription as CirconscriptionId
+              )
+            );
+          }
+          return false;
+        })
+        .map(mapBroadcastRow);
+
+      const priorityRank: Record<'urgent' | 'normal' | 'info', number> = {
+        urgent: 0,
+        normal: 1,
+        info: 2,
+      };
+      filtered.sort((a, b) => {
+        const pd = priorityRank[a.priority] - priorityRank[b.priority];
+        if (pd !== 0) return pd;
+        return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+      });
+
+      res.json({ broadcasts: filtered });
+    })
+  );
+
+  // Admin: list all broadcasts (active, inactive, expired)
+  router.get(
+    '/admin/broadcasts',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (_req: AuthenticatedRequest, res) => {
+      const rows = await db.all<{
+        id: number;
+        title: string;
+        message: string;
+        priority: 'urgent' | 'normal' | 'info';
+        target_type: 'all' | 'section' | 'circonscription';
+        target_section_id: number | null;
+        target_section_name: string | null;
+        target_circonscription: string | null;
+        active: boolean;
+        expires_at: Date | string | null;
+        created_by: number | null;
+        created_by_name: string | null;
+        created_at: Date | string;
+      }>(
+        `SELECT fb.*, s.name AS target_section_name, u.full_name AS created_by_name
+         FROM fleet_broadcasts fb
+         LEFT JOIN sections s ON s.id = fb.target_section_id
+         LEFT JOIN users u ON u.id = fb.created_by
+         ORDER BY fb.created_at DESC`
+      );
+      res.json({ broadcasts: rows.map(mapBroadcastRow) });
+    })
+  );
+
+  // Admin: create a targeted broadcast & push via WebSocket
+  router.post(
+    '/admin/broadcasts',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const parsed = createBroadcastSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          code: 'VALIDATION_ERROR',
+          error: parsed.error.issues[0]?.message || 'Consigne invalide.',
+        });
+        return;
+      }
+
+      const d = parsed.data;
+      let targetSectionId: number | null = null;
+      let targetCirconscription: string | null = null;
+
+      if (d.targetType === 'section') {
+        targetSectionId = d.targetSectionId ?? null;
+        const secRow = await db.get<{ id: number }>(
+          'SELECT id FROM sections WHERE id = $1',
+          [targetSectionId]
+        );
+        if (!secRow) {
+          res.status(404).json({
+            code: 'SECTION_NOT_FOUND',
+            error: 'Section cible introuvable.',
+          });
+          return;
+        }
+      } else if (d.targetType === 'circonscription') {
+        targetCirconscription = d.targetCirconscription ?? null;
+      }
+
+      const expiresAt =
+        typeof d.expiresInHours === 'number' && d.expiresInHours > 0
+          ? new Date(Date.now() + d.expiresInHours * 3600 * 1000)
+          : null;
+
+      const inserted = await db.get<{ id: number }>(
+        `INSERT INTO fleet_broadcasts (
+           title, message, priority, target_type, target_section_id, target_circonscription,
+           active, expires_at, created_by
+         ) VALUES ($1, $2, $3, $4, $5, $6, true, $7, $8)
+         RETURNING id`,
+        [
+          d.title,
+          d.message,
+          d.priority,
+          d.targetType,
+          targetSectionId,
+          targetCirconscription,
+          expiresAt,
+          req.authUser!.id,
+        ]
+      );
+
+      const fullRow = await db.get<{
+        id: number;
+        title: string;
+        message: string;
+        priority: 'urgent' | 'normal' | 'info';
+        target_type: 'all' | 'section' | 'circonscription';
+        target_section_id: number | null;
+        target_section_name: string | null;
+        target_circonscription: string | null;
+        active: boolean;
+        expires_at: Date | string | null;
+        created_by: number | null;
+        created_by_name: string | null;
+        created_at: Date | string;
+      }>(
+        `SELECT fb.*, s.name AS target_section_name, u.full_name AS created_by_name
+         FROM fleet_broadcasts fb
+         LEFT JOIN sections s ON s.id = fb.target_section_id
+         LEFT JOIN users u ON u.id = fb.created_by
+         WHERE fb.id = $1`,
+        [inserted!.id]
+      );
+
+      const broadcast = mapBroadcastRow(fullRow!);
+
+      await writeAuditLog(db, {
+        userId: req.authUser!.id,
+        action: 'FLEET_BROADCAST_CREATED',
+        entity: 'fleet_broadcast',
+        entityId: String(broadcast.id),
+        details: {
+          title: broadcast.title,
+          priority: broadcast.priority,
+          targetType: broadcast.targetType,
+          targetSectionId: broadcast.targetSectionId,
+          targetCirconscription: broadcast.targetCirconscription,
+        },
+        ip: getClientIp(req),
+      });
+
+      telemetryHub?.notifyFleetBroadcast('fleet:broadcast', broadcast);
+
+      res.status(201).json({ broadcast });
+    })
+  );
+
+  // Admin: toggle broadcast active state
+  router.patch(
+    '/admin/broadcasts/:id',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        res.status(400).json({ code: 'INVALID_ID', error: 'Identifiant invalide.' });
+        return;
+      }
+
+      const parsed = toggleBroadcastSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ code: 'VALIDATION_ERROR', error: 'Statut invalide.' });
+        return;
+      }
+
+      const existing = await db.get<{ id: number }>(
+        'SELECT id FROM fleet_broadcasts WHERE id = $1',
+        [id]
+      );
+      if (!existing) {
+        res.status(404).json({ code: 'NOT_FOUND', error: 'Consigne introuvable.' });
+        return;
+      }
+
+      await db.run('UPDATE fleet_broadcasts SET active = $1 WHERE id = $2', [
+        parsed.data.active,
+        id,
+      ]);
+
+      const fullRow = await db.get<{
+        id: number;
+        title: string;
+        message: string;
+        priority: 'urgent' | 'normal' | 'info';
+        target_type: 'all' | 'section' | 'circonscription';
+        target_section_id: number | null;
+        target_section_name: string | null;
+        target_circonscription: string | null;
+        active: boolean;
+        expires_at: Date | string | null;
+        created_by: number | null;
+        created_by_name: string | null;
+        created_at: Date | string;
+      }>(
+        `SELECT fb.*, s.name AS target_section_name, u.full_name AS created_by_name
+         FROM fleet_broadcasts fb
+         LEFT JOIN sections s ON s.id = fb.target_section_id
+         LEFT JOIN users u ON u.id = fb.created_by
+         WHERE fb.id = $1`,
+        [id]
+      );
+
+      const broadcast = mapBroadcastRow(fullRow!);
+
+      await writeAuditLog(db, {
+        userId: req.authUser!.id,
+        action: 'FLEET_BROADCAST_TOGGLED',
+        entity: 'fleet_broadcast',
+        entityId: String(id),
+        details: { active: parsed.data.active },
+        ip: getClientIp(req),
+      });
+
+      telemetryHub?.notifyFleetBroadcast('fleet:broadcast_updated', broadcast);
+
+      res.json({ broadcast });
+    })
+  );
+
+  // Admin: delete broadcast
+  router.delete(
+    '/admin/broadcasts/:id',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        res.status(400).json({ code: 'INVALID_ID', error: 'Identifiant invalide.' });
+        return;
+      }
+
+      const existing = await db.get<{ id: number; title: string }>(
+        'SELECT id, title FROM fleet_broadcasts WHERE id = $1',
+        [id]
+      );
+      if (!existing) {
+        res.status(404).json({ code: 'NOT_FOUND', error: 'Consigne introuvable.' });
+        return;
+      }
+
+      await db.run('DELETE FROM fleet_broadcasts WHERE id = $1', [id]);
+
+      await writeAuditLog(db, {
+        userId: req.authUser!.id,
+        action: 'FLEET_BROADCAST_DELETED',
+        entity: 'fleet_broadcast',
+        entityId: String(id),
+        details: { title: existing.title },
+        ip: getClientIp(req),
+      });
+
+      telemetryHub?.notifyFleetBroadcast('fleet:broadcast_updated', { id, deleted: true });
+
+      res.json({ ok: true });
     })
   );
 

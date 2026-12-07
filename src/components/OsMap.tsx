@@ -1,8 +1,15 @@
 import L, { LatLngBoundsExpression, Map as LeafletMap } from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import React, { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import { Maximize2, Minimize2 } from 'lucide-react';
+import React, {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react';
 
-export type OsmTileLayer = 'plan' | 'satellite';
+export type OsmTileLayer = 'plan' | 'hybrid' | 'satellite';
 
 export interface OsMapMarker {
   id: string;
@@ -12,6 +19,13 @@ export interface OsMapMarker {
   color?: 'red' | 'teal' | 'blue' | 'amber';
   badge?: string;
   iconUrl?: string;
+}
+
+export interface OsMapHeatCircle {
+  lat: number;
+  lng: number;
+  count: number;
+  radiusMeters?: number;
 }
 
 export interface OsMapHandle {
@@ -34,6 +48,9 @@ interface OsMapProps {
   tileLayer?: OsmTileLayer;
   zoomControl?: boolean;
   accuracyCircle?: { lat: number; lng: number; radiusMeters: number } | null;
+  routePoints?: { lat: number; lng: number }[];
+  heatCircles?: OsMapHeatCircle[];
+  allowFullscreen?: boolean;
   className?: string;
 }
 
@@ -54,23 +71,32 @@ export const OsMap = forwardRef<OsMapHandle, OsMapProps>(function OsMap(
     onMarkerClick,
     pickEnabled = false,
     onPick,
-    tileLayer = 'satellite',
+    tileLayer = 'hybrid',
     zoomControl = true,
     accuracyCircle = null,
+    routePoints = [],
+    heatCircles = [],
+    allowFullscreen = false,
     className = '',
   },
   ref
 ) {
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<LeafletMap | null>(null);
   const markerLayerRef = useRef<L.LayerGroup | null>(null);
+  const routeLayerRef = useRef<L.LayerGroup | null>(null);
+  const heatLayerRef = useRef<L.LayerGroup | null>(null);
   const accuracyCircleRef = useRef<L.Circle | null>(null);
   const planLayerRef = useRef<L.TileLayer | null>(null);
   const satelliteLayerRef = useRef<L.TileLayer | null>(null);
+  const roadsOverlayRef = useRef<L.TileLayer | null>(null);
+  const labelsOverlayRef = useRef<L.TileLayer | null>(null);
   const onPickRef = useRef(onPick);
   const pickEnabledRef = useRef(pickEnabled);
   const onMarkerClickRef = useRef(onMarkerClick);
   const initialViewRef = useRef({ center, zoom });
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   onPickRef.current = onPick;
   pickEnabledRef.current = pickEnabled;
@@ -90,31 +116,50 @@ export const OsMap = forwardRef<OsMapHandle, OsMapProps>(function OsMap(
       worldCopyJump: false,
     });
 
-    // CARTO basemaps (built on OpenStreetMap data) instead of the volunteer-run
-    // tile.openstreetmap.org servers, which block non-compliant/local clients.
     planLayerRef.current = L.tileLayer(
-      'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
       {
-        subdomains: 'abcd',
+        maxNativeZoom: 18,
         maxZoom: 19,
         attribution:
-          '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener noreferrer">CARTO</a>',
+          'Tiles &copy; Esri &mdash; Source: Esri, HERE, Garmin, OpenStreetMap contributors',
       }
     );
     satelliteLayerRef.current = L.tileLayer(
       'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
       {
+        maxNativeZoom: 18,
         maxZoom: 19,
         attribution:
-          'Imagery &copy; Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+          'Imagery &copy; Esri, Maxar, Earthstar Geographics, GIS User Community',
       }
     );
+    roadsOverlayRef.current = L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
+      {
+        maxNativeZoom: 18,
+        maxZoom: 19,
+        pane: 'overlayPane',
+      }
+    );
+    labelsOverlayRef.current = L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+      {
+        maxNativeZoom: 18,
+        maxZoom: 19,
+        pane: 'overlayPane',
+      }
+    );
+
+    L.control.scale({ imperial: false, metric: true, position: 'bottomright' }).addTo(map);
 
     map.on('click', (event: L.LeafletMouseEvent) => {
       if (!pickEnabledRef.current) return;
       onPickRef.current?.(event.latlng.lat, event.latlng.lng);
     });
 
+    heatLayerRef.current = L.layerGroup().addTo(map);
+    routeLayerRef.current = L.layerGroup().addTo(map);
     markerLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
 
@@ -131,9 +176,13 @@ export const OsMap = forwardRef<OsMapHandle, OsMapProps>(function OsMap(
       map.remove();
       mapRef.current = null;
       markerLayerRef.current = null;
+      routeLayerRef.current = null;
+      heatLayerRef.current = null;
       accuracyCircleRef.current = null;
       planLayerRef.current = null;
       satelliteLayerRef.current = null;
+      roadsOverlayRef.current = null;
+      labelsOverlayRef.current = null;
     };
     // The map is created once; later prop changes are applied via dedicated effects.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -143,15 +192,74 @@ export const OsMap = forwardRef<OsMapHandle, OsMapProps>(function OsMap(
     const map = mapRef.current;
     const plan = planLayerRef.current;
     const satellite = satelliteLayerRef.current;
-    if (!map || !plan || !satellite) return;
+    const roads = roadsOverlayRef.current;
+    const labels = labelsOverlayRef.current;
+    if (!map || !plan || !satellite || !roads || !labels) return;
+
     if (tileLayer === 'satellite') {
       if (!map.hasLayer(satellite)) map.addLayer(satellite);
+      if (map.hasLayer(plan)) map.removeLayer(plan);
+      if (map.hasLayer(roads)) map.removeLayer(roads);
+      if (map.hasLayer(labels)) map.removeLayer(labels);
+    } else if (tileLayer === 'hybrid') {
+      if (!map.hasLayer(satellite)) map.addLayer(satellite);
+      if (!map.hasLayer(roads)) map.addLayer(roads);
+      if (!map.hasLayer(labels)) map.addLayer(labels);
       if (map.hasLayer(plan)) map.removeLayer(plan);
     } else {
       if (!map.hasLayer(plan)) map.addLayer(plan);
       if (map.hasLayer(satellite)) map.removeLayer(satellite);
+      if (map.hasLayer(roads)) map.removeLayer(roads);
+      if (map.hasLayer(labels)) map.removeLayer(labels);
     }
   }, [tileLayer]);
+
+  useEffect(() => {
+    const layer = heatLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+    for (const h of heatCircles) {
+      const intensity = Math.min(1, Math.max(0.25, h.count / 5));
+      const outerRadius = h.radiusMeters ?? Math.min(450, 140 + h.count * 35);
+      L.circle([h.lat, h.lng], {
+        radius: outerRadius,
+        color: '#e11d48',
+        weight: 0,
+        fillColor: h.count >= 3 ? '#e11d48' : '#f59e0b',
+        fillOpacity: 0.16 + intensity * 0.22,
+        interactive: false,
+      }).addTo(layer);
+      L.circle([h.lat, h.lng], {
+        radius: Math.round(outerRadius * 0.45),
+        weight: 0,
+        fillColor: '#e11d48',
+        fillOpacity: 0.28 + intensity * 0.25,
+        interactive: false,
+      }).addTo(layer);
+    }
+  }, [heatCircles]);
+
+  useEffect(() => {
+    const layer = routeLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+    if (routePoints.length >= 2) {
+      const latlngs = routePoints.map((p) => [p.lat, p.lng] as [number, number]);
+      L.polyline(latlngs, {
+        color: '#ffffff',
+        weight: 6,
+        opacity: 0.75,
+        interactive: false,
+      }).addTo(layer);
+      L.polyline(latlngs, {
+        color: '#0f766e',
+        weight: 3.5,
+        opacity: 0.95,
+        dashArray: '8 6',
+        interactive: false,
+      }).addTo(layer);
+    }
+  }, [routePoints]);
 
   useEffect(() => {
     const layer = markerLayerRef.current;
@@ -214,6 +322,13 @@ export const OsMap = forwardRef<OsMapHandle, OsMapProps>(function OsMap(
     }
   }, [pickEnabled]);
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      mapRef.current?.invalidateSize();
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [isFullscreen]);
+
   useImperativeHandle(
     ref,
     () => ({
@@ -226,7 +341,9 @@ export const OsMap = forwardRef<OsMapHandle, OsMapProps>(function OsMap(
       fitBounds: (points) => {
         const map = mapRef.current;
         if (!map || points.length === 0) return;
-        const bounds = L.latLngBounds(points.map((p) => [p.lat, p.lng] as [number, number]));
+        const bounds = L.latLngBounds(
+          points.map((p) => [p.lat, p.lng] as [number, number])
+        );
         map.fitBounds(bounds.pad(0.25), { maxZoom: 17 });
       },
       invalidateSize: () => mapRef.current?.invalidateSize(),
@@ -235,5 +352,31 @@ export const OsMap = forwardRef<OsMapHandle, OsMapProps>(function OsMap(
     []
   );
 
-  return <div ref={containerRef} className={`osm-map ${className}`} />;
+  return (
+    <div
+      ref={wrapperRef}
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-[9500] h-dvh w-screen bg-slate-900'
+          : `relative h-full w-full ${className}`
+      }
+    >
+      <div ref={containerRef} className="osm-map h-full w-full" />
+      {allowFullscreen && (
+        <button
+          type="button"
+          onClick={() => setIsFullscreen((v) => !v)}
+          title={isFullscreen ? 'Réduire la carte' : 'Agrandir la carte'}
+          aria-label={isFullscreen ? 'Réduire la carte' : 'Agrandir la carte'}
+          className="absolute bottom-8 end-2.5 z-[600] inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-surface/92 text-ink shadow-md backdrop-blur-sm hover:bg-surface cursor-pointer"
+        >
+          {isFullscreen ? (
+            <Minimize2 className="h-4 w-4" />
+          ) : (
+            <Maximize2 className="h-4 w-4" />
+          )}
+        </button>
+      )}
+    </div>
+  );
 });

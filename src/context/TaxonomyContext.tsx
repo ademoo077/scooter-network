@@ -14,7 +14,8 @@ import type {
   AnomalyTypeMeta,
   EpicMeta,
 } from '../types/anomaly';
-import { api, TaxonomyData } from '../utils/api';
+import { api, isOfflineNetworkError, TaxonomyData } from '../utils/api';
+import { loadOfflineTaxonomy, saveOfflineTaxonomy } from '../utils/offlineCache';
 import { useAuth } from './AuthContext';
 
 const FALLBACK_DOMAINS: AnomalyDomainMeta[] = ANOMALY_DOMAINS.map((domain) => ({
@@ -53,31 +54,43 @@ export const TaxonomyProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   const { user } = useAuth();
-  const [taxonomy, setTaxonomy] = useState<TaxonomyData>(FALLBACK_TAXONOMY);
+  const [taxonomy, setTaxonomy] = useState<TaxonomyData>(
+    () => loadOfflineTaxonomy() ?? FALLBACK_TAXONOMY
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const refreshTaxonomy = useCallback(async () => {
     if (!user) {
-      setTaxonomy(FALLBACK_TAXONOMY);
+      setTaxonomy(loadOfflineTaxonomy() ?? FALLBACK_TAXONOMY);
       return;
     }
     setLoading(true);
     try {
       const payload = await api.getReferentiel();
-      setTaxonomy({
+      const next: TaxonomyData = {
         groups: payload.groups,
         domains: payload.domains,
         anomalyTypes: payload.anomalyTypes,
         epics: payload.epics,
-      });
+      };
+      setTaxonomy(next);
+      saveOfflineTaxonomy(next);
       setError(null);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Impossible de charger le référentiel dynamique.'
-      );
+      if (isOfflineNetworkError(err)) {
+        const cached = loadOfflineTaxonomy();
+        if (cached) {
+          setTaxonomy(cached);
+        }
+        setError(null);
+      } else {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Impossible de charger le référentiel dynamique.'
+        );
+      }
     } finally {
       setLoading(false);
     }

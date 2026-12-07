@@ -51,7 +51,8 @@ export function createAuthRouter(db: AppDatabase): Router {
 
   const loginIpLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 30,
+    max: 300,
+    skipSuccessfulRequests: true,
     standardHeaders: true,
     legacyHeaders: false,
     message: {

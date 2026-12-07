@@ -129,6 +129,18 @@ const TABLE_SCHEMAS: Record<string, TableSchema> = {
       updated_at: () => new Date(),
     },
   },
+  fleet_broadcasts: {
+    serialCol: 'id',
+    defaults: {
+      priority: () => 'normal',
+      target_type: () => 'all',
+      target_section_id: () => null,
+      target_circonscription: () => null,
+      active: () => true,
+      expires_at: () => null,
+      created_at: () => new Date(),
+    },
+  },
 };
 
 function splitTopLevel(input: string, separator = ','): string[] {

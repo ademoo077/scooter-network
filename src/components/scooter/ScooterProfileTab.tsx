@@ -410,14 +410,18 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
                       ? `Signalement · ${op.payload.commune}`
                       : op.kind === 'qualify_interception'
                         ? `Photo sur place · ${op.anomalyId}`
-                        : `Clôture · ${op.status}`}
+                        : op.kind === 'patch_anomaly'
+                          ? `Mise à jour terrain · ${op.anomalyId}`
+                          : `Clôture · ${op.status}`}
                   </div>
                   <div className="text-[11px] text-muted truncate">
                     {op.kind === 'create_anomaly'
                       ? op.payload.location
                       : op.kind === 'qualify_interception'
                         ? op.location || 'Position enregistrée'
-                        : op.comment || op.anomalyId}
+                        : op.kind === 'patch_anomaly'
+                          ? op.patch?.location || op.comment || 'Position / photos enregistrées'
+                          : op.comment || op.anomalyId}
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">

@@ -42,8 +42,10 @@ import {
   ALGIERS_CENTER,
   formatOsmStreet,
   isInAlgiers,
+  looksLikeGpsLinkOrCoords,
   matchAlgiersAdminFromText,
   OsmSearchResult,
+  resolveGpsLinkOrCoords,
   reverseGeocodeOsm,
   searchOsmPlaces,
 } from '../utils/osm';
@@ -68,6 +70,12 @@ export interface AnomalyModalPrefill {
   sourceUrl?: string;
 }
 
+export interface CreateAnomalyResult {
+  ok: boolean;
+  reason?: 'duplicate' | 'error';
+  message?: string;
+}
+
 interface NewAnomalyModalProps {
   isOpen: boolean;
   defaultWeek: WeekId;
@@ -76,7 +84,9 @@ interface NewAnomalyModalProps {
   allowedCirconscriptions?: CirconscriptionId[];
   allowedCommunes?: string[];
   onClose: () => void;
-  onCreate: (record: Omit<AnomalyRecord, 'id' | 'reference'>) => void;
+  onCreate: (
+    record: Omit<AnomalyRecord, 'id' | 'reference'>
+  ) => Promise<CreateAnomalyResult | void> | CreateAnomalyResult | void;
 }
 
 export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
@@ -117,7 +127,7 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
   const [notes, setNotes] = useState<string>('');
   const [sourcePageId, setSourcePageId] = useState<string>('');
   const [sourceUrl, setSourceUrl] = useState<string>('');
-  const [origin, setOrigin] = useState<AnomalyOrigin>('terrain');
+  const [origin, setOrigin] = useState<AnomalyOrigin>('reseaux_sociaux');
   const [photoBefore, setPhotoBefore] = useState<string>('');
   const [photoAfter, setPhotoAfter] = useState<string>('');
   const [photoError, setPhotoError] = useState<string | null>(null);
@@ -131,8 +141,16 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
   const [mapStatus, setMapStatus] = useState<string | null>(null);
   const [mapTileLayer, setMapTileLayer] = useState<OsmTileLayer>('satellite');
   const [isGeocoding, setIsGeocoding] = useState(false);
+  const [gpsLinkInput, setGpsLinkInput] = useState('');
+  const [gpsLinkMessage, setGpsLinkMessage] = useState<{
+    kind: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const [isResolvingGpsLink, setIsResolvingGpsLink] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mapRef = React.useRef<OsMapHandle | null>(null);
+  const lastResolvedInputRef = React.useRef<string>('');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -171,25 +189,25 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
       }
       setSourcePageId(initialPrefill.sourcePageId ?? '');
       setSourceUrl(initialPrefill.sourceUrl ?? '');
-      setOrigin(
-        initialPrefill.sourcePageId ||
-          initialPrefill.sourceUrl ||
-          initialPrefill.sourcePlatform
-          ? 'reseaux_sociaux'
-          : 'terrain'
-      );
+      setOrigin('reseaux_sociaux');
       setCoordinates(initialPrefill.coordinates);
       setPlaceId(initialPrefill.placeId);
     } else {
       setSourcePageId('');
       setSourceUrl('');
-      setOrigin('terrain');
+      setOrigin('reseaux_sociaux');
       setCoordinates(undefined);
       setPlaceId(undefined);
     }
     setMapSearch('');
     setMapSuggestions([]);
     setMapStatus(null);
+    setGpsLinkInput('');
+    setGpsLinkMessage(null);
+    setIsResolvingGpsLink(false);
+    setIsSubmitting(false);
+    setError(null);
+    lastResolvedInputRef.current = '';
     setPhotoBefore('');
     setPhotoAfter('');
     setPhotoError(null);
@@ -265,6 +283,18 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
     const map = mapRef.current?.getMap();
     if (map) mapRef.current?.panTo(coordinates.lat, coordinates.lng, 16);
   }, [isOpen, coordinates]);
+
+  // Automatically detect coordinates when a GPS/Google Maps link or coordinates are typed/pasted.
+  useEffect(() => {
+    const trimmed = gpsLinkInput.trim();
+    if (!isOpen || !trimmed || trimmed === lastResolvedInputRef.current) return;
+    if (!looksLikeGpsLinkOrCoords(trimmed)) return;
+    const timer = window.setTimeout(() => {
+      lastResolvedInputRef.current = trimmed;
+      void handleResolveGpsLink(trimmed);
+    }, 320);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, gpsLinkInput]);
 
   const domainsInGroup = useMemo(
     () => domains.filter((d) => d.groupeOrdre === groupeOrdre),
@@ -483,6 +513,55 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
     setMapStatus(null);
     setMapSearch('');
     setMapSuggestions([]);
+    setGpsLinkInput('');
+    setGpsLinkMessage(null);
+    lastResolvedInputRef.current = '';
+  };
+
+  const handleResolveGpsLink = async (rawValue: string, showEmptyError = false) => {
+    const trimmed = rawValue.trim();
+    if (!trimmed) {
+      if (showEmptyError) {
+        setGpsLinkMessage({
+          kind: 'error',
+          text: 'Collez un lien Google Maps (ex. https://maps.app.goo.gl/...) ou des coordonnées GPS.',
+        });
+      }
+      return;
+    }
+
+    lastResolvedInputRef.current = trimmed;
+    setIsResolvingGpsLink(true);
+    setGpsLinkMessage(null);
+    setError(null);
+
+    try {
+      const resolved = await resolveGpsLinkOrCoords(trimmed);
+      if (!isInAlgiers({ lat: resolved.lat, lng: resolved.lng })) {
+        setGpsLinkMessage({
+          kind: 'error',
+          text: `Position détectée (${resolved.lat.toFixed(5)}, ${resolved.lng.toFixed(5)}) hors de la Wilaya d’Alger (16).`,
+        });
+        return;
+      }
+
+      mapRef.current?.panTo(resolved.lat, resolved.lng, 17);
+      await applyMapPosition(resolved.lat, resolved.lng, resolved.label);
+      setGpsLinkMessage({
+        kind: 'success',
+        text: `Position détectée automatiquement : ${resolved.lat.toFixed(5)}, ${resolved.lng.toFixed(5)}`,
+      });
+    } catch (err) {
+      setGpsLinkMessage({
+        kind: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Impossible de détecter la position depuis ce lien GPS.',
+      });
+    } finally {
+      setIsResolvingGpsLink(false);
+    }
   };
 
   const mapMarkers: OsMapMarker[] = coordinates
@@ -542,12 +621,34 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const resetFormFields = () => {
+    setLocation('');
+    setNotes('');
+    setSourcePageId('');
+    setSourceUrl('');
+    setOrigin('reseaux_sociaux');
+    setPhotoBefore('');
+    setPhotoAfter('');
+    setPhotoError(null);
+    setCoordinates(undefined);
+    setPlaceId(undefined);
+    setMapSearch('');
+    setMapSuggestions([]);
+    setMapStatus(null);
+    setGpsLinkInput('');
+    setGpsLinkMessage(null);
+    lastResolvedInputRef.current = '';
+    setError(null);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+
     const trimmedLoc = location.trim();
     if (!trimmedLoc && !coordinates) {
       setError(
-        'Veuillez saisir une adresse ou placer la position du signalement sur la carte.'
+        'Veuillez saisir une adresse, coller un lien GPS ou placer la position du signalement sur la carte.'
       );
       return;
     }
@@ -561,58 +662,61 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
 
     const formattedDate = formatIsoToFr(reportedAtIso || getTodayIso());
 
-    onCreate({
-      week,
-      circonscription,
-      commune,
-      type: selectedDomain.macroType,
-      groupeOrdre: selectedDomain.groupeOrdre,
-      domaineOrdre: selectedDomain.ordre,
-      domaineAr: selectedDomain.domaineAr,
-      subTypeOrdre: selectedSubType?.ordre ?? 1,
-      subTypeAr: selectedSubType?.labelAr,
-      priority,
-      epic,
-      status: effectiveStatus,
-      reportedAt: formattedDate || weekMeta.consolidatedDate,
-      resolvedAt:
-        effectiveStatus === 'treated'
-          ? formattedDate || weekMeta.consolidatedDate
-          : undefined,
-      location: finalLocation.includes(commune)
-        ? finalLocation
-        : `${finalLocation}, ${commune}`,
-      notes:
-        notes.trim() ||
-        (effectiveOrigin === 'reseaux_sociaux'
-          ? 'Anomalie captée via veille réseaux sociaux.'
-          : 'Signalement enregistré via la Cellule Technique de Numérisation.'),
-      coordinates,
-      placeId,
-      origin: effectiveOrigin,
-      sourcePageId: sourcePageId || undefined,
-      sourcePlatform: chosenPage?.platform ?? initialPrefill?.sourcePlatform,
-      sourceUrl: sourceUrl.trim() || undefined,
-      reportNature,
-      photoBefore: photoBefore.trim() || undefined,
-      photoAfter: photoAfter.trim() || undefined,
-    });
-
-    setLocation('');
-    setNotes('');
-    setSourcePageId('');
-    setSourceUrl('');
-    setOrigin('terrain');
-    setPhotoBefore('');
-    setPhotoAfter('');
-    setPhotoError(null);
-    setCoordinates(undefined);
-    setPlaceId(undefined);
-    setMapSearch('');
-    setMapSuggestions([]);
-    setMapStatus(null);
+    setIsSubmitting(true);
     setError(null);
-    onClose();
+    try {
+      const result = await onCreate({
+        week,
+        circonscription,
+        commune,
+        type: selectedDomain.macroType,
+        groupeOrdre: selectedDomain.groupeOrdre,
+        domaineOrdre: selectedDomain.ordre,
+        domaineAr: selectedDomain.domaineAr,
+        subTypeOrdre: selectedSubType?.ordre ?? 1,
+        subTypeAr: selectedSubType?.labelAr,
+        priority,
+        epic,
+        status: effectiveStatus,
+        reportedAt: formattedDate || weekMeta.consolidatedDate,
+        resolvedAt:
+          effectiveStatus === 'treated'
+            ? formattedDate || weekMeta.consolidatedDate
+            : undefined,
+        location: finalLocation.includes(commune)
+          ? finalLocation
+          : `${finalLocation}, ${commune}`,
+        notes:
+          notes.trim() ||
+          (effectiveOrigin === 'reseaux_sociaux'
+            ? 'Anomalie captée via veille réseaux sociaux.'
+            : 'Signalement enregistré via la Cellule Technique de Numérisation.'),
+        coordinates,
+        placeId,
+        origin: effectiveOrigin,
+        sourcePageId: sourcePageId || undefined,
+        sourcePlatform: chosenPage?.platform ?? initialPrefill?.sourcePlatform,
+        sourceUrl: sourceUrl.trim() || undefined,
+        reportNature,
+        photoBefore: photoBefore.trim() || undefined,
+        photoAfter: photoAfter.trim() || undefined,
+      });
+
+      if (result && !result.ok) {
+        if (result.reason === 'duplicate') {
+          resetFormFields();
+          onClose();
+        } else {
+          setError(result.message || "Impossible d'enregistrer le signalement.");
+        }
+        return;
+      }
+
+      resetFormFields();
+      onClose();
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -955,6 +1059,7 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
                 {(
                   [
                     { id: 'plan', label: 'Plan' },
+                    { id: 'hybrid', label: 'Hybride' },
                     { id: 'satellite', label: 'Satellite' },
                   ] as const
                 ).map((option) => (
@@ -972,6 +1077,76 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
                   </button>
                 ))}
               </div>
+            </div>
+
+            {/* Coller un lien GPS (Google Maps / maps.app.goo.gl / coordonnées) */}
+            <div className="rounded-lg border border-emerald-200 bg-white p-2.5 space-y-1.5">
+              <label
+                htmlFor="gps-link-input"
+                className="block text-[11px] font-semibold text-slate-700"
+              >
+                Lien GPS ou coordonnées (détection automatique)
+              </label>
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1">
+                  <Link2 className="w-3.5 h-3.5 text-emerald-700 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="gps-link-input"
+                    type="text"
+                    value={gpsLinkInput}
+                    onChange={(e) => {
+                      setGpsLinkInput(e.target.value);
+                      if (gpsLinkMessage) setGpsLinkMessage(null);
+                    }}
+                    onPaste={(e) => {
+                      const pasted = e.clipboardData.getData('text').trim();
+                      if (pasted && looksLikeGpsLinkOrCoords(pasted)) {
+                        e.preventDefault();
+                        setGpsLinkInput(pasted);
+                        lastResolvedInputRef.current = pasted;
+                        void handleResolveGpsLink(pasted);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleResolveGpsLink(gpsLinkInput, true);
+                      }
+                    }}
+                    placeholder="Collez un lien https://maps.app.goo.gl/... ou 36.7538, 3.0588"
+                    className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleResolveGpsLink(gpsLinkInput, true)}
+                  disabled={isResolvingGpsLink}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-lg cursor-pointer whitespace-nowrap"
+                >
+                  {isResolvingGpsLink ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <MapPin className="w-3.5 h-3.5" />
+                  )}
+                  Détecter
+                </button>
+              </div>
+              {gpsLinkMessage && (
+                <p
+                  className={`text-[11px] font-medium flex items-center gap-1.5 ${
+                    gpsLinkMessage.kind === 'success'
+                      ? 'text-emerald-700'
+                      : 'text-[#be123c]'
+                  }`}
+                >
+                  {gpsLinkMessage.kind === 'success' ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>{gpsLinkMessage.text}</span>
+                </p>
+              )}
             </div>
 
             <div className="relative flex items-center gap-2">
@@ -1026,6 +1201,7 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
                 pickEnabled
                 onPick={handleMapPick}
                 tileLayer={mapTileLayer}
+                allowFullscreen
                 className="w-full h-full"
               />
             </div>
@@ -1099,17 +1275,6 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => setOrigin('terrain')}
-                className={`min-h-10 rounded-lg border px-3 text-xs font-semibold cursor-pointer transition-colors ${
-                  effectiveOrigin === 'terrain'
-                    ? 'border-emerald-700 bg-emerald-50 text-emerald-900'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                Constat terrain
-              </button>
-              <button
-                type="button"
                 onClick={() => setOrigin('reseaux_sociaux')}
                 className={`min-h-10 rounded-lg border px-3 text-xs font-semibold cursor-pointer transition-colors ${
                   effectiveOrigin === 'reseaux_sociaux'
@@ -1118,6 +1283,17 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
                 }`}
               >
                 Réseaux sociaux
+              </button>
+              <button
+                type="button"
+                onClick={() => setOrigin('terrain')}
+                className={`min-h-10 rounded-lg border px-3 text-xs font-semibold cursor-pointer transition-colors ${
+                  effectiveOrigin === 'terrain'
+                    ? 'border-emerald-700 bg-emerald-50 text-emerald-900'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                Constat terrain
               </button>
             </div>
 
@@ -1303,15 +1479,18 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+              disabled={isSubmitting}
+              className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
             >
               Annuler
             </button>
             <button
               type="submit"
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#1d4ed8] hover:bg-blue-800 rounded-lg transition-colors cursor-pointer"
+              disabled={isSubmitting}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1d4ed8] hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
             >
-              Enregistrer l&apos;anomalie
+              {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {isSubmitting ? 'Enregistrement...' : "Enregistrer l'anomalie"}
             </button>
           </div>
         </form>

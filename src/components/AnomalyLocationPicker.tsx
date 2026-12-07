@@ -189,14 +189,15 @@ export const AnomalyLocationPicker: React.FC<AnomalyLocationPickerProps> = ({
           {(
             [
               { id: 'plan' as const, label: 'Plan' },
-              { id: 'satellite' as const, label: 'Satellite' },
+              { id: 'hybrid' as const, label: 'Hybride' },
+              { id: 'satellite' as const, label: 'Sat' },
             ] as const
           ).map((option) => (
             <button
               key={option.id}
               type="button"
               onClick={() => setTileLayer(option.id)}
-              className={`min-h-8 rounded-[var(--radius-control)] px-2.5 text-[11px] font-semibold cursor-pointer ${
+              className={`min-h-8 rounded-[var(--radius-control)] px-2 text-[11px] font-semibold cursor-pointer ${
                 tileLayer === option.id
                   ? 'bg-emerald text-white'
                   : 'text-muted hover:text-ink'
@@ -267,6 +268,7 @@ export const AnomalyLocationPicker: React.FC<AnomalyLocationPickerProps> = ({
           pickEnabled
           onPick={handleMapPick}
           tileLayer={tileLayer}
+          allowFullscreen
           className="h-full w-full"
         />
       </div>

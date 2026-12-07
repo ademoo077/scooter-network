@@ -20,12 +20,14 @@ import {
   ExternalLink,
   Hammer,
   History,
+  Info,
   Layers,
   Lightbulb,
   ListChecks,
   Loader2,
   Map as MapIcon,
   MapPin,
+  Megaphone,
   Mic,
   MicOff,
   Navigation,
@@ -64,11 +66,12 @@ import {
   AnomalyStatus,
   CirconscriptionId,
   EpicCode,
+  FleetBroadcastRecord,
   ReportNature,
   SocialPageRecord,
   WeekId,
 } from '../types/anomaly';
-import { api, ApiError } from '../utils/api';
+import { api, ApiError, isOfflineNetworkError } from '../utils/api';
 import {
   extractExifGps,
   readImageAsCompressedDataUrl,
@@ -261,6 +264,99 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     }
   }, [deviceTelemetry.lat, deviceTelemetry.lng]);
 
+  // Targeted fleet broadcasts (cached offline + live WebSocket updates)
+  const BROADCAST_CACHE_KEY = 'wilaya_fleet_broadcasts_cache_v1';
+  const BROADCAST_DISMISS_KEY = 'wilaya_fleet_broadcasts_dismissed_v1';
+
+  const [broadcasts, setBroadcasts] = useState<FleetBroadcastRecord[]>(() => {
+    try {
+      const raw = localStorage.getItem(BROADCAST_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as FleetBroadcastRecord[];
+        return Array.isArray(parsed) ? parsed : [];
+      }
+    } catch {
+      // ignore invalid cache
+    }
+    return [];
+  });
+
+  const [dismissedBroadcastIds, setDismissedBroadcastIds] = useState<number[]>(
+    () => {
+      try {
+        const raw = localStorage.getItem(BROADCAST_DISMISS_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as number[];
+          return Array.isArray(parsed) ? parsed : [];
+        }
+      } catch {
+        // ignore
+      }
+      return [];
+    }
+  );
+
+  useEffect(() => {
+    let active = true;
+    const loadBroadcasts = async () => {
+      if (!navigator.onLine) return;
+      try {
+        const res = await api.listActiveBroadcasts();
+        if (!active) return;
+        setBroadcasts(res.broadcasts);
+        try {
+          localStorage.setItem(
+            BROADCAST_CACHE_KEY,
+            JSON.stringify(res.broadcasts)
+          );
+        } catch {
+          // ignore storage quota errors
+        }
+      } catch {
+        // keep cached broadcasts offline
+      }
+    };
+
+    void loadBroadcasts();
+    const timer = window.setInterval(() => void loadBroadcasts(), 90_000);
+    const onWsBroadcast = () => {
+      void loadBroadcasts();
+    };
+    const onOnline = () => {
+      void loadBroadcasts();
+    };
+    window.addEventListener('wilaya:fleet-broadcast', onWsBroadcast);
+    window.addEventListener('online', onOnline);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('wilaya:fleet-broadcast', onWsBroadcast);
+      window.removeEventListener('online', onOnline);
+    };
+  }, []);
+
+  const visibleBroadcasts = useMemo(() => {
+    const nowMs = Date.now();
+    return broadcasts.filter((b) => {
+      if (!b.active) return false;
+      if (b.expiresAt && Date.parse(b.expiresAt) <= nowMs) return false;
+      if (dismissedBroadcastIds.includes(b.id)) return false;
+      return true;
+    });
+  }, [broadcasts, dismissedBroadcastIds]);
+
+  const dismissBroadcast = (id: number) => {
+    setDismissedBroadcastIds((prev) => {
+      const next = prev.includes(id) ? prev : [...prev, id].slice(-40);
+      try {
+        localStorage.setItem(BROADCAST_DISMISS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(initialOpenCreate);
   const [expertTreatmentId, setExpertTreatmentId] = useState<string | null>(
@@ -451,6 +547,11 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
         : null
     );
     setQualifyShowMap(false);
+    if (selectedAnomaly.id.startsWith('offline_') || !navigator.onLine) {
+      setEvents([]);
+      setEventsLoading(false);
+      return;
+    }
     setEventsLoading(true);
     api
       .getAnomalyEvents(selectedAnomaly.id)
@@ -661,12 +762,21 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
   const applyDetectedCoordinates = async (lat: number, lng: number) => {
     setCoords({ lat, lng });
     setPlaceId(`osm:${lat.toFixed(6)},${lng.toFixed(6)}`);
+    if (!navigator.onLine) {
+      if (!location.trim()) {
+        setLocation(`Point GPS (${lat.toFixed(5)}, ${lng.toFixed(5)})`);
+      }
+      setCreateGpsStatus(`GPS hors ligne : ${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+      return;
+    }
     setCreateGpsStatus('Position GPS détectée · lecture de la rue…');
     try {
       const reverse = await reverseGeocodeOsm(lat, lng);
       const street = formatOsmStreet(reverse);
       if (street && !location.trim()) {
         setLocation(street);
+      } else if (!street && !location.trim()) {
+        setLocation(`Point GPS (${lat.toFixed(5)}, ${lng.toFixed(5)})`);
       }
       const admin = matchAlgiersAdminFromText(reverse.displayName);
       if (
@@ -682,6 +792,9 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
         street ? `GPS + rue : ${street}` : `GPS ${lat.toFixed(5)}, ${lng.toFixed(5)}`
       );
     } catch {
+      if (!location.trim()) {
+        setLocation(`Point GPS (${lat.toFixed(5)}, ${lng.toFixed(5)})`);
+      }
       setCreateGpsStatus(`GPS ${lat.toFixed(5)}, ${lng.toFixed(5)}`);
     }
   };
@@ -943,9 +1056,11 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     }
 
     setActionBusy(true);
+    const cleanLocation =
+      qualifyLocation.trim() ||
+      selectedAnomaly.location ||
+      `Point GPS (${qualifyCoords.lat.toFixed(5)}, ${qualifyCoords.lng.toFixed(5)})`;
     try {
-      const cleanLocation =
-        qualifyLocation.trim() || selectedAnomaly.location || '';
       if (!navigator.onLine) {
         if (!allowOfflineQueue) {
           setActionMsg(
@@ -980,6 +1095,21 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
         'Interception captée et enregistrée comme Signalement non traité ! Vous pouvez maintenant ajouter la photo APRÈS pour traiter.'
       );
     } catch (err) {
+      if (isOfflineNetworkError(err) && allowOfflineQueue) {
+        await enqueueOfflineOp({
+          kind: 'qualify_interception',
+          anomalyId: selectedAnomaly.id,
+          coordinates: qualifyCoords,
+          placeId: qualifyPlaceId,
+          location: cleanLocation,
+          beforePhotoDataUrl: qualifyBeforePreview || undefined,
+        });
+        setActionMsg(
+          'Réseau instable : capture enregistrée hors ligne (sync auto dès retour réseau).'
+        );
+        setSelectedId(null);
+        return;
+      }
       setActionMsg(
         err instanceof ApiError
           ? err.message
@@ -1077,6 +1207,20 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
             : 'Traitement enregistré et validé directement ✓'
       );
     } catch (err) {
+      if (isOfflineNetworkError(err) && allowOfflineQueue) {
+        await enqueueOfflineOp({
+          kind: 'update_status',
+          anomalyId: selectedAnomaly.id,
+          status: nextStatus,
+          comment: statusComment.trim() || undefined,
+          afterPhotoDataUrl: afterPreview || undefined,
+        });
+        setActionMsg(
+          'Réseau instable : traitement enregistré hors ligne (sync auto dès retour réseau).'
+        );
+        setSelectedId(null);
+        return;
+      }
       setActionMsg(
         err instanceof ApiError
           ? err.message
@@ -1185,6 +1329,76 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
           >
             <X className="h-4 w-4" />
           </button>
+        </div>
+      )}
+
+      {visibleBroadcasts.length > 0 && (
+        <div
+          role="region"
+          aria-label="Consignes prioritaires de l'administration"
+          className="mb-3 space-y-2"
+        >
+          {visibleBroadcasts.slice(0, 2).map((b) => {
+            const isUrgent = b.priority === 'urgent';
+            const isInfo = b.priority === 'info';
+            return (
+              <div
+                key={b.id}
+                className={`flex items-start justify-between gap-3 rounded-2xl border px-3.5 py-2.5 shadow-xs ${
+                  isUrgent
+                    ? 'border-ruby/40 bg-ruby/10 text-ink'
+                    : isInfo
+                      ? 'border-sky-500/35 bg-sky-500/10 text-ink'
+                      : 'border-amber/40 bg-amber/12 text-ink'
+                }`}
+              >
+                <div className="flex min-w-0 items-start gap-2.5">
+                  <span
+                    className={`mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
+                      isUrgent
+                        ? 'bg-ruby text-white'
+                        : isInfo
+                          ? 'bg-sky-600 text-white'
+                          : 'bg-amber text-white'
+                    }`}
+                  >
+                    {isUrgent ? (
+                      <AlertTriangle className="h-4 w-4" />
+                    ) : isInfo ? (
+                      <Info className="h-4 w-4" />
+                    ) : (
+                      <Megaphone className="h-4 w-4" />
+                    )}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-extrabold">
+                      <span>{b.title}</span>
+                      <span className="text-muted font-semibold">·</span>
+                      <span className="text-[11px] font-semibold text-muted">
+                        {b.targetType === 'all'
+                          ? 'Flotte générale'
+                          : b.targetType === 'section'
+                            ? b.targetSectionName || 'Section'
+                            : b.targetCirconscription || 'Secteur'}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs leading-snug text-ink/90">
+                      {b.message}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => dismissBroadcast(b.id)}
+                  aria-label="Masquer cette consigne"
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-black/5 hover:text-ink cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            );
+          })}
         </div>
       )}
 

@@ -7,6 +7,7 @@
 
 import { CIRCONSCRIPTIONS } from '../data/anomaliesData';
 import { CirconscriptionId } from '../types/anomaly';
+import { api, ApiError, isOfflineNetworkError } from './api';
 
 export const ALGIERS_BOUNDS = {
   north: 36.86,
@@ -276,4 +277,147 @@ export function formatOsmStreet(result: OsmReverseResult): string {
     return `${street}${commune}`;
   }
   return result.displayName.split(',').slice(0, 4).join(',').trim();
+}
+
+function isValidLatLngPair(lat: number, lng: number): boolean {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lng >= -180 &&
+    lng <= 180 &&
+    (lat !== 0 || lng !== 0)
+  );
+}
+
+/**
+ * Extracts GPS coordinates locally from raw "lat, lng" strings or full
+ * Google Maps / OpenStreetMap / geo: URLs (works offline).
+ */
+export function extractCoordinatesFromGpsInput(
+  rawInput: string
+): { lat: number; lng: number; label?: string } | null {
+  const raw = rawInput.trim();
+  if (!raw) return null;
+
+  const decoded = raw.replace(/%2C/gi, ',').replace(/%2B/gi, '+');
+
+  // 1. Exact Google Maps pin (!3dLAT!4dLNG)
+  const pinMatch = decoded.match(/!3d(-?\d{1,2}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)/);
+  if (pinMatch) {
+    const lat = Number(pinMatch[1]);
+    const lng = Number(pinMatch[2]);
+    if (isValidLatLngPair(lat, lng)) {
+      const placeMatch = decoded.match(/\/maps\/place\/([^/@?]+)/i);
+      const label = placeMatch?.[1]
+        ? decodeURIComponent(placeMatch[1].replace(/\+/g, ' ')).trim()
+        : undefined;
+      return { lat, lng, label };
+    }
+  }
+
+  // 2. Google Maps @LAT,LNG
+  const atMatch = decoded.match(/@(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)(?:[,zma/]|$)/);
+  if (atMatch) {
+    const lat = Number(atMatch[1]);
+    const lng = Number(atMatch[2]);
+    if (isValidLatLngPair(lat, lng)) {
+      const placeMatch = decoded.match(/\/maps\/place\/([^/@?]+)/i);
+      const label = placeMatch?.[1]
+        ? decodeURIComponent(placeMatch[1].replace(/\+/g, ' ')).trim()
+        : undefined;
+      return { lat, lng, label };
+    }
+  }
+
+  // 3. Query params (q=, ll=, center=, destination=, etc.)
+  const qMatch = decoded.match(
+    /[?&](?:q|query|ll|sll|center|destination|daddr|saddr|viewpoint)=(-?\d{1,2}\.\d{3,})[,\s+]+(-?\d{1,3}\.\d{3,})/i
+  );
+  if (qMatch) {
+    const lat = Number(qMatch[1]);
+    const lng = Number(qMatch[2]);
+    if (isValidLatLngPair(lat, lng)) return { lat, lng };
+  }
+
+  // 4. OpenStreetMap & geo: links
+  const osmMlat = decoded.match(/[?&#]mlat=(-?\d{1,2}\.\d+)[^#]*?mlon=(-?\d{1,3}\.\d+)/i);
+  if (osmMlat) {
+    const lat = Number(osmMlat[1]);
+    const lng = Number(osmMlat[2]);
+    if (isValidLatLngPair(lat, lng)) return { lat, lng };
+  }
+  const osmHash = decoded.match(/#map=\d+\/(-?\d{1,2}\.\d+)\/(-?\d{1,3}\.\d+)/i);
+  if (osmHash) {
+    const lat = Number(osmHash[1]);
+    const lng = Number(osmHash[2]);
+    if (isValidLatLngPair(lat, lng)) return { lat, lng };
+  }
+  const geoMatch = decoded.match(/^geo:(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/i);
+  if (geoMatch) {
+    const lat = Number(geoMatch[1]);
+    const lng = Number(geoMatch[2]);
+    if (isValidLatLngPair(lat, lng)) return { lat, lng };
+  }
+
+  // 5. Raw decimal coordinates ("36.7538, 3.0588", "(36.7538 3.0588)")
+  const rawCoordsMatch = decoded.match(
+    /^\s*\(?\s*(?:lat(?:itude)?\s*[:=]?\s*)?(-?\d{1,2}\.\d{3,})\s*[,;\s/]+\s*(?:lon|lng|longitude\s*[:=]?\s*)?(-?\d{1,3}\.\d{3,})\s*\)?\s*$/i
+  );
+  if (rawCoordsMatch) {
+    const lat = Number(rawCoordsMatch[1]);
+    const lng = Number(rawCoordsMatch[2]);
+    if (isValidLatLngPair(lat, lng)) return { lat, lng };
+  }
+
+  return null;
+}
+
+export function looksLikeGpsLinkOrCoords(rawInput: string): boolean {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return false;
+  if (/https?:\/\/\S+/i.test(trimmed)) return true;
+  return extractCoordinatesFromGpsInput(trimmed) !== null;
+}
+
+/**
+ * Resolves either raw coordinates, a full Google Maps / OSM URL, or a short
+ * Google Maps link (e.g. https://maps.app.goo.gl/...) via /api/geo/resolve-link.
+ */
+export async function resolveGpsLinkOrCoords(rawInput: string): Promise<{
+  lat: number;
+  lng: number;
+  label?: string;
+  resolvedUrl?: string;
+}> {
+  const local = extractCoordinatesFromGpsInput(rawInput);
+  if (local) return local;
+
+  const urlMatch = rawInput.trim().match(/https?:\/\/\S+/i);
+  if (!urlMatch) {
+    throw new Error(
+      'Collez un lien GPS (ex. https://maps.app.goo.gl/...) ou des coordonnées (ex. 36.7538, 3.0588).'
+    );
+  }
+
+  try {
+    const resolved = await api.resolveMapsLink(urlMatch[0]);
+    return {
+      lat: resolved.lat,
+      lng: resolved.lng,
+      label: resolved.label,
+      resolvedUrl: resolved.resolvedUrl,
+    };
+  } catch (err) {
+    if (isOfflineNetworkError(err)) {
+      throw new Error(
+        'Connexion internet requise pour résoudre un lien court GPS. Saisissez les coordonnées ou placez le point sur la carte.'
+      );
+    }
+    if (err instanceof ApiError) {
+      throw new Error(err.message);
+    }
+    throw new Error('Impossible de détecter la position depuis ce lien GPS.');
+  }
 }

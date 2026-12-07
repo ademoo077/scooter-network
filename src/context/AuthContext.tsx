@@ -10,9 +10,16 @@ import {
   api,
   ApiError,
   EffectiveScopePayload,
+  isOfflineNetworkError,
   SeededAccountInfo,
   setFallbackSessionToken,
 } from '../utils/api';
+import {
+  clearOfflineAuthSnapshot,
+  clearOfflineDataCache,
+  loadOfflineAuthSnapshot,
+  saveOfflineAuthSnapshot,
+} from '../utils/offlineCache';
 
 interface AuthContextValue {
   user: UserRecord | null;
@@ -39,10 +46,16 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
-  const [user, setUser] = useState<UserRecord | null>(null);
-  const [scope, setScope] = useState<EffectiveScopePayload | null>(null);
-  const [settings, setSettings] = useState<AppSettings | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [user, setUser] = useState<UserRecord | null>(() => {
+    return loadOfflineAuthSnapshot()?.user ?? null;
+  });
+  const [scope, setScope] = useState<EffectiveScopePayload | null>(() => {
+    return loadOfflineAuthSnapshot()?.scope ?? null;
+  });
+  const [settings, setSettings] = useState<AppSettings | null>(() => {
+    return loadOfflineAuthSnapshot()?.settings ?? null;
+  });
+  const [loading, setLoading] = useState(() => !loadOfflineAuthSnapshot());
   const [needsSetup, setNeedsSetup] = useState(false);
   const [bootstrapAccounts, setBootstrapAccounts] = useState<SeededAccountInfo[]>(
     []
@@ -55,9 +68,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       setScope(data.scope);
       setSettings(data.settings);
       setNeedsSetup(false);
+      saveOfflineAuthSnapshot({
+        user: data.user,
+        scope: data.scope,
+        settings: data.settings,
+        savedAt: new Date().toISOString(),
+      });
       return true;
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
+        clearOfflineAuthSnapshot();
         setUser(null);
         setScope(null);
         try {
@@ -65,6 +85,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           setNeedsSetup(status.needsSetup);
         } catch {
           setNeedsSetup(false);
+        }
+        return false;
+      }
+
+      if (isOfflineNetworkError(err)) {
+        const cached = loadOfflineAuthSnapshot();
+        if (cached) {
+          setUser(cached.user);
+          setScope(cached.scope);
+          setSettings(cached.settings);
+          setNeedsSetup(false);
+          return true;
         }
       }
       return false;
@@ -127,8 +159,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const logout = async () => {
     try {
       await api.logout();
+    } catch {
+      // allow clean local logout even when offline
     } finally {
       setFallbackSessionToken(null);
+      clearOfflineAuthSnapshot();
+      void clearOfflineDataCache();
       setUser(null);
       setScope(null);
     }

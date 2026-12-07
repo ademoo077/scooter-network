@@ -42,8 +42,38 @@ export class ApiError extends Error {
 const SESSION_TOKEN_KEY = 'wilaya_session_token_v1';
 let memorySessionToken: string | null = null;
 
+export function isOfflineNetworkError(err: unknown): boolean {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return true;
+  }
+  if (err instanceof ApiError) {
+    return err.status === 0 || err.status === 502 || err.status === 503 || err.status === 504;
+  }
+  if (err instanceof TypeError) {
+    return true;
+  }
+  if (err instanceof Error) {
+    const msg = err.message.toLowerCase();
+    return (
+      msg.includes('failed to fetch') ||
+      msg.includes('network') ||
+      msg.includes('load failed') ||
+      msg.includes('offline')
+    );
+  }
+  return false;
+}
+
 export function setFallbackSessionToken(token: string | null): void {
   memorySessionToken = token;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      if (token) window.localStorage.setItem(SESSION_TOKEN_KEY, token);
+      else window.localStorage.removeItem(SESSION_TOKEN_KEY);
+    }
+  } catch {
+    // localStorage unavailable in restricted mode
+  }
   try {
     if (typeof window !== 'undefined' && window.sessionStorage) {
       if (token) window.sessionStorage.setItem(SESSION_TOKEN_KEY, token);
@@ -56,6 +86,14 @@ export function setFallbackSessionToken(token: string | null): void {
 
 export function getFallbackSessionToken(): string | null {
   if (memorySessionToken) return memorySessionToken;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const fromLocal = window.localStorage.getItem(SESSION_TOKEN_KEY);
+      if (fromLocal) return fromLocal;
+    }
+  } catch {
+    // ignore
+  }
   try {
     if (typeof window !== 'undefined' && window.sessionStorage) {
       return window.sessionStorage.getItem(SESSION_TOKEN_KEY);
@@ -828,4 +866,84 @@ export const api = {
       pingedSockets: number;
       snapshot: ScooterTelemetrySnapshot;
     }>('/api/telemetry/ping', { method: 'POST' }),
+
+  resolveMapsLink: (url: string) =>
+    apiFetch<{
+      ok: boolean;
+      lat: number;
+      lng: number;
+      resolvedUrl: string;
+      label?: string;
+    }>(`/api/geo/resolve-link?url=${encodeURIComponent(url)}`),
+
+  // Fleet broadcasts
+  listActiveBroadcasts: () =>
+    apiFetch<{ broadcasts: import('../types/anomaly').FleetBroadcastRecord[] }>(
+      '/api/broadcasts'
+    ),
+
+  listAdminBroadcasts: () =>
+    apiFetch<{ broadcasts: import('../types/anomaly').FleetBroadcastRecord[] }>(
+      '/api/admin/broadcasts'
+    ),
+
+  createBroadcast: (payload: {
+    title: string;
+    message: string;
+    priority: 'urgent' | 'normal' | 'info';
+    targetType: 'all' | 'section' | 'circonscription';
+    targetSectionId?: number | null;
+    targetCirconscription?: CirconscriptionId | null;
+    expiresInHours?: number | null;
+  }) =>
+    apiFetch<{ broadcast: import('../types/anomaly').FleetBroadcastRecord }>(
+      '/api/admin/broadcasts',
+      { method: 'POST', json: payload }
+    ),
+
+  toggleBroadcast: (id: number, active: boolean) =>
+    apiFetch<{ broadcast: import('../types/anomaly').FleetBroadcastRecord }>(
+      `/api/admin/broadcasts/${id}`,
+      { method: 'PATCH', json: { active } }
+    ),
+
+  deleteBroadcast: (id: number) =>
+    apiFetch<{ ok: boolean }>(`/api/admin/broadcasts/${id}`, {
+      method: 'DELETE',
+    }),
+
+  // Admin duplicates detection & lossless merge
+  listDuplicateClusters: (params?: {
+    radiusMeters?: number;
+    daysWindow?: number;
+    includeTreated?: boolean;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.radiusMeters !== undefined) {
+      qs.set('radiusMeters', String(params.radiusMeters));
+    }
+    if (params?.daysWindow !== undefined) {
+      qs.set('daysWindow', String(params.daysWindow));
+    }
+    if (params?.includeTreated) {
+      qs.set('includeTreated', '1');
+    }
+    const q = qs.toString();
+    return apiFetch<{
+      clusters: import('../types/anomaly').DuplicateClusterRecord[];
+      scannedCount: number;
+      radiusMeters: number;
+      daysWindow: number;
+    }>(`/api/admin/anomalies/duplicates${q ? `?${q}` : ''}`);
+  },
+
+  mergeDuplicateAnomalies: (primaryId: string, duplicateIds: string[]) =>
+    apiFetch<{
+      ok: boolean;
+      mergedCount: number;
+      anomaly: AnomalyRecord;
+    }>('/api/admin/anomalies/merge', {
+      method: 'POST',
+      json: { primaryId, duplicateIds },
+    }),
 };
