@@ -97,7 +97,22 @@ interface DashboardSocketClient {
 const HISTORY_LIMIT = 20;
 const DEVICE_STALE_MS = 90_000;
 const STALE_SWEEP_INTERVAL_MS = 15_000;
+const META_CACHE_TTL_MS = 15_000;
+const WS_PING_INTERVAL_MS = 30_000;
 const WS_PATH = '/api/telemetry/ws';
+
+interface CachedScooterMeta {
+  userId: number;
+  username: string;
+  fullName: string;
+  phone: string | null;
+  sectionId: number | null;
+  sectionName: string | null;
+  active: boolean;
+  circonscriptions: string[];
+  communesCount: number;
+  cachedAtMs: number;
+}
 
 function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
@@ -205,10 +220,14 @@ export class TelemetryHub {
   private readonly db: AppDatabase;
   private readonly historyByUser = new Map<number, TelemetrySamplePoint[]>();
   private readonly gpsMetaByUser = new Map<number, DeviceGpsMeta>();
+  private readonly unitCache = new Map<number, ScooterTelemetryUnit>();
+  private readonly userMetaCache = new Map<number, CachedScooterMeta>();
   private readonly scooterSockets = new Map<number, Set<WebSocket>>();
   private readonly dashboardClients = new Set<DashboardSocketClient>();
+  private readonly wsAlive = new WeakMap<WebSocket, boolean>();
   private wss: WebSocketServer | null = null;
   private sweepTimer: NodeJS.Timeout | null = null;
+  private wsPingTimer: NodeJS.Timeout | null = null;
 
   constructor(db: AppDatabase) {
     this.db = db;
@@ -245,8 +264,32 @@ export class TelemetryHub {
 
   attachWebSocketServer(httpServer: HttpServer): void {
     if (this.wss) return;
-    const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
+    const wss = new WebSocketServer({
+      noServer: true,
+      maxPayload: 32 * 1024,
+      perMessageDeflate: false,
+    });
     this.wss = wss;
+
+    if (!this.wsPingTimer) {
+      this.wsPingTimer = setInterval(() => {
+        for (const client of wss.clients) {
+          if (this.wsAlive.get(client) === false) {
+            client.terminate();
+            continue;
+          }
+          this.wsAlive.set(client, false);
+          try {
+            client.ping();
+          } catch {
+            client.terminate();
+          }
+        }
+      }, WS_PING_INTERVAL_MS);
+      if (typeof this.wsPingTimer.unref === 'function') {
+        this.wsPingTimer.unref();
+      }
+    }
 
     httpServer.on('upgrade', (req, socket, head) => {
       const rawUrl = req.url || '/';
@@ -285,6 +328,10 @@ export class TelemetryHub {
     wss.on(
       'connection',
       (ws: WebSocket, _req: IncomingMessage, identity: WsAuthIdentity) => {
+        this.wsAlive.set(ws, true);
+        ws.on('pong', () => {
+          this.wsAlive.set(ws, true);
+        });
         if (identity.role === 'admin' || identity.role === 'chef_section') {
           this.handleDashboardConnection(ws, identity);
           return;
@@ -302,6 +349,10 @@ export class TelemetryHub {
     if (this.sweepTimer) {
       clearInterval(this.sweepTimer);
       this.sweepTimer = null;
+    }
+    if (this.wsPingTimer) {
+      clearInterval(this.wsPingTimer);
+      this.wsPingTimer = null;
     }
     if (this.wss) {
       this.wss.close();
@@ -520,7 +571,21 @@ export class TelemetryHub {
        WHERE user_id = $1`,
       [userId]
     );
-    await this.broadcastUnitUpdate(userId);
+    const cached = this.unitCache.get(userId);
+    if (cached) {
+      const updatedUnit: ScooterTelemetryUnit = {
+        ...cached,
+        connectionState: 'offline',
+        wsConnected: false,
+        currentSpeedKmh: 0,
+        signalQuality: 'none',
+        updatedAt: new Date().toISOString(),
+      };
+      this.unitCache.set(userId, updatedUnit);
+      this.broadcastUnitUpdateFromCache(updatedUnit);
+    } else {
+      await this.broadcastUnitUpdate(userId);
+    }
   }
 
   private async sweepStaleDevices(): Promise<void> {
@@ -554,27 +619,94 @@ export class TelemetryHub {
     }
   }
 
+  private async getOrLoadUserMeta(userId: number): Promise<CachedScooterMeta | null> {
+    const cached = this.userMetaCache.get(userId);
+    if (cached && Date.now() - cached.cachedAtMs < META_CACHE_TTL_MS) {
+      return cached;
+    }
+
+    const userRow = await this.db.get<{
+      id: number;
+      username: string;
+      full_name: string;
+      phone: string | null;
+      section_id: number | null;
+      role: string;
+      active: number;
+    }>(
+      'SELECT id, username, full_name, phone, section_id, role, active FROM users WHERE id = $1',
+      [userId]
+    );
+    if (!userRow || userRow.role !== 'scooter' || userRow.active !== 1) {
+      this.userMetaCache.delete(userId);
+      this.unitCache.delete(userId);
+      return null;
+    }
+
+    let sectionName: string | null = null;
+    if (userRow.section_id !== null) {
+      const secRow = await this.db.get<{ name: string }>(
+        'SELECT name FROM sections WHERE id = $1',
+        [userRow.section_id]
+      );
+      sectionName = secRow?.name ?? null;
+    }
+
+    const assignments = await this.db.all<{
+      circonscription_id: string;
+    }>(
+      'SELECT circonscription_id FROM assignments WHERE user_id = $1 AND active_to IS NULL',
+      [userId]
+    );
+    const circSet = new Set<string>(assignments.map((a) => a.circonscription_id));
+
+    const meta: CachedScooterMeta = {
+      userId: userRow.id,
+      username: userRow.username,
+      fullName: userRow.full_name,
+      phone: userRow.phone,
+      sectionId: userRow.section_id,
+      sectionName,
+      active: true,
+      circonscriptions: Array.from(circSet),
+      communesCount: assignments.length,
+      cachedAtMs: Date.now(),
+    };
+    this.userMetaCache.set(userId, meta);
+    return meta;
+  }
+
   async recordHeartbeat(
     userId: number,
     input: HeartbeatInput
   ): Promise<ScooterTelemetryUnit | null> {
-    const userRow = await this.db.get<{ id: number; role: string }>(
-      'SELECT id, role FROM users WHERE id = $1 AND active = 1',
-      [userId]
-    );
-    if (!userRow || userRow.role !== 'scooter') return null;
+    const meta = await this.getOrLoadUserMeta(userId);
+    if (!meta) return null;
 
-    const existing = await this.db.get<{
-      battery_level: number;
-      is_charging: boolean;
-      avg_speed_kmh: number;
-      current_speed_kmh: number;
-      connection_state: string;
-      signal_quality: string;
-      lat: number | null;
-      lng: number | null;
-      source: string;
-    }>('SELECT * FROM scooter_telemetry WHERE user_id = $1', [userId]);
+    const cachedUnit = this.unitCache.get(userId);
+    const existing = cachedUnit
+      ? {
+          battery_level: cachedUnit.batteryLevel,
+          is_charging: cachedUnit.isCharging,
+          avg_speed_kmh: cachedUnit.avgSpeedKmh,
+          current_speed_kmh: cachedUnit.currentSpeedKmh,
+          connection_state: cachedUnit.connectionState,
+          signal_quality: cachedUnit.signalQuality,
+          lat: cachedUnit.coordinates?.lat ?? null,
+          lng: cachedUnit.coordinates?.lng ?? null,
+          source: cachedUnit.source,
+        }
+      : await this.db.get<{
+          battery_level: number;
+          is_charging: boolean;
+          avg_speed_kmh: number;
+          current_speed_kmh: number;
+          connection_state: string;
+          signal_quality: string;
+          lat: number | null;
+          lng: number | null;
+          source: string;
+        }>('SELECT * FROM scooter_telemetry WHERE user_id = $1', [userId]);
 
     const batteryLevel = Math.round(
       clampNumber(
@@ -621,8 +753,9 @@ export class TelemetryHub {
     } else if (!isCharging && connectionState === 'charging') {
       connectionState = 'online';
     }
+    const wsConnected = (this.scooterSockets.get(userId)?.size ?? 0) > 0;
     if (
-      (this.scooterSockets.get(userId)?.size ?? 0) > 0 &&
+      wsConnected &&
       connectionState === 'offline' &&
       !input.connectionState
     ) {
@@ -630,9 +763,10 @@ export class TelemetryHub {
     }
 
     const signalQuality: TelemetrySignalQuality =
-      input.signalQuality ??
-      ((existing?.signal_quality as TelemetrySignalQuality) ||
-        (connectionState === 'offline' ? 'none' : 'good'));
+      connectionState === 'offline'
+        ? 'none'
+        : input.signalQuality ??
+          ((existing?.signal_quality as TelemetrySignalQuality) || 'good');
 
     const hasValidLat =
       typeof input.lat === 'number' &&
@@ -725,9 +859,37 @@ export class TelemetryHub {
     ].slice(-HISTORY_LIMIT);
     this.historyByUser.set(userId, nextHistory);
 
-    await this.broadcastUnitUpdate(userId);
-    const snapshot = await this.getFleetSnapshot();
-    return snapshot.units.find((u) => u.userId === userId) ?? null;
+    const updatedUnit: ScooterTelemetryUnit = {
+      userId: meta.userId,
+      username: meta.username,
+      fullName: meta.fullName,
+      phone: meta.phone,
+      sectionId: meta.sectionId,
+      sectionName: meta.sectionName,
+      active: meta.active,
+      circonscriptions: meta.circonscriptions,
+      communesCount: meta.communesCount,
+      batteryLevel,
+      isCharging,
+      avgSpeedKmh: computedAvg,
+      currentSpeedKmh: connectionState === 'offline' ? 0 : currentSpeedKmh,
+      connectionState,
+      wsConnected,
+      signalQuality,
+      coordinates:
+        lat !== null && lng !== null ? { lat, lng } : null,
+      gpsStatus: nextGpsStatus,
+      gpsAccuracyM: nextGpsAccuracy,
+      gpsUpdatedAt: nextGpsUpdatedAt,
+      source,
+      lastSeenAt: nowIso,
+      updatedAt: nowIso,
+      history: nextHistory,
+    };
+
+    this.unitCache.set(userId, updatedUnit);
+    this.broadcastUnitUpdateFromCache(updatedUnit);
+    return updatedUnit;
   }
 
   async pingConnectedScooters(requestedByUserId: number): Promise<{
@@ -752,6 +914,76 @@ export class TelemetryHub {
     }
     const snapshot = await this.getFleetSnapshot();
     return { pingedSockets, snapshot };
+  }
+
+  notifyFleetBroadcast(eventType: 'fleet:broadcast' | 'fleet:broadcast_updated', payload: unknown): void {
+    const serialized = JSON.stringify({
+      type: eventType,
+      payload,
+    });
+    for (const sockets of this.scooterSockets.values()) {
+      for (const ws of sockets) {
+        if (ws.readyState === WebSocket.OPEN) {
+          try {
+            ws.send(serialized);
+          } catch {
+            // ignore transient closed socket
+          }
+        }
+      }
+    }
+    for (const client of this.dashboardClients) {
+      if (client.ws.readyState === WebSocket.OPEN) {
+        try {
+          client.ws.send(serialized);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
+  private broadcastUnitUpdateFromCache(targetUnit: ScooterTelemetryUnit): void {
+    if (this.dashboardClients.size === 0) return;
+
+    const allUnits = Array.from(this.unitCache.values());
+    const generatedAt = new Date().toISOString();
+    let globalSummary: ScooterTelemetrySummary | null = null;
+
+    for (const client of this.dashboardClients) {
+      if (client.ws.readyState !== WebSocket.OPEN) continue;
+
+      if (client.user.role === 'chef_section') {
+        if (targetUnit.sectionId !== client.user.sectionId) continue;
+        const scopedUnits = allUnits.filter(
+          (u) => u.sectionId === client.user.sectionId
+        );
+        client.ws.send(
+          JSON.stringify({
+            type: 'telemetry:update',
+            payload: {
+              unit: targetUnit,
+              summary: computeSummary(scopedUnits),
+              generatedAt,
+            },
+          })
+        );
+      } else {
+        if (!globalSummary) {
+          globalSummary = computeSummary(allUnits);
+        }
+        client.ws.send(
+          JSON.stringify({
+            type: 'telemetry:update',
+            payload: {
+              unit: targetUnit,
+              summary: globalSummary,
+              generatedAt,
+            },
+          })
+        );
+      }
+    }
   }
 
   private async broadcastUnitUpdate(userId: number): Promise<void> {
@@ -929,7 +1161,7 @@ export class TelemetryHub {
       const gpsStatus: TelemetryGpsStatus =
         gpsMeta?.gpsStatus ?? (coordinates ? 'unknown' : 'prompt');
 
-      units.push({
+      const unit: ScooterTelemetryUnit = {
         userId: u.id,
         username: u.username,
         fullName: u.full_name,
@@ -959,7 +1191,37 @@ export class TelemetryHub {
         lastSeenAt: lastSeenIso,
         updatedAt: updatedIso,
         history,
-      });
+      };
+      units.push(unit);
+
+      if (u.active === 1) {
+        this.unitCache.set(u.id, unit);
+        this.userMetaCache.set(u.id, {
+          userId: u.id,
+          username: u.username,
+          fullName: u.full_name,
+          phone: u.phone,
+          sectionId: u.section_id,
+          sectionName: unit.sectionName,
+          active: true,
+          circonscriptions: unit.circonscriptions,
+          communesCount: unit.communesCount,
+          cachedAtMs: nowMs,
+        });
+      } else {
+        this.unitCache.delete(u.id);
+        this.userMetaCache.delete(u.id);
+      }
+    }
+
+    if (sectionFilterId === null) {
+      const validIds = new Set(userRows.map((u) => u.id));
+      for (const cachedId of this.unitCache.keys()) {
+        if (!validIds.has(cachedId)) {
+          this.unitCache.delete(cachedId);
+          this.userMetaCache.delete(cachedId);
+        }
+      }
     }
 
     return {

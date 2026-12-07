@@ -3,13 +3,18 @@ import L from 'leaflet';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Crosshair,
+  ExternalLink,
+  Flame,
   Layers,
   LocateFixed,
   MapPin,
   Plus,
   Search,
+  Share2,
   ShieldCheck,
   X,
 } from 'lucide-react';
@@ -38,7 +43,13 @@ import {
   searchOsmPlaces,
 } from '../utils/osm';
 import { AnomalyModalPrefill } from './NewAnomalyModal';
-import { OsMap, OsMapHandle, OsMapMarker, OsmTileLayer } from './OsMap';
+import {
+  OsMap,
+  OsMapHandle,
+  OsMapHeatCircle,
+  OsMapMarker,
+  OsmTileLayer,
+} from './OsMap';
 
 interface MarkerClusterSpot {
   key: string;
@@ -90,13 +101,17 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
   const mapRef = useRef<OsMapHandle | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
 
-  const [tileLayer, setTileLayer] = useState<OsmTileLayer>('satellite');
+  const [tileLayer, setTileLayer] = useState<OsmTileLayer>('hybrid');
+  const [showHeatmap, setShowHeatmap] = useState(false);
+  const [urgentOnly, setUrgentOnly] = useState(false);
+  const [socialOnly, setSocialOnly] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'all' | AnomalyStatus>('untreated');
   const [circFilter, setCircFilter] = useState<'all' | CirconscriptionId>('all');
   const [geoCache, setGeoCache] = useState<Record<string, CachedOsmPoint>>(() =>
     loadOsmCache()
   );
   const [selectedSpotKey, setSelectedSpotKey] = useState<string | null>(null);
+  const [selectedSpotIndex, setSelectedSpotIndex] = useState(0);
   const [pickMode, setPickMode] = useState<'none' | 'create' | 'reposition'>('none');
   const [repositionTargetId, setRepositionTargetId] = useState<string | null>(null);
   const [isLocating, setIsLocating] = useState(false);
@@ -209,9 +224,11 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
     return anomalies.filter((item) => {
       if (statusFilter !== 'all' && item.status !== statusFilter) return false;
       if (circFilter !== 'all' && item.circonscription !== circFilter) return false;
+      if (urgentOnly && item.priority !== 'critique') return false;
+      if (socialOnly && item.origin !== 'reseaux_sociaux') return false;
       return true;
     });
-  }, [anomalies, statusFilter, circFilter]);
+  }, [anomalies, statusFilter, circFilter, urgentOnly, socialOnly]);
 
   const getResolvedPoint = useCallback(
     (item: AnomalyRecord): { lat: number; lng: number } | null => {
@@ -273,6 +290,37 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
     () => filteredAnomalies.filter((a) => getResolvedPoint(a) !== null).length,
     [filteredAnomalies, getResolvedPoint]
   );
+
+  const heatCircles = useMemo<OsMapHeatCircle[]>(() => {
+    if (!showHeatmap) return [];
+    const cells = new Map<
+      string,
+      { latSum: number; lngSum: number; count: number }
+    >();
+    for (const spot of markerSpots) {
+      const cellKey = `${spot.position.lat.toFixed(3)}:${spot.position.lng.toFixed(3)}`;
+      const entry = cells.get(cellKey) ?? { latSum: 0, lngSum: 0, count: 0 };
+      entry.latSum += spot.position.lat * spot.items.length;
+      entry.lngSum += spot.position.lng * spot.items.length;
+      entry.count += spot.items.length;
+      cells.set(cellKey, entry);
+    }
+    return Array.from(cells.values()).map((c) => ({
+      lat: c.latSum / c.count,
+      lng: c.lngSum / c.count,
+      count: c.count,
+      radiusMeters: Math.min(480, 140 + c.count * 45),
+    }));
+  }, [showHeatmap, markerSpots]);
+
+  const selectedSpot = useMemo(
+    () => markerSpots.find((s) => s.key === selectedSpotKey) ?? null,
+    [markerSpots, selectedSpotKey]
+  );
+
+  useEffect(() => {
+    setSelectedSpotIndex(0);
+  }, [selectedSpotKey]);
 
   const focusAnomalyOnSatellite = useCallback(
     async (item: AnomalyRecord) => {
@@ -499,6 +547,7 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
             {(
               [
                 { id: 'plan', label: 'Plan' },
+                { id: 'hybrid', label: 'Hybride' },
                 { id: 'satellite', label: 'Satellite' },
               ] as const
             ).map((option) => (
@@ -506,7 +555,7 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
                 key={option.id}
                 type="button"
                 onClick={() => setTileLayer(option.id)}
-                className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                   tileLayer === option.id
                     ? 'bg-surface text-ink shadow-sm'
                     : 'text-muted hover:text-ink'
@@ -517,6 +566,19 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
               </button>
             ))}
           </div>
+
+          <button
+            type="button"
+            onClick={() => setShowHeatmap((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+              showHeatmap
+                ? 'bg-amber border-amber text-white'
+                : 'bg-surface border-line text-ink hover:bg-canvas-soft'
+            }`}
+          >
+            <Flame className="w-3.5 h-3.5" />
+            <span>Zones chaudes</span>
+          </button>
 
           <button
             type="button"
@@ -643,6 +705,33 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
                   {tab.label}
                 </button>
               ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setUrgentOnly((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                  urgentOnly
+                    ? 'border-ruby bg-ruby text-white'
+                    : 'border-line bg-canvas-soft text-ink hover:bg-surface'
+                }`}
+              >
+                <AlertTriangle className="w-3 h-3" />
+                <span>Urgentes</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSocialOnly((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                  socialOnly
+                    ? 'border-primary bg-primary text-white'
+                    : 'border-line bg-canvas-soft text-ink hover:bg-surface'
+                }`}
+              >
+                <Share2 className="w-3 h-3" />
+                <span>Réseaux sociaux</span>
+              </button>
             </div>
 
             <div className="flex items-center gap-2">
@@ -831,6 +920,8 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
             pickEnabled={pickMode !== 'none'}
             onPick={(lat, lng) => void handleMapPick(lat, lng)}
             tileLayer={tileLayer}
+            heatCircles={heatCircles}
+            allowFullscreen
             className="w-full h-full"
           />
 
@@ -871,6 +962,122 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
               </button>
             </div>
           )}
+
+          {selectedSpot && selectedSpot.items.length > 0 && (() => {
+            const safeIdx = Math.min(selectedSpotIndex, selectedSpot.items.length - 1);
+            const item = selectedSpot.items[safeIdx];
+            const thumb = item.photosAvant?.[0]?.url || item.photoBefore || item.photoAfter;
+            const isTreated = item.status === 'treated';
+            return (
+              <div className="absolute bottom-14 start-3 end-3 sm:start-auto sm:end-3 z-[850] sm:w-[340px] rounded-2xl border border-line bg-surface/95 p-3 shadow-4 backdrop-blur-md">
+                {selectedSpot.items.length > 1 && (
+                  <div className="mb-2 flex items-center justify-between border-b border-line pb-1.5 text-[11px] font-bold text-ink">
+                    <span>
+                      {selectedSpot.items.length} dossiers sur ce point ({safeIdx + 1}/
+                      {selectedSpot.items.length})
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedSpotIndex(
+                            (safeIdx - 1 + selectedSpot.items.length) %
+                              selectedSpot.items.length
+                          )
+                        }
+                        aria-label="Précédent"
+                        className="rounded border border-line p-1 hover:bg-canvas-soft cursor-pointer"
+                      >
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedSpotIndex(
+                            (safeIdx + 1) % selectedSpot.items.length
+                          )
+                        }
+                        aria-label="Suivant"
+                        className="rounded border border-line p-1 hover:bg-canvas-soft cursor-pointer"
+                      >
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-start gap-2.5">
+                  {thumb ? (
+                    <img
+                      src={thumb}
+                      alt={item.reference}
+                      className="h-14 w-14 shrink-0 rounded-xl border border-line object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border border-line bg-canvas-soft text-muted">
+                      <MapPin className="h-5 w-5" />
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1 text-[11px]">
+                      <span className="font-mono-tabular font-bold text-ink">
+                        {item.reference} · {getEpicDisplayCode(item.epic)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSpotKey(null)}
+                        aria-label="Fermer l'aperçu"
+                        className="rounded p-0.5 text-muted hover:text-ink cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <p className="mt-0.5 truncate text-xs font-bold text-ink">
+                      {item.location}
+                    </p>
+                    <p className="truncate text-[11px] text-muted">
+                      {item.commune} · {circById[item.circonscription]}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onToggleStatus(item.id)}
+                    className={`inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded-lg px-2.5 text-[11px] font-bold text-white cursor-pointer ${
+                      isTreated
+                        ? 'bg-slate-700 hover:bg-slate-800'
+                        : 'bg-emerald hover:brightness-110'
+                    }`}
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>{isTreated ? 'Rouvrir' : 'Marquer traité'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRepositionTargetId(item.id);
+                      setPickMode('reposition');
+                    }}
+                    className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-line bg-canvas-soft px-2.5 text-[11px] font-semibold text-ink hover:bg-surface cursor-pointer"
+                  >
+                    <MapPin className="h-3 w-3" />
+                    <span>GPS</span>
+                  </button>
+                  <a
+                    href={`https://www.google.com/maps/dir/?api=1&destination=${selectedSpot.position.lat},${selectedSpot.position.lng}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-line bg-canvas-soft px-2.5 text-[11px] font-semibold text-ink hover:bg-surface"
+                  >
+                    <ExternalLink className="h-3 w-3 text-primary" />
+                    <span>Maps</span>
+                  </a>
+                </div>
+              </div>
+            );
+          })()}
 
           <div className="absolute bottom-3 start-3 z-[800] flex flex-wrap items-center gap-3.5 rounded-[var(--radius-control)] border border-line bg-surface/90 px-3 py-2 text-[11px] text-ink shadow-3 backdrop-blur-md">
             <span className="inline-flex items-center gap-1.5 font-medium">

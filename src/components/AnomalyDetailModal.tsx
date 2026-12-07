@@ -10,6 +10,7 @@ import {
   Image as ImageIcon,
   Layers,
   Link2,
+  Loader2,
   MapPin,
   Maximize2,
   Navigation,
@@ -20,6 +21,7 @@ import {
   Upload,
   UserCheck,
   X,
+  XCircle,
 } from 'lucide-react';
 import { CIRCONSCRIPTIONS, getEpicDisplayCode } from '../data/anomaliesData';
 import {
@@ -66,6 +68,12 @@ interface AnomalyDetailModalProps {
   ) => void;
   onToggleStatus?: (id: string) => void;
   onLocateOnSatellite?: (id: string) => void;
+  canValidate?: boolean;
+  onValidate?: (
+    id: string,
+    decision: 'valide' | 'rejete',
+    comment?: string
+  ) => Promise<boolean | void> | boolean | void;
 }
 
 const PRIORITY_META: Record<
@@ -97,13 +105,15 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
   onSaveEvidence,
   onToggleStatus,
   onLocateOnSatellite,
+  canValidate = false,
+  onValidate,
 }) => {
   const { lang, t, formatValidation } = useI18n();
   const { groups, anomalyTypes } = useTaxonomy();
   const reduce = useReducedMotion();
 
   const [tab, setTab] = useState<AnomalyModalTab>(initialTab);
-  const [mapLayer, setMapLayer] = useState<OsmTileLayer>('satellite');
+  const [mapLayer, setMapLayer] = useState<OsmTileLayer>('hybrid');
   const [zoomedPhoto, setZoomedPhoto] = useState<{
     url: string;
     title: string;
@@ -118,6 +128,11 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [events, setEvents] = useState<AnomalyEventRecord[]>([]);
   const [eventsLoading, setEventsLoading] = useState(false);
+  const [validationCommentInput, setValidationCommentInput] = useState('');
+  const [validationBusy, setValidationBusy] = useState(false);
+  const [validationLocalError, setValidationLocalError] = useState<string | null>(
+    null
+  );
 
   useEffect(() => {
     setTab(initialTab);
@@ -127,6 +142,8 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
     if (!record) {
       setEvents([]);
       setZoomedPhoto(null);
+      setValidationCommentInput('');
+      setValidationLocalError(null);
       return;
     }
     setSourcePageId(record.sourcePageId ?? '');
@@ -136,6 +153,8 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
     setMarkTreated(record.status === 'treated');
     setUploadError(null);
     setZoomedPhoto(null);
+    setValidationCommentInput('');
+    setValidationLocalError(null);
     setEventsLoading(true);
     api
       .getAnomalyEvents(record.id)
@@ -248,6 +267,32 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
       markTreated,
     });
     onClose();
+  };
+
+  const handleValidationAction = async (decision: 'valide' | 'rejete') => {
+    if (!onValidate) return;
+    setValidationLocalError(null);
+    const trimmed = validationCommentInput.trim();
+    if (decision === 'rejete' && trimmed.length < 3) {
+      setValidationLocalError(
+        'Veuillez saisir ou sélectionner un motif de rejet (min. 3 caractères).'
+      );
+      return;
+    }
+    setValidationBusy(true);
+    try {
+      const ok = await onValidate(
+        record.id,
+        decision,
+        decision === 'rejete' ? trimmed : trimmed || 'Conforme'
+      );
+      if (ok !== false) {
+        setValidationCommentInput('');
+        onClose();
+      }
+    } finally {
+      setValidationBusy(false);
+    }
   };
 
   return (
@@ -583,30 +628,59 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
               </div>
 
               {record.coordinates ? (
-                <div className="relative h-56 overflow-hidden rounded-xl border border-line bg-surface">
-                  <OsMap
-                    center={[record.coordinates.lat, record.coordinates.lng]}
-                    zoom={16}
-                    markers={mapMarkers}
-                    selectedMarkerId={record.id}
-                    tileLayer={mapLayer}
-                  />
-                  <div className="absolute end-2.5 top-2.5 z-[400] inline-flex items-center gap-1 rounded-lg border border-line bg-surface/90 p-0.5 text-[11px] font-semibold shadow-sm backdrop-blur-sm">
-                    {(['satellite', 'plan'] as const).map((layer) => (
-                      <button
-                        key={layer}
-                        type="button"
-                        onClick={() => setMapLayer(layer)}
-                        className={`inline-flex items-center gap-1 rounded-md px-2 py-1 cursor-pointer ${
-                          mapLayer === layer
-                            ? 'bg-primary text-white'
-                            : 'text-muted hover:text-ink'
-                        }`}
-                      >
-                        <Layers className="h-3 w-3" />
-                        <span>{layer === 'satellite' ? 'Satellite' : 'Plan'}</span>
-                      </button>
-                    ))}
+                <div className="space-y-2">
+                  <div className="relative h-60 overflow-hidden rounded-xl border border-line bg-surface">
+                    <OsMap
+                      center={[record.coordinates.lat, record.coordinates.lng]}
+                      zoom={16}
+                      markers={mapMarkers}
+                      selectedMarkerId={record.id}
+                      tileLayer={mapLayer}
+                      allowFullscreen
+                    />
+                    <div className="absolute end-2.5 top-2.5 z-[400] inline-flex items-center gap-1 rounded-lg border border-line bg-surface/92 p-0.5 text-[11px] font-semibold shadow-sm backdrop-blur-sm">
+                      {(
+                        [
+                          { id: 'plan', label: 'Plan' },
+                          { id: 'hybrid', label: 'Hybride' },
+                          { id: 'satellite', label: 'Satellite' },
+                        ] as const
+                      ).map((layer) => (
+                        <button
+                          key={layer.id}
+                          type="button"
+                          onClick={() => setMapLayer(layer.id)}
+                          className={`inline-flex items-center gap-1 rounded-md px-2 py-1 cursor-pointer ${
+                            mapLayer === layer.id
+                              ? 'bg-primary text-white'
+                              : 'text-muted hover:text-ink'
+                          }`}
+                        >
+                          <Layers className="h-3 w-3" />
+                          <span>{layer.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <a
+                      href={`https://www.google.com/maps/search/?api=1&query=${record.coordinates.lat},${record.coordinates.lng}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-semibold text-ink hover:bg-canvas-soft"
+                    >
+                      <MapPin className="h-3.5 w-3.5 text-emerald" />
+                      <span>Voir sur Google Maps</span>
+                    </a>
+                    <a
+                      href={`https://www.google.com/maps/dir/?api=1&destination=${record.coordinates.lat},${record.coordinates.lng}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald px-3 text-xs font-bold text-white hover:brightness-110"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>Itinéraire GPS</span>
+                    </a>
                   </div>
                 </div>
               ) : (
@@ -745,6 +819,117 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
                 </dl>
               </div>
             </section>
+
+            {/* Interactive Validation Panel for Admin & Chef de Section */}
+            {canValidate &&
+              onValidate &&
+              (isTreated ||
+                record.validationStatus === 'en_attente' ||
+                record.validationStatus === 'rejete') && (
+                <section className="rounded-xl border border-primary/25 bg-primary/5 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-ink">
+                      <ShieldCheck className="h-4 w-4 text-primary" />
+                      <span>Contrôle &amp; Validation du traitement</span>
+                    </h3>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                        record.validationStatus === 'valide'
+                          ? 'bg-emerald/15 text-emerald'
+                          : record.validationStatus === 'rejete'
+                            ? 'bg-ruby/15 text-ruby'
+                            : 'bg-amber/15 text-amber'
+                      }`}
+                    >
+                      {record.validationStatus && record.validationStatus !== 'na'
+                        ? formatValidation(record.validationStatus)
+                        : 'Prêt pour contrôle'}
+                    </span>
+                  </div>
+
+                  {record.validationComment && (
+                    <div className="rounded-lg border border-line bg-surface px-3 py-2 text-xs text-ink">
+                      <span className="font-semibold text-muted">
+                        Dernier commentaire :{' '}
+                      </span>
+                      {record.validationComment}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      'Photo APRÈS floue',
+                      'Déchets encore présents',
+                      'Localisation imprécise',
+                      'Preuve insuffisante',
+                    ].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => {
+                          setValidationCommentInput(preset);
+                          setValidationLocalError(null);
+                        }}
+                        className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                          validationCommentInput === preset
+                            ? 'border-ruby bg-ruby/10 text-ruby'
+                            : 'border-line bg-surface text-muted hover:text-ink'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={validationCommentInput}
+                      onChange={(e) => {
+                        setValidationCommentInput(e.target.value);
+                        if (validationLocalError) setValidationLocalError(null);
+                      }}
+                      placeholder="Commentaire de validation ou motif de rejet (obligatoire si rejet)..."
+                      className="flex-1 min-h-10 rounded-lg border border-line bg-surface px-3 text-xs text-ink focus:border-primary focus:outline-none"
+                    />
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={
+                          validationBusy || record.validationStatus === 'valide'
+                        }
+                        onClick={() => void handleValidationAction('valide')}
+                        className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-emerald px-3.5 text-xs font-bold text-white hover:brightness-110 disabled:opacity-50 cursor-pointer"
+                      >
+                        {validationBusy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {record.validationStatus === 'valide'
+                            ? 'Déjà validée'
+                            : 'Valider'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={validationBusy}
+                        onClick={() => void handleValidationAction('rejete')}
+                        className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-ruby/35 bg-ruby/10 px-3.5 text-xs font-bold text-ruby hover:bg-ruby/15 disabled:opacity-50 cursor-pointer"
+                      >
+                        <XCircle className="h-3.5 w-3.5" />
+                        <span>Rejeter</span>
+                      </button>
+                    </div>
+                  </div>
+                  {validationLocalError && (
+                    <p className="text-[11px] font-semibold text-ruby">
+                      {validationLocalError}
+                    </p>
+                  )}
+                </section>
+              )}
 
             {/* Section 4: Chronological History */}
             <section className="rounded-xl border border-line bg-canvas-soft p-4 space-y-2">

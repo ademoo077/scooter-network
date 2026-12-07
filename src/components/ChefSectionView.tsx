@@ -7,7 +7,11 @@ import {
   Send,
   AlertCircle,
   ArrowRightLeft,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
   Map as MapIcon,
+  MapPin,
 } from 'lucide-react';
 import { CIRCONSCRIPTIONS } from '../data/anomaliesData';
 import { useAuth } from '../context/AuthContext';
@@ -41,11 +45,17 @@ export const ChefSectionView: React.FC<ChefSectionViewProps> = ({
   const [leaderboardPeriod, setLeaderboardPeriod] = useState<'week' | 'all'>('all');
   const [proposals, setProposals] = useState<AssignmentProposalRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [queueFilter, setQueueFilter] = useState<'en_attente' | 'rejete' | 'valide'>(
+    'en_attente'
+  );
   const [expertTreatmentId, setExpertTreatmentId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [reassignUserId, setReassignUserId] = useState<number | ''>('');
   const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{
+    kind: 'success' | 'error';
+    text: string;
+  } | null>(null);
   const currentWeek = useMemo(() => getCurrentWeekId(), []);
 
   // Proposal form
@@ -85,10 +95,29 @@ export const ChefSectionView: React.FC<ChefSectionViewProps> = ({
     [anomalies]
   );
 
-  const selectedAnomaly = useMemo(
-    () => anomalies.find((a) => a.id === selectedId) || pendingValidations[0] || null,
-    [anomalies, selectedId, pendingValidations]
+  const rejectedAnomalies = useMemo(
+    () => anomalies.filter((a) => a.validationStatus === 'rejete'),
+    [anomalies]
   );
+
+  const validatedAnomalies = useMemo(
+    () => anomalies.filter((a) => a.validationStatus === 'valide'),
+    [anomalies]
+  );
+
+  const queueItems = useMemo(() => {
+    if (queueFilter === 'rejete') return rejectedAnomalies;
+    if (queueFilter === 'valide') return validatedAnomalies;
+    return pendingValidations;
+  }, [queueFilter, pendingValidations, rejectedAnomalies, validatedAnomalies]);
+
+  const selectedAnomaly = useMemo(
+    () => anomalies.find((a) => a.id === selectedId) || queueItems[0] || null,
+    [anomalies, selectedId, queueItems]
+  );
+  const selectedQueueIndex = selectedAnomaly
+    ? queueItems.findIndex((item) => item.id === selectedAnomaly.id)
+    : -1;
   const expertTreatmentRecord = useMemo(
     () => anomalies.find((a) => a.id === expertTreatmentId) || null,
     [anomalies, expertTreatmentId]
@@ -109,7 +138,10 @@ export const ChefSectionView: React.FC<ChefSectionViewProps> = ({
     if (!selectedAnomaly) return;
     setFeedback(null);
     if (decision === 'rejete' && rejectReason.trim().length < 3) {
-      setFeedback('Un motif de rejet (min. 3 caractères) est obligatoire.');
+      setFeedback({
+        kind: 'error',
+        text: 'Un motif de rejet (min. 3 caractères) est obligatoire.',
+      });
       return;
     }
 
@@ -123,15 +155,18 @@ export const ChefSectionView: React.FC<ChefSectionViewProps> = ({
       setRejectReason('');
       setSelectedId(null);
       await onRefresh();
-      setFeedback(
-        decision === 'valide'
-          ? `Anomalie ${selectedAnomaly.reference} validée.`
-          : `Anomalie ${selectedAnomaly.reference} renvoyée au scooter.`
-      );
+      setFeedback({
+        kind: 'success',
+        text:
+          decision === 'valide'
+            ? `Anomalie ${selectedAnomaly.reference} validée.`
+            : `Anomalie ${selectedAnomaly.reference} renvoyée au scooter.`,
+      });
     } catch (err) {
-      setFeedback(
-        err instanceof ApiError ? err.message : 'Erreur de validation.'
-      );
+      setFeedback({
+        kind: 'error',
+        text: err instanceof ApiError ? err.message : 'Erreur de validation.',
+      });
     } finally {
       setBusy(false);
     }
@@ -146,11 +181,15 @@ export const ChefSectionView: React.FC<ChefSectionViewProps> = ({
         assignedTo: Number(reassignUserId),
       });
       await onRefresh();
-      setFeedback('Anomalie réaffectée au scooter sélectionné.');
+      setFeedback({
+        kind: 'success',
+        text: 'Anomalie réaffectée au scooter sélectionné.',
+      });
     } catch (err) {
-      setFeedback(
-        err instanceof ApiError ? err.message : 'Erreur de réaffectation.'
-      );
+      setFeedback({
+        kind: 'error',
+        text: err instanceof ApiError ? err.message : 'Erreur de réaffectation.',
+      });
     } finally {
       setBusy(false);
     }
@@ -159,7 +198,10 @@ export const ChefSectionView: React.FC<ChefSectionViewProps> = ({
   const handleSubmitProposal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!propTargetId || propReason.trim().length < 3) {
-      setFeedback('Sélectionnez un scooter et saisissez un motif.');
+      setFeedback({
+        kind: 'error',
+        text: 'Sélectionnez un scooter et saisissez un motif.',
+      });
       return;
     }
     setBusy(true);
@@ -173,11 +215,16 @@ export const ChefSectionView: React.FC<ChefSectionViewProps> = ({
       });
       setPropReason('');
       await loadSectionData();
-      setFeedback("Proposition d'affectation transmise à l'administrateur.");
+      setFeedback({
+        kind: 'success',
+        text: "Proposition d'affectation transmise à l'administrateur.",
+      });
     } catch (err) {
-      setFeedback(
-        err instanceof ApiError ? err.message : 'Erreur lors de la proposition.'
-      );
+      setFeedback({
+        kind: 'error',
+        text:
+          err instanceof ApiError ? err.message : 'Erreur lors de la proposition.',
+      });
     } finally {
       setBusy(false);
     }
@@ -210,56 +257,119 @@ export const ChefSectionView: React.FC<ChefSectionViewProps> = ({
               {scope?.communes.length || 0} commune(s) · {scooters.length} scooter(s)
             </p>
           </div>
-          <div className="flex gap-3">
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-center">
+          <div className="flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setQueueFilter('en_attente');
+                setSelectedId(null);
+              }}
+              className={`rounded-xl border px-4 py-2 text-center cursor-pointer transition ${
+                queueFilter === 'en_attente'
+                  ? 'border-amber-500 bg-amber-50 ring-2 ring-amber-200'
+                  : 'border-amber-200 bg-amber-50/60 hover:bg-amber-50'
+              }`}
+            >
               <div className="text-xl font-bold tabular-nums text-amber-800">
                 {pendingValidations.length}
               </div>
               <div className="text-[11px] font-medium text-amber-800">
                 À valider
               </div>
-            </div>
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-center">
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setQueueFilter('rejete');
+                setSelectedId(null);
+              }}
+              className={`rounded-xl border px-4 py-2 text-center cursor-pointer transition ${
+                queueFilter === 'rejete'
+                  ? 'border-rose-500 bg-rose-50 ring-2 ring-rose-200'
+                  : 'border-rose-200 bg-rose-50/60 hover:bg-rose-50'
+              }`}
+            >
+              <div className="text-xl font-bold tabular-nums text-rose-800">
+                {rejectedAnomalies.length}
+              </div>
+              <div className="text-[11px] font-medium text-rose-800">
+                Rejetées
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setQueueFilter('valide');
+                setSelectedId(null);
+              }}
+              className={`rounded-xl border px-4 py-2 text-center cursor-pointer transition ${
+                queueFilter === 'valide'
+                  ? 'border-emerald-500 bg-emerald-50 ring-2 ring-emerald-200'
+                  : 'border-emerald-200 bg-emerald-50/60 hover:bg-emerald-50'
+              }`}
+            >
               <div className="text-xl font-bold tabular-nums text-emerald-800">
-                {anomalies.filter((a) => a.validationStatus === 'valide').length}
+                {validatedAnomalies.length}
               </div>
               <div className="text-[11px] font-medium text-emerald-800">
                 Validées
               </div>
-            </div>
+            </button>
           </div>
         </div>
       </section>
 
       {feedback && (
-        <div className="flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs font-medium text-blue-900">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{feedback}</span>
+        <div
+          className={`flex items-center gap-2 rounded-xl border px-4 py-3 text-xs font-medium ${
+            feedback.kind === 'success'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+              : 'border-rose-200 bg-rose-50 text-rose-900'
+          }`}
+        >
+          {feedback.kind === 'success' ? (
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+          ) : (
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-700" />
+          )}
+          <span>{feedback.text}</span>
         </div>
       )}
 
       {/* Validation Queue + Slider */}
       <div className="grid gap-5 lg:grid-cols-12">
         <section className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-          <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-900">
-            <Clock className="h-4 w-4 text-amber-600" />
-            <span>File d&apos;attente de validation ({pendingValidations.length})</span>
-          </h3>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+              <Clock className="h-4 w-4 text-amber-600" />
+              <span>
+                {queueFilter === 'en_attente'
+                  ? `File d'attente de validation (${queueItems.length})`
+                  : queueFilter === 'rejete'
+                    ? `Dossiers rejetés (${queueItems.length})`
+                    : `Dossiers validés (${queueItems.length})`}
+              </span>
+            </h3>
+          </div>
 
-          {pendingValidations.length === 0 ? (
+          {queueItems.length === 0 ? (
             <p className="rounded-xl bg-slate-50 p-6 text-center text-xs text-slate-500">
-              Aucun dossier en attente. Les traitements scooter sont validés directement sans étape Chef de Section.
+              {queueFilter === 'en_attente'
+                ? 'Aucun dossier en attente de validation.'
+                : queueFilter === 'rejete'
+                  ? 'Aucun dossier rejeté dans votre section.'
+                  : 'Aucun dossier validé pour le moment.'}
             </p>
           ) : (
             <div className="space-y-2 max-h-[480px] overflow-y-auto pr-1">
-              {pendingValidations.map((item) => {
+              {queueItems.map((item) => {
                 const active = selectedAnomaly?.id === item.id;
                 return (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => setSelectedId(item.id)}
-                    className={`w-full rounded-xl border p-3 text-left transition ${
+                    className={`w-full rounded-xl border p-3 text-left transition cursor-pointer ${
                       active
                         ? 'border-emerald-600 bg-emerald-50/50'
                         : 'border-slate-200 bg-white hover:border-slate-300'
@@ -290,7 +400,7 @@ export const ChefSectionView: React.FC<ChefSectionViewProps> = ({
         <section className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
           {selectedAnomaly ? (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
                 <div>
                   <span className="text-xs font-bold text-emerald-700 tabular-nums">
                     {selectedAnomaly.reference}
@@ -298,11 +408,55 @@ export const ChefSectionView: React.FC<ChefSectionViewProps> = ({
                   <h3 className="text-base font-bold text-slate-900">
                     {selectedAnomaly.commune} — {selectedAnomaly.location}
                   </h3>
-                  <p className="text-xs text-slate-500">
-                    Statut : {formatStatus(selectedAnomaly.status)} · EPIC{' '}
-                    {selectedAnomaly.epic}
+                  <p className="text-xs text-slate-500 flex flex-wrap items-center gap-2">
+                    <span>
+                      Statut : {formatStatus(selectedAnomaly.status)} · EPIC{' '}
+                      {selectedAnomaly.epic}
+                    </span>
+                    {selectedAnomaly.coordinates && (
+                      <a
+                        href={`https://www.google.com/maps?q=${selectedAnomaly.coordinates.lat},${selectedAnomaly.coordinates.lng}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-mono-tabular font-semibold text-emerald-700 hover:underline"
+                      >
+                        <MapPin className="h-3 w-3" />
+                        {selectedAnomaly.coordinates.lat.toFixed(5)},{' '}
+                        {selectedAnomaly.coordinates.lng.toFixed(5)}
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
                   </p>
                 </div>
+                {queueItems.length > 1 && selectedQueueIndex >= 0 && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={selectedQueueIndex <= 0}
+                      onClick={() =>
+                        setSelectedId(queueItems[selectedQueueIndex - 1].id)
+                      }
+                      aria-label="Dossier précédent"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                    </button>
+                    <span className="text-[11px] font-mono-tabular text-slate-500 px-1">
+                      {selectedQueueIndex + 1}/{queueItems.length}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={selectedQueueIndex >= queueItems.length - 1}
+                      onClick={() =>
+                        setSelectedId(queueItems[selectedQueueIndex + 1].id)
+                      }
+                      aria-label="Dossier suivant"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                  </div>
+                )}
               </div>
 
               <button
@@ -356,6 +510,27 @@ export const ChefSectionView: React.FC<ChefSectionViewProps> = ({
               )}
 
               <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    'Photo APRÈS floue',
+                    'Déchets encore présents',
+                    'Hors zone / Repère erroné',
+                    'Travaux incomplets',
+                  ].map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() => setRejectReason(chip)}
+                      className={`rounded-md border px-2 py-1 text-[11px] font-medium cursor-pointer transition ${
+                        rejectReason === chip
+                          ? 'border-rose-400 bg-rose-50 text-rose-800'
+                          : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
                 <input
                   type="text"
                   value={rejectReason}
@@ -574,9 +749,10 @@ export const ChefSectionView: React.FC<ChefSectionViewProps> = ({
         onClose={() => setExpertTreatmentId(null)}
         onSaved={async () => {
           await onRefresh();
-          setFeedback(
-            'Dossier expert mis à jour : photo APRÈS, localisation et rue détectée.'
-          );
+          setFeedback({
+            kind: 'success',
+            text: 'Dossier expert mis à jour : photo APRÈS, localisation et rue détectée.',
+          });
         }}
       />
     </div>

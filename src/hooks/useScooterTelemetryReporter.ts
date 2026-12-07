@@ -331,6 +331,9 @@ export function useScooterTelemetryReporter(
           // fallback to HTTP below
         }
       }
+      if (ws && ws.readyState === WebSocket.CONNECTING) {
+        return;
+      }
       if (navigator.onLine) {
         void api.sendTelemetryHeartbeat(payload).catch(() => {
           // Ignore transient offline errors
@@ -357,13 +360,23 @@ export function useScooterTelemetryReporter(
 
       ws.addEventListener('message', (event) => {
         try {
-          const msg = JSON.parse(String(event.data)) as { type?: string };
+          const msg = JSON.parse(String(event.data)) as {
+            type?: string;
+            payload?: unknown;
+          };
           if (msg.type === 'telemetry:ping_request') {
             if (stateRef.current.lat === null) {
               void requestGpsNow();
             } else {
               sendHeartbeat(true);
             }
+          } else if (
+            msg.type === 'fleet:broadcast' ||
+            msg.type === 'fleet:broadcast_updated'
+          ) {
+            window.dispatchEvent(
+              new CustomEvent('wilaya:fleet-broadcast', { detail: msg })
+            );
           }
         } catch {
           // ignore malformed messages
@@ -375,10 +388,11 @@ export function useScooterTelemetryReporter(
           wsRef.current = null;
         }
         if (cancelled) return;
+        const jitterMs = Math.round(Math.random() * 1500);
         reconnectTimer = window.setTimeout(() => {
           backoffMs = Math.min(15000, Math.round(backoffMs * 1.7));
           connectWs();
-        }, backoffMs);
+        }, backoffMs + jitterMs);
       });
 
       ws.addEventListener('error', () => {

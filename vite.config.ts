@@ -219,7 +219,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,svg,webmanifest}'],
           maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
           navigateFallbackDenylist: [/^\/api\//, /^\/uploads\//],
           runtimeCaching: [
@@ -231,6 +231,30 @@ export default defineConfig(() => {
                 expiration: {
                   maxEntries: 20,
                   maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
+              urlPattern: /\/(?:uploads|assets)\/.+|\/api\/anomalies\/[^/]+\/photo/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'wilaya-photos-cache',
+                expiration: {
+                  maxEntries: 600,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/(?:server\.arcgisonline\.com|tile\.openstreetmap\.org)\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'wilaya-map-tiles-cache-v2',
+                expiration: {
+                  maxEntries: 2000,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
                 },
                 cacheableResponse: { statuses: [0, 200] },
               },

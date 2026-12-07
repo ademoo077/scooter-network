@@ -524,5 +524,159 @@ describe('RBAC, Perimeter Scope, Photos & Assignments', () => {
     // Immediately without re-login, scooter gets 404 on old Alger-Centre anomaly
     const scOldGet = await scooterClient.request(`/api/anomalies/${scAnoId}`);
     expect(scOldGet.status).toBe(404);
+
+    // 9. Targeted Fleet Broadcasts: admin creates CA-targeted & global broadcasts, scooter only sees matching ones
+    const forbiddenBcRes = await scooterClient.request('/api/admin/broadcasts', {
+      method: 'POST',
+      json: {
+        title: 'Test non autorisé',
+        message: 'Un scooter ne peut pas diffuser',
+        priority: 'urgent',
+        targetType: 'all',
+      },
+    });
+    expect(forbiddenBcRes.status).toBe(403);
+
+    const bcBabElOued = await adminClient.request('/api/admin/broadcasts', {
+      method: 'POST',
+      json: {
+        title: 'Opération Bab El Oued',
+        message: 'Nettoyage prioritaire avenue Colonel Lotfi',
+        priority: 'urgent',
+        targetType: 'circonscription',
+        targetCirconscription: 'bab_el_oued',
+        expiresInHours: 12,
+      },
+    });
+    expect(bcBabElOued.status).toBe(201);
+
+    const bcHydra = await adminClient.request('/api/admin/broadcasts', {
+      method: 'POST',
+      json: {
+        title: 'Opération Hydra',
+        message: 'Ciblée uniquement sur Hydra',
+        priority: 'normal',
+        targetType: 'circonscription',
+        targetCirconscription: 'bir_mourad_rais',
+      },
+    });
+    expect(bcHydra.status).toBe(201);
+
+    const scBroadcastsRes = await scooterClient.request('/api/broadcasts');
+    expect(scBroadcastsRes.status).toBe(200);
+    const scBroadcastsBody = (await scBroadcastsRes.json()) as {
+      broadcasts: { title: string }[];
+    };
+    expect(
+      scBroadcastsBody.broadcasts.some((b) => b.title === 'Opération Bab El Oued')
+    ).toBe(true);
+    expect(
+      scBroadcastsBody.broadcasts.some((b) => b.title === 'Opération Hydra')
+    ).toBe(false);
+
+    // 10. Duplicate Detection & Lossless Merge: cluster nearby anomalies & preserve photos + social link
+    const dupA = await adminClient.request('/api/anomalies', {
+      method: 'POST',
+      json: {
+        week: 'S48',
+        circonscription: 'bab_el_oued',
+        commune: 'Bab El Oued',
+        type: 'dechets_menagers',
+        priority: 'normale',
+        epic: 'NETCOM',
+        location: 'Place des Trois Horloges',
+        notes: 'Premier signalement terrain',
+        coordinates: { lat: 36.7912, lng: 3.0498 },
+        origin: 'terrain',
+      },
+    });
+    expect(dupA.status).toBe(201);
+    const dupAId = ((await dupA.json()) as { anomaly: { id: string } }).anomaly.id;
+
+    const dupB = await adminClient.request('/api/anomalies', {
+      method: 'POST',
+      json: {
+        week: 'S48',
+        circonscription: 'bab_el_oued',
+        commune: 'Bab El Oued',
+        type: 'dechets_menagers',
+        priority: 'critique',
+        epic: 'NETCOM',
+        location: 'Place Trois Horloges coté arrêt',
+        notes: 'Signalement page Facebook',
+        coordinates: { lat: 36.79145, lng: 3.04995 },
+        origin: 'reseaux_sociaux',
+        sourceUrl: 'https://facebook.com/alger-propre/posts/999',
+        forceDuplicate: true,
+      },
+    });
+    expect(dupB.status).toBe(201);
+    const dupBId = ((await dupB.json()) as { anomaly: { id: string } }).anomaly.id;
+
+    // Upload a photo on dupB before merging
+    const dupPhotoBuf = await createSampleJpegBuffer('DOUBLON');
+    const fdDup = new FormData();
+    fdDup.append('kind', 'avant');
+    fdDup.append(
+      'photo',
+      new Blob([new Uint8Array(dupPhotoBuf)], { type: 'image/jpeg' }),
+      'doublon.jpg'
+    );
+    const upDupPhoto = await adminClient.request(`/api/anomalies/${dupBId}/photos`, {
+      method: 'POST',
+      formData: fdDup,
+    });
+    expect(upDupPhoto.status).toBe(201);
+
+    const dupListRes = await adminClient.request(
+      '/api/admin/anomalies/duplicates?radiusMeters=100&daysWindow=14'
+    );
+    expect(dupListRes.status).toBe(200);
+    const dupListBody = (await dupListRes.json()) as {
+      clusters: { items: { id: string }[] }[];
+    };
+    const foundCluster = dupListBody.clusters.find(
+      (c) =>
+        c.items.some((i) => i.id === dupAId) &&
+        c.items.some((i) => i.id === dupBId)
+    );
+    expect(foundCluster).toBeTruthy();
+
+    // Non-admin cannot merge
+    const forbiddenMerge = await scooterClient.request('/api/admin/anomalies/merge', {
+      method: 'POST',
+      json: { primaryId: dupAId, duplicateIds: [dupBId] },
+    });
+    expect(forbiddenMerge.status).toBe(403);
+
+    // Admin merges dupB into dupA -> preserves photo, social URL, upgraded critique priority
+    const mergeRes = await adminClient.request('/api/admin/anomalies/merge', {
+      method: 'POST',
+      json: { primaryId: dupAId, duplicateIds: [dupBId] },
+    });
+    expect(mergeRes.status).toBe(200);
+    const mergeBody = (await mergeRes.json()) as {
+      ok: boolean;
+      mergedCount: number;
+      anomaly: {
+        id: string;
+        priority: string;
+        origin: string;
+        sourceUrl?: string;
+        photosAvant?: unknown[];
+      };
+    };
+    expect(mergeBody.ok).toBe(true);
+    expect(mergeBody.mergedCount).toBe(1);
+    expect(mergeBody.anomaly.priority).toBe('critique');
+    expect(mergeBody.anomaly.origin).toBe('reseaux_sociaux');
+    expect(mergeBody.anomaly.sourceUrl).toBe(
+      'https://facebook.com/alger-propre/posts/999'
+    );
+    expect((mergeBody.anomaly.photosAvant ?? []).length).toBeGreaterThanOrEqual(1);
+
+    // Merged duplicate is soft-deleted (404)
+    const getDeletedDup = await adminClient.request(`/api/anomalies/${dupBId}`);
+    expect(getDeletedDup.status).toBe(404);
   }, 25000);
 });

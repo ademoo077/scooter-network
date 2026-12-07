@@ -254,7 +254,8 @@ export async function createApp(options: CreateAppOptions = {}) {
       '/api',
       rateLimit({
         windowMs: 60 * 1000,
-        max: 300,
+        max: 5000,
+        skip: (req) => req.path === '/health',
         standardHeaders: true,
         legacyHeaders: false,
         message: {
@@ -285,7 +286,7 @@ export async function createApp(options: CreateAppOptions = {}) {
   app.use('/api', createReferentielRouter(db));
   app.use('/api/admin', createTaxonomyRouter(db));
   app.use('/api', createAnomalyRouter(db));
-  app.use('/api', createAdminRouter(db));
+  app.use('/api', createAdminRouter(db, telemetryHub));
   app.use('/api', createTelemetryRouter(db, telemetryHub));
 
   const requireAuth = createAuthMiddleware(db);
@@ -499,6 +500,8 @@ export async function startServer() {
   const { app, db, telemetryHub } = await createApp();
   const port = getServerConfig().port;
   const httpServer = http.createServer(app);
+  httpServer.keepAliveTimeout = 65_000;
+  httpServer.headersTimeout = 66_000;
   telemetryHub.attachWebSocketServer(httpServer);
 
   const isProd = process.env.NODE_ENV === 'production';

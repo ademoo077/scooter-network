@@ -13,6 +13,7 @@ import {
   Minus,
   Navigation,
   Plus,
+  Route,
   Search,
   Share2,
   X,
@@ -117,7 +118,8 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
   const initialFitDoneRef = useRef(false);
   const noticeTimerRef = useRef<number | null>(null);
 
-  const [tileLayer, setTileLayer] = useState<OsmTileLayer>('plan');
+  const [tileLayer, setTileLayer] = useState<OsmTileLayer>('hybrid');
+  const [tourActive, setTourActive] = useState(false);
   const [filterMode, setFilterMode] = useState<MapFilterMode>('todo');
   const [communeFilter, setCommuneFilter] = useState<string>('all');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -614,6 +616,71 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
 
   const liveGpsActive = gpsStatus === 'granted' && Boolean(userGps);
 
+  // Optimized nearest-neighbor route across open spots (up to 10 stops)
+  const tourPlan = useMemo(() => {
+    if (!tourActive) return null;
+    const openSpots = spots.filter((s) =>
+      s.items.some((i) => i.status !== 'treated')
+    );
+    if (openSpots.length === 0) return null;
+
+    const remaining = [...openSpots];
+    const ordered: MapSpot[] = [];
+    let currentPos: { lat: number; lng: number } =
+      userGps ?? { lat: remaining[0].lat, lng: remaining[0].lng };
+    let totalMeters = 0;
+
+    while (remaining.length > 0 && ordered.length < 10) {
+      let bestIdx = 0;
+      let bestDist = Infinity;
+      for (let i = 0; i < remaining.length; i++) {
+        const d = haversineMeters(currentPos, {
+          lat: remaining[i].lat,
+          lng: remaining[i].lng,
+        });
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+      const next = remaining.splice(bestIdx, 1)[0];
+      totalMeters += bestDist;
+      ordered.push(next);
+      currentPos = { lat: next.lat, lng: next.lng };
+    }
+
+    const points: { lat: number; lng: number }[] = [
+      ...(userGps ? [userGps] : []),
+      ...ordered.map((s) => ({ lat: s.lat, lng: s.lng })),
+    ];
+
+    const last = ordered[ordered.length - 1];
+    const waypoints = ordered
+      .slice(0, -1)
+      .map((s) => `${s.lat.toFixed(6)},${s.lng.toFixed(6)}`)
+      .join('|');
+    const originParam = userGps
+      ? `&origin=${userGps.lat.toFixed(6)},${userGps.lng.toFixed(6)}`
+      : '';
+    const waypointsParam = waypoints
+      ? `&waypoints=${encodeURIComponent(waypoints)}`
+      : '';
+    const googleMapsUrl = `https://www.google.com/maps/dir/?api=1${originParam}&destination=${last.lat.toFixed(6)},${last.lng.toFixed(6)}${waypointsParam}&travelmode=driving`;
+
+    return {
+      ordered,
+      points,
+      totalMeters,
+      googleMapsUrl,
+    };
+  }, [tourActive, spots, userGps]);
+
+  useEffect(() => {
+    if (tourActive && tourPlan && tourPlan.points.length >= 2) {
+      mapRef.current?.fitBounds(tourPlan.points);
+    }
+  }, [tourActive, tourPlan]);
+
   return (
     <div className="relative h-[calc(100dvh-158px)] min-h-[470px] w-full overflow-hidden rounded-2xl border border-line bg-canvas-soft shadow-2 sm:h-[calc(100dvh-172px)] lg:h-[660px]">
       {/* Full-Canvas Interactive Leaflet Map */}
@@ -624,6 +691,8 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
         tileLayer={tileLayer}
         zoomControl={false}
         markers={markers}
+        routePoints={tourPlan?.points ?? []}
+        allowFullscreen
         selectedMarkerId={
           selectedSpotKey ? `spot:${selectedSpotKey}` : undefined
         }
@@ -749,7 +818,52 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
               </span>
             </button>
           )}
+
+          {counts.todo > 0 && (
+            <button
+              type="button"
+              onClick={() => setTourActive((v) => !v)}
+              className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-extrabold shadow-1 backdrop-blur-md cursor-pointer ${
+                tourActive
+                  ? 'border-emerald bg-emerald text-white'
+                  : 'border-line bg-surface/92 text-ink hover:bg-surface'
+              }`}
+            >
+              <Route className="h-3.5 w-3.5" />
+              <span>{isAr ? 'مسار الجولة' : 'Tournée GPS'}</span>
+            </button>
+          )}
         </div>
+
+        {tourActive && tourPlan && (
+          <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald/40 bg-surface/96 px-3 py-2 text-xs shadow-3 backdrop-blur-md">
+            <div className="font-bold text-ink tabular-nums">
+              <span className="text-emerald">
+                {tourPlan.ordered.length} arrêt{tourPlan.ordered.length > 1 ? 's' : ''}
+              </span>{' '}
+              · {formatDistance(tourPlan.totalMeters)} estimés
+            </div>
+            <div className="flex items-center gap-1.5">
+              <a
+                href={tourPlan.googleMapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-9 items-center gap-1 rounded-xl bg-emerald px-3 text-[11px] font-bold text-white hover:brightness-110"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span>Lancer Google Maps</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => setTourActive(false)}
+                aria-label="Fermer la tournée"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-muted hover:bg-canvas-soft cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Collapsible Search Input + Street Autocomplete */}
         {searchOpen && (
@@ -905,26 +1019,22 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
           )}
         </button>
 
-        {/* Satellite / Plan Layer Switch */}
+        {/* Plan / Hybride / Satellite Layer Cycle */}
         <button
           type="button"
           onClick={() =>
-            setTileLayer((prev) => (prev === 'plan' ? 'satellite' : 'plan'))
+            setTileLayer((prev) =>
+              prev === 'plan' ? 'hybrid' : prev === 'hybrid' ? 'satellite' : 'plan'
+            )
           }
-          title={
-            tileLayer === 'plan'
-              ? isAr
-                ? 'عرض القمر الصناعي'
-                : 'Passer en Satellite'
-              : isAr
-                ? 'عرض الخريطة'
-                : 'Passer en Plan'
-          }
-          aria-label="Basculer Satellite / Plan"
+          title="Basculer Plan / Hybride / Satellite"
+          aria-label="Basculer Plan / Hybride / Satellite"
           className="inline-flex h-12 w-12 flex-col items-center justify-center rounded-2xl border border-line bg-surface/95 text-[10px] font-extrabold text-ink shadow-2 backdrop-blur-md hover:bg-surface cursor-pointer"
         >
           <Layers className="h-4 w-4 text-primary" />
-          <span>{tileLayer === 'plan' ? 'SAT' : 'PLAN'}</span>
+          <span>
+            {tileLayer === 'plan' ? 'PLAN' : tileLayer === 'hybrid' ? 'HYB' : 'SAT'}
+          </span>
         </button>
 
         {/* Fit All Visible Points */}

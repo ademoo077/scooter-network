@@ -5,12 +5,144 @@ const NOMINATIM_BASE = 'https://nominatim.openstreetmap.org';
 // User-Agent, so geocoding goes through this server proxy with an identifying UA.
 const USER_AGENT =
   'Wilaya-Alger-Voirie/1.0 (application interne_cellule_numerisation; contact: numerisation@wilaya.dz)';
+const BROWSER_USER_AGENT =
+  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MIN_REQUEST_INTERVAL_MS = 1100;
 const WILAYA_VIEWBOX = '2.8,36.86,3.35,36.62';
 
 const cache = new Map<string, { value: unknown; cachedAt: number }>();
 let lastRequestAt = 0;
+
+function isAllowedMapHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.+$/, '');
+  if (!host) return false;
+  return (
+    host === 'maps.app.goo.gl' ||
+    host === 'goo.gl' ||
+    host === 'g.co' ||
+    host === 'osm.org' ||
+    host === 'consent.google.com' ||
+    /^(?:www\.|maps\.)?google\.[a-z.]{2,6}$/.test(host) ||
+    /^(?:www\.)?openstreetmap\.org$/.test(host)
+  );
+}
+
+function parseValidLatLng(latRaw: string, lngRaw: string): { lat: number; lng: number } | null {
+  const lat = Number(latRaw);
+  const lng = Number(lngRaw);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+  if (lat === 0 && lng === 0) return null;
+  return { lat, lng };
+}
+
+function decodeHtmlAndEscapes(input: string): string {
+  return input
+    .replace(/\\u0026/gi, '&')
+    .replace(/\\u003d/gi, '=')
+    .replace(/\\u002f/gi, '/')
+    .replace(/&amp;/gi, '&')
+    .replace(/%2C/gi, ',')
+    .replace(/%2B/gi, '+')
+    .replace(/%20/gi, ' ');
+}
+
+export function extractCoordinatesFromMapText(raw: string): { lat: number; lng: number } | null {
+  if (!raw) return null;
+  const variants = [raw, decodeHtmlAndEscapes(raw)];
+
+  for (const text of variants) {
+    // 1. Exact Google Maps pin (!3dLAT!4dLNG)
+    const pinMatch = text.match(/!3d(-?\d{1,2}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)/);
+    if (pinMatch) {
+      const parsed = parseValidLatLng(pinMatch[1], pinMatch[2]);
+      if (parsed) return parsed;
+    }
+
+    // 2. Google Maps viewport/place (@LAT,LNG)
+    const atMatch = text.match(/@(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)(?:[,zma/]|$)/);
+    if (atMatch) {
+      const parsed = parseValidLatLng(atMatch[1], atMatch[2]);
+      if (parsed) return parsed;
+    }
+
+    // 3. Query params (?q=LAT,LNG, ll=, sll=, center=, destination=, viewpoint=)
+    const qMatch = text.match(
+      /[?&](?:q|query|ll|sll|center|destination|daddr|saddr|viewpoint)=(-?\d{1,2}\.\d{3,})[,\s+]+(-?\d{1,3}\.\d{3,})/i
+    );
+    if (qMatch) {
+      const parsed = parseValidLatLng(qMatch[1], qMatch[2]);
+      if (parsed) return parsed;
+    }
+
+    // 4. Google Maps /search/LAT,LNG or /place/LAT,LNG
+    const pathMatch = text.match(
+      /\/(?:search|place)\/(-?\d{1,2}\.\d{3,})[,\s+]+(-?\d{1,3}\.\d{3,})/i
+    );
+    if (pathMatch) {
+      const parsed = parseValidLatLng(pathMatch[1], pathMatch[2]);
+      if (parsed) return parsed;
+    }
+
+    // 5. OpenStreetMap links (mlat/mlon or #map=zoom/lat/lng)
+    const osmMlat = text.match(/[?&#]mlat=(-?\d{1,2}\.\d+)[^#]*?mlon=(-?\d{1,3}\.\d+)/i);
+    if (osmMlat) {
+      const parsed = parseValidLatLng(osmMlat[1], osmMlat[2]);
+      if (parsed) return parsed;
+    }
+    const osmHash = text.match(/#map=\d+\/(-?\d{1,2}\.\d+)\/(-?\d{1,3}\.\d+)/i);
+    if (osmHash) {
+      const parsed = parseValidLatLng(osmHash[1], osmHash[2]);
+      if (parsed) return parsed;
+    }
+
+    // 6. Google Maps staticmap or embedded APP_INITIALIZATION_STATE coordinates in HTML
+    const staticMapMatch = text.match(
+      /staticmap\?[^"'\s]*?center=(-?\d{1,2}\.\d{3,})[,\s]+(-?\d{1,3}\.\d{3,})/i
+    );
+    if (staticMapMatch) {
+      const parsed = parseValidLatLng(staticMapMatch[1], staticMapMatch[2]);
+      if (parsed) return parsed;
+    }
+
+    const appInitMatch = text.match(
+      /\[\s*null\s*,\s*null\s*,\s*(-?\d{1,2}\.\d{4,})\s*,\s*(-?\d{1,3}\.\d{4,})\s*\]/
+    );
+    if (appInitMatch) {
+      const parsed = parseValidLatLng(appInitMatch[1], appInitMatch[2]);
+      if (parsed) return parsed;
+    }
+  }
+
+  return null;
+}
+
+function extractPlaceLabelFromMapUrlOrHtml(urlStr: string, html?: string): string | undefined {
+  const placeMatch = urlStr.match(/\/maps\/place\/([^/@?]+)/i);
+  if (placeMatch?.[1]) {
+    try {
+      const decoded = decodeURIComponent(placeMatch[1].replace(/\+/g, ' ')).trim();
+      if (decoded && !/^-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?$/.test(decoded)) {
+        return decoded;
+      }
+    } catch {
+      // ignore malformed URI sequence
+    }
+  }
+  if (html) {
+    const ogTitle = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i);
+    const rawTitle = ogTitle?.[1] ?? html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1];
+    if (rawTitle) {
+      const cleaned = rawTitle
+        .replace(/\s*[·\-–|]\s*Google Maps.*$/i, '')
+        .replace(/^Google Maps\s*$/i, '')
+        .trim();
+      if (cleaned) return cleaned;
+    }
+  }
+  return undefined;
+}
 
 async function fetchNominatim(path: string): Promise<unknown> {
   const cached = cache.get(path);
@@ -90,6 +222,176 @@ export function createGeoRouter(): Router {
       res.status(502).json({
         code: 'GEO_UPSTREAM_ERROR',
         error: 'Géocodage inverse OpenStreetMap indisponible.',
+      });
+    }
+  });
+
+  router.get('/resolve-link', async (req, res) => {
+    const rawInput = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    if (!rawInput || rawInput.length > 2000) {
+      res.status(400).json({
+        code: 'INVALID_MAP_URL',
+        error: 'Veuillez fournir un lien GPS valide.',
+      });
+      return;
+    }
+
+    const urlMatch = rawInput.match(/https?:\/\/\S+/i);
+    const initialUrlStr = urlMatch ? urlMatch[0] : rawInput;
+
+    let parsedInitial: URL;
+    try {
+      parsedInitial = new URL(initialUrlStr);
+    } catch {
+      res.status(400).json({
+        code: 'INVALID_MAP_URL',
+        error: 'Format de lien GPS invalide.',
+      });
+      return;
+    }
+
+    if (
+      (parsedInitial.protocol !== 'https:' && parsedInitial.protocol !== 'http:') ||
+      parsedInitial.username ||
+      parsedInitial.password ||
+      !isAllowedMapHostname(parsedInitial.hostname)
+    ) {
+      res.status(400).json({
+        code: 'UNSUPPORTED_MAP_HOST',
+        error:
+          'Domaine non supporté. Utilisez un lien Google Maps (maps.app.goo.gl, google.com/maps) ou OpenStreetMap.',
+      });
+      return;
+    }
+
+    const directCoords = extractCoordinatesFromMapText(parsedInitial.toString());
+    if (directCoords) {
+      res.json({
+        ok: true,
+        lat: directCoords.lat,
+        lng: directCoords.lng,
+        resolvedUrl: parsedInitial.toString(),
+        label: extractPlaceLabelFromMapUrlOrHtml(parsedInitial.toString()),
+      });
+      return;
+    }
+
+    try {
+      let currentUrl = parsedInitial.toString();
+      let htmlBody = '';
+
+      for (let hop = 0; hop < 6; hop += 1) {
+        const currentParsed = new URL(currentUrl);
+        if (currentParsed.hostname.toLowerCase() === 'consent.google.com') {
+          const cont = currentParsed.searchParams.get('continue');
+          if (cont) {
+            const contParsed = new URL(cont);
+            if (isAllowedMapHostname(contParsed.hostname)) {
+              currentUrl = contParsed.toString();
+              const contCoords = extractCoordinatesFromMapText(currentUrl);
+              if (contCoords) {
+                res.json({
+                  ok: true,
+                  lat: contCoords.lat,
+                  lng: contCoords.lng,
+                  resolvedUrl: currentUrl,
+                  label: extractPlaceLabelFromMapUrlOrHtml(currentUrl),
+                });
+                return;
+              }
+            }
+          }
+        }
+
+        const response = await fetch(currentUrl, {
+          method: 'GET',
+          redirect: 'manual',
+          headers: {
+            'User-Agent': BROWSER_USER_AGENT,
+            'Accept-Language': 'fr,en;q=0.9',
+            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          },
+          signal: AbortSignal.timeout(8000),
+        });
+
+        if (response.status >= 300 && response.status < 400) {
+          const locationHeader = response.headers.get('location');
+          if (!locationHeader) break;
+          const nextUrl = new URL(locationHeader, currentUrl);
+          if (
+            (nextUrl.protocol !== 'https:' && nextUrl.protocol !== 'http:') ||
+            nextUrl.username ||
+            nextUrl.password ||
+            !isAllowedMapHostname(nextUrl.hostname)
+          ) {
+            res.status(400).json({
+              code: 'UNSUPPORTED_REDIRECT_HOST',
+              error: 'La redirection du lien pointe vers un domaine non autorisé.',
+            });
+            return;
+          }
+          currentUrl = nextUrl.toString();
+          const hopCoords = extractCoordinatesFromMapText(currentUrl);
+          if (hopCoords) {
+            res.json({
+              ok: true,
+              lat: hopCoords.lat,
+              lng: hopCoords.lng,
+              resolvedUrl: currentUrl,
+              label: extractPlaceLabelFromMapUrlOrHtml(currentUrl),
+            });
+            return;
+          }
+          continue;
+        }
+
+        if (response.ok) {
+          htmlBody = (await response.text()).slice(0, 512_000);
+          // Check meta refresh or canonical link inside HTML
+          const canonicalMatch =
+            htmlBody.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i) ||
+            htmlBody.match(/<meta[^>]+http-equiv=["']refresh["'][^>]+content=["'][^"']*url=([^"'\s>]+)/i);
+          if (canonicalMatch?.[1]) {
+            const decodedHref = decodeHtmlAndEscapes(canonicalMatch[1]);
+            const canonicalCoords = extractCoordinatesFromMapText(decodedHref);
+            if (canonicalCoords) {
+              res.json({
+                ok: true,
+                lat: canonicalCoords.lat,
+                lng: canonicalCoords.lng,
+                resolvedUrl: decodedHref,
+                label: extractPlaceLabelFromMapUrlOrHtml(decodedHref, htmlBody),
+              });
+              return;
+            }
+          }
+        }
+        break;
+      }
+
+      const finalCoords =
+        extractCoordinatesFromMapText(currentUrl) ??
+        extractCoordinatesFromMapText(htmlBody);
+      if (finalCoords) {
+        res.json({
+          ok: true,
+          lat: finalCoords.lat,
+          lng: finalCoords.lng,
+          resolvedUrl: currentUrl,
+          label: extractPlaceLabelFromMapUrlOrHtml(currentUrl, htmlBody),
+        });
+        return;
+      }
+
+      res.status(422).json({
+        code: 'COORDINATES_NOT_FOUND',
+        error:
+          'Impossible d’extraire la position GPS depuis ce lien. Ouvrez le lien dans Google Maps puis copiez l’URL complète ou les coordonnées.',
+      });
+    } catch {
+      res.status(502).json({
+        code: 'LINK_RESOLVE_ERROR',
+        error: 'Impossible de résoudre ce lien GPS pour le moment.',
       });
     }
   });

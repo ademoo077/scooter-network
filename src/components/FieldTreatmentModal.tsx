@@ -11,11 +11,13 @@ import {
   Search,
   X,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../i18n';
 import { useVoiceDictation } from '../hooks/useVoiceDictation';
 import { AnomalyRecord } from '../types/anomaly';
-import { api, ApiError } from '../utils/api';
+import { api, ApiError, isOfflineNetworkError } from '../utils/api';
 import { dataUrlToBlob, readImageAsCompressedDataUrl } from '../utils/imageUpload';
+import { enqueueOfflineOp } from '../utils/offlineQueue';
 import {
   ALGIERS_CENTER,
   formatOsmStreet,
@@ -42,6 +44,8 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
   onClose,
   onSaved,
 }) => {
+  const { settings } = useAuth();
+  const allowOfflineQueue = settings?.allowOfflineQueue ?? true;
   const { lang } = useI18n();
   const isAr = lang === 'ar';
   const mapRef = useRef<OsMapHandle | null>(null);
@@ -227,14 +231,63 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
   const save = async (markTreated: boolean) => {
     setBusy(true);
     setError(null);
+    if (markTreated && !photoAfter) {
+      setError(
+        isAr
+          ? 'يرجى التقاط صورة "بعد" قبل إنهاء المهمة.'
+          : 'Prenez d’abord la photo APRÈS nettoyage pour terminer.'
+      );
+      setBusy(false);
+      return;
+    }
+
+    const patch: Parameters<typeof api.patchAnomaly>[1] = {};
+    const trimmedStreet = street.trim().slice(0, 240);
+    if (coordinates) {
+      patch.coordinates = coordinates;
+      patch.placeId = placeId;
+      patch.location =
+        trimmedStreet ||
+        `Position GPS (${coordinates.lat.toFixed(5)}, ${coordinates.lng.toFixed(5)})`;
+    } else if (trimmedStreet && trimmedStreet !== record.location) {
+      patch.location = trimmedStreet;
+    }
+
+    const nextStatus =
+      markTreated && record.status !== 'treated'
+        ? ('treated' as const)
+        : !markTreated && comment.trim()
+          ? record.status
+          : undefined;
+    const statusComment =
+      markTreated && record.status !== 'treated'
+        ? comment.trim() || 'Traitement avec photo et localisation enregistrés.'
+        : comment.trim() || undefined;
+
+    const saveOffline = async () => {
+      await enqueueOfflineOp({
+        kind: 'patch_anomaly',
+        anomalyId: record.id,
+        patch: Object.keys(patch).length > 0 ? patch : undefined,
+        afterPhotoDataUrl: photoAfter.startsWith('data:') ? photoAfter : undefined,
+        nextStatus,
+        comment: statusComment,
+      });
+      await onSaved?.();
+      onClose();
+    };
+
     try {
-      if (markTreated && !photoAfter) {
-        setError(
-          isAr
-            ? 'يرجى التقاط صورة "بعد" قبل إنهاء المهمة.'
-            : 'Prenez d’abord la photo APRÈS nettoyage pour terminer.'
-        );
-        setBusy(false);
+      if (!navigator.onLine) {
+        if (!allowOfflineQueue) {
+          setError(
+            isAr
+              ? 'العمل دون اتصال معطّل من الإدارة.'
+              : 'Le mode hors ligne est désactivé par l’administration.'
+          );
+          return;
+        }
+        await saveOffline();
         return;
       }
 
@@ -246,38 +299,21 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
         );
       }
 
-      const patch: Parameters<typeof api.patchAnomaly>[1] = {};
-      const trimmedStreet = street.trim().slice(0, 240);
-      if (coordinates) {
-        patch.coordinates = coordinates;
-        patch.placeId = placeId;
-        patch.location =
-          trimmedStreet ||
-          `Position GPS (${coordinates.lat.toFixed(5)}, ${coordinates.lng.toFixed(5)})`;
-      } else if (trimmedStreet && trimmedStreet !== record.location) {
-        patch.location = trimmedStreet;
-      }
       if (Object.keys(patch).length > 0) {
         await api.patchAnomaly(record.id, patch);
       }
 
-      if (markTreated && record.status !== 'treated') {
-        await api.updateAnomalyStatus(
-          record.id,
-          'treated',
-          comment.trim() || 'Traitement avec photo et localisation enregistrés.'
-        );
-      } else if (!markTreated && comment.trim()) {
-        await api.updateAnomalyStatus(
-          record.id,
-          record.status,
-          comment.trim()
-        );
+      if (nextStatus) {
+        await api.updateAnomalyStatus(record.id, nextStatus, statusComment);
       }
 
       await onSaved?.();
       onClose();
     } catch (err) {
+      if (isOfflineNetworkError(err) && allowOfflineQueue) {
+        await saveOffline();
+        return;
+      }
       setError(
         err instanceof ApiError
           ? err.message
@@ -624,6 +660,7 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
                     {(
                       [
                         { id: 'plan', label: 'Plan' },
+                        { id: 'hybrid', label: 'Hybride' },
                         { id: 'satellite', label: 'Sat' },
                       ] as const
                     ).map((option) => (
@@ -631,7 +668,7 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
                         key={option.id}
                         type="button"
                         onClick={() => setTileLayer(option.id)}
-                        className={`min-h-9 rounded-lg px-2.5 text-xs font-semibold cursor-pointer ${
+                        className={`min-h-9 rounded-lg px-2 text-xs font-semibold cursor-pointer ${
                           tileLayer === option.id
                             ? 'bg-primary text-white'
                             : 'text-muted hover:text-primary'
@@ -655,6 +692,7 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
                     pickEnabled
                     onPick={handleMapPick}
                     tileLayer={tileLayer}
+                    allowFullscreen
                     className="h-full w-full"
                   />
                 </div>

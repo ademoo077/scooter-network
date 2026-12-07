@@ -585,3 +585,35 @@ export interface ScooterTelemetrySnapshot {
   units: ScooterTelemetryUnit[];
   summary: ScooterTelemetrySummary;
 }
+
+export type FleetBroadcastPriority = 'urgent' | 'normal' | 'info';
+export type FleetBroadcastTargetType = 'all' | 'section' | 'circonscription';
+
+export interface FleetBroadcastRecord {
+  id: number;
+  title: string;
+  message: string;
+  priority: FleetBroadcastPriority;
+  targetType: FleetBroadcastTargetType;
+  targetSectionId: number | null;
+  targetSectionName?: string | null;
+  targetCirconscription: CirconscriptionId | null;
+  active: boolean;
+  expiresAt: string | null;
+  createdBy: number | null;
+  createdByName?: string | null;
+  createdAt: string;
+}
+
+export interface DuplicateClusterRecord {
+  clusterId: string;
+  commune: string;
+  circonscription: CirconscriptionId;
+  type: AnomalyTypeId;
+  maxDistanceMeters: number | null;
+  daySpan: number;
+  matchReason: 'gps_proximity' | 'location_similarity';
+  suggestedPrimaryId: string;
+  items: AnomalyRecord[];
+}
+

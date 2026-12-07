@@ -5,6 +5,7 @@ import {
   BarChart3,
   CalendarRange,
   Check,
+  CheckCircle2,
   Download,
   FileText,
   Globe,
@@ -54,6 +55,7 @@ import { ForcePasswordChangeModal } from './components/ForcePasswordChangeModal'
 import { LoginScreen } from './components/LoginScreen';
 import {
   AnomalyModalPrefill,
+  CreateAnomalyResult,
   NewAnomalyModal,
 } from './components/NewAnomalyModal';
 import {
@@ -109,12 +111,22 @@ import {
   getCurrentWeekId,
   isValidWeekId,
 } from './utils/weekCalendar';
-import { api, ApiError } from './utils/api';
+import { api, ApiError, isOfflineNetworkError } from './utils/api';
 import {
   buildCrossTabReport,
   downloadCrossTabReport,
 } from './utils/crossStats';
-import { useOfflineQueue } from './utils/offlineQueue';
+import {
+  loadOfflineAnomalies,
+  loadOfflineSocialPages,
+  saveOfflineAnomalies,
+  saveOfflineSocialPages,
+} from './utils/offlineCache';
+import {
+  applyPendingOpsToAnomalies,
+  enqueueOfflineOp,
+  useOfflineQueue,
+} from './utils/offlineQueue';
 import {
   applyPrintPageStyle,
   PAPER_DIMENSIONS,
@@ -143,6 +155,7 @@ const DEFAULT_FILTERS: RegistryFilters = {
   epic: 'all',
   origin: 'all',
   sourcePageId: 'all',
+  validationStatus: 'all',
 };
 
 const SYNTHESIS_CONFIG_STORAGE_KEY = 'wilaya_synthesis_config_v1';
@@ -186,11 +199,13 @@ export default function App() {
   const {
     user,
     scope,
+    settings,
     loading: authLoading,
     bootstrapAccounts,
     clearBootstrapAccounts,
     logout,
   } = useAuth();
+  const allowOfflineQueue = settings?.allowOfflineQueue ?? true;
   const { lang, toggleLang, t } = useI18n();
   const reduceMotion = useReducedMotion();
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -213,14 +228,26 @@ export default function App() {
     }
   }, [darkMode]);
 
-  const [anomalies, setAnomalies] = useState<AnomalyRecord[]>([]);
+  const [serverAnomalies, setServerAnomalies] = useState<AnomalyRecord[]>([]);
   const [socialPages, setSocialPages] = useState<SocialPageRecord[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<{
+    message: string;
+    location: string;
+    coordinates?: { lat: number; lng: number };
+    queuedOffline?: boolean;
+  } | null>(null);
   const [pendingDuplicateDraft, setPendingDuplicateDraft] = useState<{
     draft: Omit<AnomalyRecord, 'id' | 'reference'>;
     message: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (!actionSuccess) return;
+    const timer = window.setTimeout(() => setActionSuccess(null), 12000);
+    return () => window.clearTimeout(timer);
+  }, [actionSuccess]);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('report');
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -397,8 +424,10 @@ export default function App() {
         api.listAnomalies(),
         api.listSocialPages(),
       ]);
-      setAnomalies(anomRes.anomalies);
+      setServerAnomalies(anomRes.anomalies);
       setSocialPages(pagesRes.pages);
+      void saveOfflineAnomalies(user.id, anomRes.anomalies);
+      void saveOfflineSocialPages(user.id, pagesRes.pages);
 
       if (!hasAutoSelectedWeekRef.current && anomRes.anomalies.length > 0) {
         hasAutoSelectedWeekRef.current = true;
@@ -435,7 +464,7 @@ export default function App() {
         }
       }
     } catch (err) {
-      if (err instanceof ApiError && err.status !== 401) {
+      if (!isOfflineNetworkError(err) && err instanceof ApiError && err.status !== 401) {
         setActionError(err.message);
       }
     } finally {
@@ -447,14 +476,36 @@ export default function App() {
     customSynthesisConfig.weeks,
   ]);
 
-  const { pendingCount, isSyncing, triggerSync } = useOfflineQueue(refreshData);
+  const { pendingOps, pendingCount, isSyncing, triggerSync } =
+    useOfflineQueue(refreshData);
+
+  const anomalies = useMemo(
+    () => applyPendingOpsToAnomalies(serverAnomalies, pendingOps, user),
+    [serverAnomalies, pendingOps, user]
+  );
 
   useEffect(() => {
     if (user && !user.mustChangePassword) {
+      let active = true;
+      void Promise.all([
+        loadOfflineAnomalies(user.id),
+        loadOfflineSocialPages(user.id),
+      ]).then(([cachedAnomalies, cachedPages]) => {
+        if (!active) return;
+        if (cachedAnomalies.length > 0) {
+          setServerAnomalies((prev) => (prev.length > 0 ? prev : cachedAnomalies));
+        }
+        if (cachedPages.length > 0) {
+          setSocialPages((prev) => (prev.length > 0 ? prev : cachedPages));
+        }
+      });
       void refreshData();
+      return () => {
+        active = false;
+      };
     } else if (!user) {
       hasAutoSelectedWeekRef.current = false;
-      setAnomalies([]);
+      setServerAnomalies([]);
       setSocialPages([]);
     }
   }, [user, refreshData]);
@@ -624,18 +675,67 @@ export default function App() {
     const item = anomalies.find((a) => a.id === id);
     if (!item) return;
     setActionError(null);
+    setActionSuccess(null);
     const nextStatus = item.status === 'treated' ? 'untreated' : 'treated';
+    if (!navigator.onLine) {
+      if (!allowOfflineQueue) {
+        setActionError('Mode hors ligne désactivé par l’administration.');
+        return;
+      }
+      await enqueueOfflineOp({
+        kind: 'update_status',
+        anomalyId: id,
+        status: nextStatus,
+      });
+      setActionSuccess({
+        message:
+          nextStatus === 'treated'
+            ? `Statut « Traité » mis en file hors ligne (${item.reference}).`
+            : `Réouverture mise en file hors ligne (${item.reference}).`,
+        location: item.location,
+        coordinates: item.coordinates,
+        queuedOffline: true,
+      });
+      return;
+    }
     try {
       await api.updateAnomalyStatus(id, nextStatus);
       await refreshData();
+      setActionSuccess({
+        message:
+          nextStatus === 'treated'
+            ? `L’anomalie ${item.reference} (${item.commune}) est marquée traitée.`
+            : `L’anomalie ${item.reference} (${item.commune}) a été rouverte.`,
+        location: item.location,
+        coordinates: item.coordinates,
+      });
     } catch (err) {
+      if (isOfflineNetworkError(err) && allowOfflineQueue) {
+        await enqueueOfflineOp({
+          kind: 'update_status',
+          anomalyId: id,
+          status: nextStatus,
+        });
+        setActionSuccess({
+          message:
+            nextStatus === 'treated'
+              ? `Statut « Traité » mis en file hors ligne (${item.reference}).`
+              : `Réouverture mise en file hors ligne (${item.reference}).`,
+          location: item.location,
+          coordinates: item.coordinates,
+          queuedOffline: true,
+        });
+        return;
+      }
       if (
         err instanceof ApiError &&
         (err.code === 'AFTER_PHOTO_REQUIRED' ||
-          err.code === 'BEFORE_PHOTO_REQUIRED')
+          err.code === 'BEFORE_PHOTO_REQUIRED' ||
+          err.code === 'GPS_REQUIRED_FOR_TREATMENT' ||
+          err.code === 'INTERCEPTION_QUALIFICATION_REQUIRED')
       ) {
         setActionError(
-          `${err.message} Veuillez joindre la photo justificative dans la fiche ci-dessous.`
+          `${err.message} Veuillez compléter la fiche ci-dessous.`
         );
         setDetailModalTab('edit');
         setEvidenceRecordId(id);
@@ -649,16 +749,66 @@ export default function App() {
     }
   };
 
+  const handleValidateAnomaly = async (
+    id: string,
+    decision: 'valide' | 'rejete',
+    comment?: string
+  ): Promise<boolean> => {
+    const item = anomalies.find((a) => a.id === id);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      await api.validateAnomaly(id, decision, comment);
+      await refreshData();
+      setActionSuccess({
+        message:
+          decision === 'valide'
+            ? `L’anomalie ${item?.reference ?? id} (${item?.commune ?? ''}) a été validée.`
+            : `L’anomalie ${item?.reference ?? id} (${item?.commune ?? ''}) a été renvoyée pour reprise.`,
+        location: item?.location || 'Position non renseignée',
+        coordinates: item?.coordinates,
+      });
+      return true;
+    } catch (err) {
+      setActionError(
+        err instanceof ApiError
+          ? err.message
+          : 'Impossible d’enregistrer la décision de validation.'
+      );
+      return false;
+    }
+  };
+
   const handleAssignCoordinates = async (
     id: string,
     coordinates: { lat: number; lng: number },
     placeId?: string
   ) => {
     setActionError(null);
+    if (!navigator.onLine) {
+      if (!allowOfflineQueue) {
+        setActionError('Mode hors ligne désactivé par l’administration.');
+        return;
+      }
+      await enqueueOfflineOp({
+        kind: 'patch_anomaly',
+        anomalyId: id,
+        patch: { coordinates, placeId },
+      });
+      return;
+    }
     try {
       await api.patchAnomaly(id, { coordinates, placeId });
       await refreshData();
     } catch (err) {
+      if (isOfflineNetworkError(err) && allowOfflineQueue) {
+        await enqueueOfflineOp({
+          kind: 'patch_anomaly',
+          anomalyId: id,
+          patch: { coordinates, placeId },
+        });
+        return;
+      }
       setActionError(
         err instanceof ApiError
           ? err.message
@@ -679,8 +829,54 @@ export default function App() {
     }
   ) => {
     setActionError(null);
+    const current = anomalies.find((a) => a.id === id);
+    const patchPayload: Parameters<typeof api.patchAnomaly>[1] = {};
+    if (updates.sourcePageId !== current?.sourcePageId) {
+      patchPayload.sourcePageId = updates.sourcePageId || undefined;
+    }
+    if (updates.sourcePlatform !== current?.sourcePlatform) {
+      patchPayload.sourcePlatform = updates.sourcePlatform;
+    }
+    if (updates.sourceUrl !== current?.sourceUrl) {
+      patchPayload.sourceUrl = updates.sourceUrl || undefined;
+    }
+    if (updates.sourcePageId || updates.sourceUrl) {
+      patchPayload.origin = 'reseaux_sociaux';
+    }
+    const targetStatus = updates.markTreated
+      ? 'treated'
+      : current?.status === 'treated'
+        ? 'untreated'
+        : current?.status;
+
+    const enqueueEvidenceOffline = async () => {
+      await enqueueOfflineOp({
+        kind: 'patch_anomaly',
+        anomalyId: id,
+        patch: Object.keys(patchPayload).length > 0 ? patchPayload : undefined,
+        beforePhotoDataUrl: updates.photoBefore?.startsWith('data:')
+          ? updates.photoBefore
+          : undefined,
+        afterPhotoDataUrl: updates.photoAfter?.startsWith('data:')
+          ? updates.photoAfter
+          : undefined,
+        nextStatus:
+          targetStatus && targetStatus !== current?.status
+            ? targetStatus
+            : undefined,
+      });
+    };
+
+    if (!navigator.onLine) {
+      if (!allowOfflineQueue) {
+        setActionError('Mode hors ligne désactivé par l’administration.');
+        return;
+      }
+      await enqueueEvidenceOffline();
+      return;
+    }
+
     try {
-      const current = anomalies.find((a) => a.id === id);
       if (updates.photoBefore && updates.photoBefore.startsWith('data:')) {
         await api.uploadAnomalyPhoto(
           id,
@@ -696,34 +892,20 @@ export default function App() {
         );
       }
 
-      const patchPayload: Parameters<typeof api.patchAnomaly>[1] = {};
-      if (updates.sourcePageId !== current?.sourcePageId) {
-        patchPayload.sourcePageId = updates.sourcePageId || undefined;
-      }
-      if (updates.sourcePlatform !== current?.sourcePlatform) {
-        patchPayload.sourcePlatform = updates.sourcePlatform;
-      }
-      if (updates.sourceUrl !== current?.sourceUrl) {
-        patchPayload.sourceUrl = updates.sourceUrl || undefined;
-      }
-      if (updates.sourcePageId || updates.sourceUrl) {
-        patchPayload.origin = 'reseaux_sociaux';
-      }
       if (Object.keys(patchPayload).length > 0) {
         await api.patchAnomaly(id, patchPayload);
       }
 
-      const targetStatus = updates.markTreated
-        ? 'treated'
-        : current?.status === 'treated'
-          ? 'untreated'
-          : current?.status;
       if (targetStatus && targetStatus !== current?.status) {
         await api.updateAnomalyStatus(id, targetStatus);
       }
 
       await refreshData();
     } catch (err) {
+      if (isOfflineNetworkError(err) && allowOfflineQueue) {
+        await enqueueEvidenceOffline();
+        return;
+      }
       setActionError(
         err instanceof ApiError
           ? err.message
@@ -735,44 +917,87 @@ export default function App() {
   const createAnomalyWithConfirm = async (
     draft: Omit<AnomalyRecord, 'id' | 'reference'>,
     confirmDuplicate = false
-  ) => {
+  ): Promise<CreateAnomalyResult> => {
     setActionError(null);
+    setActionSuccess(null);
     setPendingDuplicateDraft(null);
-    try {
-      const origin =
-        draft.origin ??
-        (draft.sourcePageId || draft.sourceUrl ? 'reseaux_sociaux' : 'terrain');
-      await api.createAnomaly({
-        week: draft.week,
-        circonscription: draft.circonscription,
-        commune: draft.commune,
-        type: draft.type,
-        groupeOrdre: draft.groupeOrdre,
-        domaineOrdre: draft.domaineOrdre,
-        domaineAr: draft.domaineAr,
-        subTypeOrdre: draft.subTypeOrdre,
-        subTypeAr: draft.subTypeAr,
-        priority: draft.priority || 'normale',
-        epic: draft.epic,
-        status: draft.status,
-        reportedAt: draft.reportedAt,
+    const origin = draft.origin ?? 'reseaux_sociaux';
+    const payload = {
+      week: draft.week,
+      circonscription: draft.circonscription,
+      commune: draft.commune,
+      type: draft.type,
+      groupeOrdre: draft.groupeOrdre,
+      domaineOrdre: draft.domaineOrdre,
+      domaineAr: draft.domaineAr,
+      subTypeOrdre: draft.subTypeOrdre,
+      subTypeAr: draft.subTypeAr,
+      priority: draft.priority || 'normale',
+      epic: draft.epic,
+      status: draft.status,
+      reportedAt: draft.reportedAt,
+      location: draft.location,
+      notes: draft.notes,
+      coordinates: draft.coordinates,
+      placeId: draft.placeId,
+      origin,
+      reportNature: draft.reportNature,
+      sourcePageId: draft.sourcePageId,
+      sourcePlatform: draft.sourcePlatform,
+      sourceUrl: draft.sourceUrl,
+      photoBefore: draft.photoBefore,
+      photoAfter: draft.photoAfter,
+      confirmDuplicate,
+    };
+
+    const setCreatedConfirmation = (
+      reference?: string,
+      coords?: { lat: number; lng: number },
+      queuedOffline = false
+    ) => {
+      const refText = reference ? `${reference} · ` : '';
+      setActionSuccess({
+        message: queuedOffline
+          ? `L’anomalie (${draft.commune}) a été enregistrée hors ligne et sera synchronisée automatiquement.`
+          : `L’anomalie ${refText}(${draft.commune}) a bien été ajoutée.`,
         location: draft.location,
-        notes: draft.notes,
-        coordinates: draft.coordinates,
-        placeId: draft.placeId,
-        origin,
-        reportNature: draft.reportNature,
-        sourcePageId: draft.sourcePageId,
-        sourcePlatform: draft.sourcePlatform,
-        sourceUrl: draft.sourceUrl,
-        photoBefore: draft.photoBefore,
-        photoAfter: draft.photoAfter,
-        confirmDuplicate,
+        coordinates: coords,
+        queuedOffline,
       });
+    };
+
+    if (!navigator.onLine) {
+      if (!allowOfflineQueue) {
+        const msg = 'Mode hors ligne désactivé par l’administration.';
+        setActionError(msg);
+        return { ok: false, reason: 'error', message: msg };
+      }
+      await enqueueOfflineOp({ kind: 'create_anomaly', payload });
+      setSelectedWeek(draft.week);
+      setModalPrefill(null);
+      setCreatedConfirmation(undefined, draft.coordinates, true);
+      return { ok: true };
+    }
+
+    try {
+      const created = await api.createAnomaly(payload);
       setSelectedWeek(draft.week);
       setModalPrefill(null);
       await refreshData();
+      setCreatedConfirmation(
+        created.anomaly?.reference,
+        created.anomaly?.coordinates ?? draft.coordinates,
+        false
+      );
+      return { ok: true };
     } catch (err) {
+      if (isOfflineNetworkError(err) && allowOfflineQueue) {
+        await enqueueOfflineOp({ kind: 'create_anomaly', payload });
+        setSelectedWeek(draft.week);
+        setModalPrefill(null);
+        setCreatedConfirmation(undefined, draft.coordinates, true);
+        return { ok: true };
+      }
       if (
         err instanceof ApiError &&
         (err.status === 409 ||
@@ -780,21 +1005,20 @@ export default function App() {
           err.code === 'DUPLICATE_PROXIMITY')
       ) {
         setPendingDuplicateDraft({ draft, message: err.message });
-      } else {
-        setActionError(
-          err instanceof ApiError
-            ? err.message
-            : "Impossible d'enregistrer le signalement."
-        );
+        return { ok: false, reason: 'duplicate', message: err.message };
       }
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : "Impossible d'enregistrer le signalement.";
+      setActionError(msg);
+      return { ok: false, reason: 'error', message: msg };
     }
   };
 
   const handleCreateAnomaly = (
     draft: Omit<AnomalyRecord, 'id' | 'reference'>
-  ) => {
-    void createAnomalyWithConfirm(draft, false);
-  };
+  ) => createAnomalyWithConfirm(draft, false);
 
   const handleDeleteRecord = async (id: string) => {
     setActionError(null);
@@ -1386,6 +1610,50 @@ export default function App() {
       </nav>
 
       {bootstrapCredentialsBanner}
+
+      {actionSuccess && (
+        <div className="no-print fixed top-16 right-4 left-4 sm:left-auto sm:w-[440px] z-[60]">
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-start justify-between gap-3 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-xs text-emerald-950 shadow-lg"
+          >
+            <div className="flex items-start gap-2.5 min-w-0">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700 mt-0.5" />
+              <div className="space-y-1 min-w-0">
+                <p className="font-bold text-emerald-950">
+                  {actionSuccess.message}
+                </p>
+                <p className="text-[11px] text-emerald-900 flex items-start gap-1.5">
+                  <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-700 mt-0.5" />
+                  <span className="break-words">
+                    Position :{' '}
+                    <span className="font-medium">{actionSuccess.location}</span>
+                    {actionSuccess.coordinates ? (
+                      <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-white border border-emerald-200 font-mono-tabular text-[10.5px] font-semibold text-emerald-800">
+                        GPS : {actionSuccess.coordinates.lat.toFixed(5)},{' '}
+                        {actionSuccess.coordinates.lng.toFixed(5)}
+                      </span>
+                    ) : (
+                      <span className="ml-1 text-emerald-700">
+                        (sans coordonnées GPS)
+                      </span>
+                    )}
+                  </span>
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActionSuccess(null)}
+              aria-label="Fermer la confirmation"
+              className="rounded p-1 text-emerald-700 hover:bg-emerald-100 cursor-pointer shrink-0"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {actionError && (
         <div className="no-print max-w-[1280px] mx-auto px-4 sm:px-6 pt-3">
@@ -2003,8 +2271,14 @@ export default function App() {
                 socialPages={socialPages}
                 filters={registryFilters}
                 canDelete={user.role === 'admin'}
+                canValidate={
+                  user.role === 'admin' || user.role === 'chef_section'
+                }
                 onChangeFilters={setRegistryFilters}
                 onToggleStatus={(id) => void handleToggleStatus(id)}
+                onValidate={(id, decision, comment) =>
+                  void handleValidateAnomaly(id, decision, comment)
+                }
                 onDeleteRecord={(id) => void handleDeleteRecord(id)}
                 onOpenNewModal={() => {
                   setModalPrefill(null);
@@ -2088,6 +2362,7 @@ export default function App() {
               <div className="max-w-[1280px] mx-auto pb-10">
                 <AdminConsoleView
                   selectedWeek={selectedWeek}
+                  anomalies={anomalies}
                   onRefreshData={refreshData}
                   onOpenExpert={() => setActiveTab('expert')}
                   onInspectRegistryStatus={(status) => {
@@ -2096,6 +2371,18 @@ export default function App() {
                       status,
                     });
                     setActiveTab('registry');
+                  }}
+                  onInspectPendingValidations={() => {
+                    setRegistryFilters({
+                      ...DEFAULT_FILTERS,
+                      validationStatus: 'en_attente',
+                    });
+                    setActiveTab('registry');
+                  }}
+                  onValidateAnomaly={handleValidateAnomaly}
+                  onOpenAnomalyDetails={(rec) => {
+                    setDetailModalTab('details');
+                    setEvidenceRecordId(rec.id);
                   }}
                 />
               </div>
@@ -2124,6 +2411,8 @@ export default function App() {
         record={evidenceRecord}
         initialTab={detailModalTab}
         socialPages={socialPages}
+        canValidate={user.role === 'admin' || user.role === 'chef_section'}
+        onValidate={handleValidateAnomaly}
         onClose={() => setEvidenceRecordId(null)}
         onSaveEvidence={(id, updates) => void handleSaveEvidence(id, updates)}
         onToggleStatus={(id) => void handleToggleStatus(id)}

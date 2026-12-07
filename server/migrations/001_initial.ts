@@ -499,4 +499,28 @@ export const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 7,
+    name: '007_fleet_broadcasts',
+    up: async (db) => {
+      await db.exec(`
+        CREATE TABLE IF NOT EXISTS fleet_broadcasts (
+          id SERIAL PRIMARY KEY,
+          title TEXT NOT NULL,
+          message TEXT NOT NULL,
+          priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('urgent', 'normal', 'info')),
+          target_type TEXT NOT NULL DEFAULT 'all' CHECK (target_type IN ('all', 'section', 'circonscription')),
+          target_section_id INTEGER REFERENCES sections(id) ON DELETE SET NULL,
+          target_circonscription TEXT,
+          active BOOLEAN NOT NULL DEFAULT true,
+          expires_at TIMESTAMPTZ,
+          created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_fleet_broadcasts_active
+          ON fleet_broadcasts(active, created_at DESC);
+      `);
+    },
+  },
 ];
