@@ -7,7 +7,7 @@ const STORAGE_KEY = 'wilaya_lang_v1';
 
 const DICTIONARY = {
   fr: {
-    appTitle: "Wilaya d'Alger · Voirie & Propreté",
+    appTitle: "Env Réseaux · Wilaya d'Alger",
     appSubtitle: 'Cellule Technique de Numérisation · Contrôle & Synthèse',
     logout: 'Déconnexion',
     themeLight: 'Passer en mode clair',
@@ -110,7 +110,7 @@ const DICTIONARY = {
     noAnomalies: 'Aucune anomalie dans votre périmètre pour ce filtre.',
   },
   ar: {
-    appTitle: 'ولاية الجزائر · الطرقات والنظافة',
+    appTitle: 'Env Réseaux · ولاية الجزائر',
     appSubtitle: 'الخلية التقنية للرقمنة · المراقبة والحوصلة',
     logout: 'تسجيل الخروج',
     themeLight: 'التبديل إلى الوضع الفاتح',

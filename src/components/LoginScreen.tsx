@@ -81,7 +81,7 @@ export const LoginScreen: React.FC = () => {
       <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-5 sm:px-6">
         <div className="flex items-center gap-2.5 text-xs font-bold uppercase tracking-[0.14em] text-primary">
           <WilayaLogo size="sm" />
-          <span>Wilaya d&apos;Alger · 16</span>
+          <span>Env Réseaux · Wilaya d&apos;Alger (16)</span>
         </div>
         <div className="flex items-center gap-2">
           <PWAInstallButton />
