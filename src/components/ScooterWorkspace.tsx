@@ -2601,7 +2601,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
       {/* Guided 2-Step Mobile Capture Bottom Sheet (Réseaux sociaux uniquement) */}
       {showCreate && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-ink/55 backdrop-blur-sm sm:items-center sm:p-4"
+          className="fixed inset-0 z-[1200] flex items-end justify-center bg-ink/55 backdrop-blur-sm sm:items-center sm:p-4"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setShowCreate(false);
           }}
@@ -3229,7 +3229,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
       {/* Anomaly Detail & Treatment Bottom Sheet */}
       {selectedAnomaly && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-ink/50 backdrop-blur-sm sm:items-center sm:p-4"
+          className="fixed inset-0 z-[1200] flex items-end justify-center bg-ink/50 backdrop-blur-sm sm:items-center sm:p-4"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setSelectedId(null);
           }}

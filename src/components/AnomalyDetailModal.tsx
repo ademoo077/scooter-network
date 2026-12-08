@@ -297,7 +297,7 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
 
   return (
     <div
-      className="no-print fixed inset-0 z-50 flex items-center justify-center bg-ink/55 p-3 sm:p-5 backdrop-blur-sm"
+      className="no-print fixed inset-0 z-[1200] flex items-center justify-center bg-ink/55 p-3 sm:p-5 backdrop-blur-sm"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -1233,7 +1233,7 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
       {/* Fullscreen Photo Lightbox */}
       {zoomedPhoto && (
         <div
-          className="fixed inset-0 z-[70] flex flex-col items-center justify-center bg-black/90 p-4"
+          className="fixed inset-0 z-[1300] flex flex-col items-center justify-center bg-black/90 p-4"
           onClick={(e) => {
             e.stopPropagation();
             setZoomedPhoto(null);

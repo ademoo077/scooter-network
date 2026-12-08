@@ -449,6 +449,19 @@ export async function createApp(options: CreateAppOptions = {}) {
     }
   });
 
+  app.get('/.well-known/assetlinks.json', (_req, res) => {
+    const prodFile = path.resolve(ROOT_DIR, 'dist', '.well-known', 'assetlinks.json');
+    const pubFile = path.resolve(ROOT_DIR, 'public', '.well-known', 'assetlinks.json');
+    const targetFile = fs.existsSync(prodFile) ? prodFile : pubFile;
+    if (fs.existsSync(targetFile)) {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.type('application/json');
+      res.sendFile(targetFile);
+      return;
+    }
+    res.status(404).json({ code: 'NOT_FOUND', error: 'assetlinks.json introuvable.' });
+  });
+
   app.all('/api/*', (_req, res) => {
     res.status(404).json({ code: 'NOT_FOUND', error: 'Endpoint introuvable.' });
   });
@@ -519,12 +532,14 @@ export async function startServer() {
     const distPath = path.resolve(ROOT_DIR, 'dist');
     app.use(
       express.static(distPath, {
+        dotfiles: 'allow',
         setHeaders: (res, filePath) => {
           const base = path.basename(filePath);
           if (
             base === 'index.html' ||
             base === 'sw.js' ||
-            base === 'manifest.webmanifest'
+            base === 'manifest.webmanifest' ||
+            base === 'assetlinks.json'
           ) {
             res.setHeader('Cache-Control', 'no-cache');
           } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {

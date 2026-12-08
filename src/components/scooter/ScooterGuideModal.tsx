@@ -74,7 +74,7 @@ export const ScooterGuideModal: React.FC<ScooterGuideModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-ink/55 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-[1200] flex items-end justify-center bg-ink/55 backdrop-blur-sm sm:items-center sm:p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

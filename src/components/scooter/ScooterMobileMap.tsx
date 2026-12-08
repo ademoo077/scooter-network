@@ -720,7 +720,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
       />
 
       {/* Top Compact Floating Overlay (Filters + Search/Commune) */}
-      <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-[410] flex flex-col gap-2">
+      <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-10 flex flex-col gap-2">
         <div className="pointer-events-auto flex items-center gap-1.5 overflow-x-auto pb-0.5">
           {filterChips.map((chip) => {
             const active = filterMode === chip.id;
@@ -995,7 +995,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
 
       {/* Right-Edge One-Handed Thumb Action Rail (44x44px+ targets) */}
       <div
-        className={`pointer-events-auto absolute end-2.5 z-[420] flex flex-col items-end gap-2 transition-all ${
+        className={`pointer-events-auto absolute end-2.5 z-[15] flex flex-col items-end gap-2 transition-all ${
           selectedSpot || showNoGpsDrawer ? 'top-28' : 'bottom-44 sm:bottom-48'
         }`}
       >
@@ -1125,7 +1125,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
 
       {/* Un-geolocated Points Quick Pinning Drawer */}
       {showNoGpsDrawer && (
-        <div className="absolute inset-x-0 bottom-0 z-[460] flex max-h-[62%] flex-col rounded-t-3xl border-t border-line bg-surface/98 shadow-4 backdrop-blur-md">
+        <div className="absolute inset-x-0 bottom-0 z-[25] flex max-h-[62%] flex-col rounded-t-3xl border-t border-line bg-surface/98 shadow-4 backdrop-blur-md">
           <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
             <div>
               <h3 className="font-display text-sm font-extrabold text-ink">
@@ -1219,7 +1219,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
 
       {/* Selected Spot Action Bottom Sheet */}
       {selectedSpot && activeSpotAnomaly && !showNoGpsDrawer && (
-        <div className="absolute inset-x-0 bottom-0 z-[450] max-h-[60%] overflow-y-auto rounded-t-3xl border-t border-line bg-surface/98 p-4 shadow-4 backdrop-blur-md">
+        <div className="absolute inset-x-0 bottom-0 z-20 max-h-[60%] overflow-y-auto rounded-t-3xl border-t border-line bg-surface/98 p-4 shadow-4 backdrop-blur-md">
           <div className="mx-auto mb-2.5 h-1.5 w-10 rounded-full bg-line" />
 
           {/* Multi-anomaly cluster selector */}
@@ -1438,7 +1438,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
 
       {/* Bottom Swipeable Nearest Mission Carousel (when no sheet open & not picking) */}
       {!selectedSpot && !showNoGpsDrawer && pickMode === 'none' && (
-        <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5 z-[410] flex flex-col items-start gap-2">
+        <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5 z-10 flex flex-col items-start gap-2">
           <div className="pointer-events-auto flex items-center gap-2">
             <button
               type="button"

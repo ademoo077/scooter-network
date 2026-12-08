@@ -44,7 +44,7 @@ export const PWAInstallGuideModal: React.FC<PWAInstallGuideModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-end justify-center bg-ink/55 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-[1200] flex items-end justify-center bg-ink/55 backdrop-blur-sm sm:items-center sm:p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
