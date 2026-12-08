@@ -928,7 +928,7 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
           {perimeterNotice && (
             <div
               role="alert"
-              className="absolute top-3 left-1/2 -translate-x-1/2 z-[1000] max-w-[90%] bg-amber-950/95 text-amber-50 px-3.5 py-2 rounded-lg shadow-lg border border-amber-500/60 flex items-center gap-2.5 text-xs"
+              className="absolute top-3 left-1/2 -translate-x-1/2 z-[25] max-w-[90%] bg-amber-950/95 text-amber-50 px-3.5 py-2 rounded-lg shadow-lg border border-amber-500/60 flex items-center gap-2.5 text-xs"
             >
               <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0" />
               <span>{perimeterNotice}</span>
@@ -944,7 +944,7 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
           )}
 
           {pickMode !== 'none' && !perimeterNotice && (
-            <div className="absolute start-1/2 top-3 z-[900] flex -translate-x-1/2 items-center gap-3 rtl:translate-x-1/2 rounded-[var(--radius-control)] border border-white/15 bg-primary-solid/90 px-4 py-2 text-xs text-white shadow-4 backdrop-blur-md">
+            <div className="absolute start-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-3 rtl:translate-x-1/2 rounded-[var(--radius-control)] border border-white/15 bg-primary-solid/90 px-4 py-2 text-xs text-white shadow-4 backdrop-blur-md">
               <span>
                 {pickMode === 'create'
                   ? "Cliquez dans la Wilaya d'Alger pour signaler un point noir."
@@ -969,7 +969,7 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
             const thumb = item.photosAvant?.[0]?.url || item.photoBefore || item.photoAfter;
             const isTreated = item.status === 'treated';
             return (
-              <div className="absolute bottom-14 start-3 end-3 sm:start-auto sm:end-3 z-[850] sm:w-[340px] rounded-2xl border border-line bg-surface/95 p-3 shadow-4 backdrop-blur-md">
+              <div className="absolute bottom-14 start-3 end-3 sm:start-auto sm:end-3 z-[15] sm:w-[340px] rounded-2xl border border-line bg-surface/95 p-3 shadow-4 backdrop-blur-md">
                 {selectedSpot.items.length > 1 && (
                   <div className="mb-2 flex items-center justify-between border-b border-line pb-1.5 text-[11px] font-bold text-ink">
                     <span>
@@ -1079,7 +1079,7 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
             );
           })()}
 
-          <div className="absolute bottom-3 start-3 z-[800] flex flex-wrap items-center gap-3.5 rounded-[var(--radius-control)] border border-line bg-surface/90 px-3 py-2 text-[11px] text-ink shadow-3 backdrop-blur-md">
+          <div className="absolute bottom-3 start-3 z-10 flex flex-wrap items-center gap-3.5 rounded-[var(--radius-control)] border border-line bg-surface/90 px-3 py-2 text-[11px] text-ink shadow-3 backdrop-blur-md">
             <span className="inline-flex items-center gap-1.5 font-medium">
               <span className="w-2.5 h-2.5 rounded-full bg-[#e11d48]" />
               Point noir non traité

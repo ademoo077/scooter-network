@@ -143,6 +143,7 @@ export default defineConfig(() => {
           'pwa-maskable-512x512.png',
           'screenshots/mobile-tournee.png',
           'screenshots/desktop-synthese.png',
+          '.well-known/assetlinks.json',
         ],
         manifest: {
           id: '/',
@@ -245,7 +246,7 @@ export default defineConfig(() => {
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,svg,webmanifest}'],
           maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
-          navigateFallbackDenylist: [/^\/api\//, /^\/uploads\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/uploads\//, /^\/\.well-known\//],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.(?:googleapis|gstatic)\.com\/.*/i,

@@ -721,7 +721,7 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
 
   return (
     <div
-      className="no-print fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/35 backdrop-blur-[1px]"
+      className="no-print fixed inset-0 z-[1200] flex items-center justify-center p-4 bg-slate-900/35 backdrop-blur-[1px]"
       onClick={onClose}
       role="dialog"
       aria-modal="true"

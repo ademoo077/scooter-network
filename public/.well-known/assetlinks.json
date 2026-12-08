@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "net.ts.tail9ac582.scooter_network.twa",
+      "sha256_cert_fingerprints": [
+        "C6:CB:0A:94:53:A6:1F:39:AD:C9:C0:C6:29:0B:63:80:0C:50:27:14:72:FC:97:A4:26:FE:84:D0:E2:D8:35:92"
+      ]
+    }
+  }
+]

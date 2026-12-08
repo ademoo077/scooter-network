@@ -358,7 +358,7 @@ export const OsMap = forwardRef<OsMapHandle, OsMapProps>(function OsMap(
       className={
         isFullscreen
           ? 'fixed inset-0 z-[9500] h-dvh w-screen bg-slate-900'
-          : `relative h-full w-full ${className}`
+          : `relative z-0 h-full w-full ${className}`
       }
     >
       <div ref={containerRef} className="osm-map h-full w-full" />
