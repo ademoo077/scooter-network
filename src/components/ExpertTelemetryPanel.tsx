@@ -6,10 +6,17 @@ import {
   BatteryFull,
   BatteryLow,
   BatteryMedium,
+  Calendar,
+  Download,
+  Eye,
+  EyeOff,
   Gauge,
   MapPin,
+  Pause,
+  Play,
   Radio,
   RefreshCw,
+  Route,
   Search,
   Signal,
   Smartphone,
@@ -18,6 +25,8 @@ import {
 } from 'lucide-react';
 import { CIRCONSCRIPTIONS } from '../data/anomaliesData';
 import {
+  ScooterGpsTrackPoint,
+  ScooterGpsTrackResponse,
   ScooterTelemetrySnapshot,
   ScooterTelemetryUnit,
   TelemetryConnectionState,
@@ -27,10 +36,20 @@ import { api, getFallbackSessionToken } from '../utils/api';
 import { ScooterLogo } from './ScooterLogo';
 import { Button, Card, StatCard } from './ui';
 
+export interface TrackReplayState {
+  userId: number;
+  scooterName: string;
+  date: string;
+  points: ScooterGpsTrackPoint[];
+  activeIndex: number | null;
+  visible: boolean;
+}
+
 interface ExpertTelemetryPanelProps {
   onFocusScooter?: (unit: ScooterTelemetryUnit) => void;
   onSnapshotChange?: (snapshot: ScooterTelemetrySnapshot) => void;
   onFilterByScooter?: (unit: ScooterTelemetryUnit) => void;
+  onTrackReplayChange?: (state: TrackReplayState | null) => void;
   openCountByUserId?: Record<number, number>;
 }
 
@@ -150,6 +169,7 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
   onFocusScooter,
   onSnapshotChange,
   onFilterByScooter,
+  onTrackReplayChange,
   openCountByUserId,
 }) => {
   const [snapshot, setSnapshot] = useState<ScooterTelemetrySnapshot | null>(null);
@@ -164,9 +184,22 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
   const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
   const [, setTick] = useState(0);
 
+  const [trackDate, setTrackDate] = useState<string>(() => {
+    const nowAlgiersMs = Date.now() + 3600_000;
+    return new Date(nowAlgiersMs).toISOString().slice(0, 10);
+  });
+  const [trackData, setTrackData] = useState<ScooterGpsTrackResponse | null>(null);
+  const [trackLoading, setTrackLoading] = useState(false);
+  const [trackError, setTrackError] = useState<string | null>(null);
+  const [showTrackOnMap, setShowTrackOnMap] = useState(true);
+  const [replayIndex, setReplayIndex] = useState<number>(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+
   const wsRef = useRef<WebSocket | null>(null);
   const onSnapshotChangeRef = useRef(onSnapshotChange);
   onSnapshotChangeRef.current = onSnapshotChange;
+  const onTrackReplayChangeRef = useRef(onTrackReplayChange);
+  onTrackReplayChangeRef.current = onTrackReplayChange;
 
   const circLabelById = useMemo(() => {
     const map: Record<string, string> = {};
@@ -395,6 +428,98 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
 
   const historyPoints: TelemetrySamplePoint[] = selectedUnit?.history ?? [];
 
+  const loadTracksForSelected = useCallback(async () => {
+    if (!selectedUnit) {
+      setTrackData(null);
+      return;
+    }
+    setTrackLoading(true);
+    setTrackError(null);
+    try {
+      const res = await api.getScooterGpsTracks(selectedUnit.userId, trackDate);
+      setTrackData(res);
+      setReplayIndex(0);
+      setIsPlaying(false);
+    } catch (err) {
+      setTrackError(
+        err instanceof Error ? err.message : 'Impossible de charger le trajet GPS.'
+      );
+      setTrackData(null);
+    } finally {
+      setTrackLoading(false);
+    }
+  }, [selectedUnit?.userId, trackDate]);
+
+  useEffect(() => {
+    void loadTracksForSelected();
+  }, [loadTracksForSelected]);
+
+  useEffect(() => {
+    if (!isPlaying || !trackData || trackData.points.length < 2) return;
+    const timer = window.setInterval(() => {
+      setReplayIndex((prev) => {
+        if (prev >= trackData.points.length - 1) {
+          setIsPlaying(false);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, 650);
+    return () => window.clearInterval(timer);
+  }, [isPlaying, trackData]);
+
+  useEffect(() => {
+    if (!trackData || trackData.points.length === 0) {
+      onTrackReplayChangeRef.current?.(null);
+      return;
+    }
+    onTrackReplayChangeRef.current?.({
+      userId: trackData.userId,
+      scooterName: trackData.scooterName,
+      date: trackData.date,
+      points: trackData.points,
+      activeIndex:
+        trackData.points.length > 1
+          ? Math.min(replayIndex, trackData.points.length - 1)
+          : 0,
+      visible: showTrackOnMap,
+    });
+  }, [trackData, replayIndex, showTrackOnMap]);
+
+  const handleExportGpx = useCallback(() => {
+    if (!trackData || trackData.points.length === 0) return;
+    const escXml = (s: string) =>
+      s
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    const trkpts = trackData.points
+      .map(
+        (pt) =>
+          `      <trkpt lat="${pt.lat}" lon="${pt.lng}"><time>${escXml(pt.recordedAt)}</time></trkpt>`
+      )
+      .join('\n');
+    const gpx = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Wilaya Alger Env Reseaux" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <name>${escXml(`${trackData.scooterName} - ${trackData.date}`)}</name>
+    <trkseg>
+${trkpts}
+    </trkseg>
+  </trk>
+</gpx>`;
+    const blob = new Blob([gpx], { type: 'application/gpx+xml' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `trajet-scooter-${trackData.userId}-${trackData.date}.gpx`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }, [trackData]);
+
   return (
     <section className="space-y-4" aria-label="Tableau de bord télémétrie scooters">
       <Card>
@@ -426,7 +551,7 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full sm:w-auto flex-wrap items-center gap-2">
             {pingFeedback && (
               <span className="text-[11px] font-medium text-muted">
                 {pingFeedback}
@@ -435,6 +560,7 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
             <Button
               size="sm"
               variant="secondary"
+              className="w-full sm:w-auto justify-center"
               disabled={pingBusy}
               onClick={() => void handlePingFleet()}
             >
@@ -507,8 +633,8 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
           />
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="mt-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 border-t border-line pt-4">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap w-full lg:w-auto">
             {(
               [
                 { id: 'all', label: `Tous (${units.length})` },
@@ -542,7 +668,7 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
                 key={chip.id}
                 type="button"
                 onClick={() => setStateFilter(chip.id)}
-                className={`cursor-pointer rounded-[var(--radius-control)] border px-2.5 py-1 text-[11px] font-semibold transition whitespace-nowrap ${
+                className={`shrink-0 cursor-pointer rounded-[var(--radius-control)] border px-2.5 py-1 text-[11px] font-semibold transition whitespace-nowrap ${
                   stateFilter === chip.id
                     ? 'border-primary bg-primary text-white'
                     : 'border-line bg-surface text-muted hover:text-ink'
@@ -553,12 +679,12 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full lg:w-auto">
             <select
               value={sortMode}
               onChange={(e) => setSortMode(e.target.value as SortMode)}
               aria-label="Trier la flotte"
-              className="min-h-8 rounded-[var(--radius-control)] border border-line bg-surface px-2.5 text-xs font-semibold text-ink cursor-pointer"
+              className="w-full sm:w-auto min-h-8 rounded-[var(--radius-control)] border border-line bg-surface px-2.5 text-xs font-semibold text-ink cursor-pointer"
             >
               <option value="status">Tri : Connectés d&apos;abord</option>
               <option value="battery_asc">Tri : Batterie croissante</option>
@@ -566,7 +692,7 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
               <option value="name">Tri : Nom A→Z</option>
             </select>
 
-            <div className="relative min-w-[200px]">
+            <div className="relative w-full sm:w-48 lg:w-52 min-w-0">
               <Search className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
               <input
                 type="text"
@@ -585,8 +711,8 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
           </div>
         )}
 
-        <div className="mt-4 grid gap-4 xl:grid-cols-[1.45fr_.85fr]">
-          <div className="overflow-hidden rounded-[var(--radius-control)] border border-line bg-surface">
+        <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,0.85fr)]">
+          <div className="min-w-0 overflow-hidden rounded-[var(--radius-control)] border border-line bg-surface">
             {loading ? (
               <div className="p-6 text-center text-xs text-muted">
                 Chargement de la télémétrie flotte…
@@ -681,8 +807,8 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-4">
-                          <div className="w-32">
+                        <div className="flex flex-wrap items-center justify-between gap-3 w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 border-line/60">
+                          <div className="min-w-[110px] flex-1 sm:flex-initial sm:w-32">
                             <div className="flex items-center justify-between text-[11px] font-bold tabular-nums">
                               <span className="inline-flex items-center gap-1 text-ink">
                                 <BatteryStatusIcon
@@ -704,7 +830,7 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
                             </div>
                           </div>
 
-                          <div className="min-w-[86px] text-end tabular-nums">
+                          <div className="min-w-[82px] text-end tabular-nums">
                             <div className="text-xs font-extrabold text-ink">
                               {unit.avgSpeedKmh.toFixed(1)} km/h
                             </div>
@@ -737,7 +863,7 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
             )}
           </div>
 
-          <div className="rounded-[var(--radius-control)] border border-line bg-canvas-soft p-4">
+          <div className="min-w-0 rounded-[var(--radius-control)] border border-line bg-canvas-soft p-3.5 sm:p-4">
             {selectedUnit ? (
               <div className="space-y-4">
                 <div className="flex items-start justify-between gap-2">
@@ -855,9 +981,9 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
                       {formatRelativeSeen(selectedUnit.lastSeenAt)}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between">
-                    <span>Position GPS</span>
-                    <span className="font-mono text-[10px] font-semibold text-ink">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="shrink-0">Position GPS</span>
+                    <span className="text-end break-all font-mono text-[10px] font-semibold text-ink">
                       {selectedUnit.coordinates
                         ? `${selectedUnit.coordinates.lat.toFixed(5)}, ${selectedUnit.coordinates.lng.toFixed(5)}${selectedUnit.gpsAccuracyM ? ` (±${selectedUnit.gpsAccuracyM} m)` : ''}`
                         : selectedUnit.gpsStatus === 'denied'
@@ -867,12 +993,12 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-col sm:flex-row gap-2">
                   {selectedUnit.coordinates && onFocusScooter && (
                     <Button
                       size="sm"
                       variant="primary"
-                      className="flex-1"
+                      className="w-full sm:flex-1 justify-center"
                       onClick={() => onFocusScooter(selectedUnit)}
                     >
                       <MapPin className="h-3.5 w-3.5" />
@@ -883,11 +1009,189 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
                     <Button
                       size="sm"
                       variant="secondary"
-                      className="flex-1"
+                      className="w-full sm:flex-1 justify-center"
                       onClick={() => onFilterByScooter(selectedUnit)}
                     >
                       Filtrer ses dossiers
                     </Button>
+                  )}
+                </div>
+
+                {/* GPS Route History & Replay */}
+                <div className="space-y-3 rounded-[var(--radius-control)] border border-line bg-surface p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-ink">
+                      <Route className="h-3.5 w-3.5 text-primary" />
+                      <span>Historique trajet GPS</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <label className="inline-flex items-center gap-1 text-[11px] text-muted">
+                        <Calendar className="h-3 w-3" />
+                        <input
+                          type="date"
+                          value={trackDate}
+                          onChange={(e) => {
+                            if (e.target.value) setTrackDate(e.target.value);
+                          }}
+                          className="rounded-md border border-line bg-canvas-soft px-1.5 py-0.5 text-[11px] font-semibold text-ink"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => void loadTracksForSelected()}
+                        disabled={trackLoading}
+                        title="Actualiser le trajet"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-line bg-canvas-soft text-muted hover:text-primary cursor-pointer"
+                      >
+                        <RefreshCw
+                          className={`h-3 w-3 ${trackLoading ? 'animate-spin' : ''}`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+
+                  {trackError && (
+                    <div className="rounded-md border border-ruby/30 bg-ruby/10 px-2.5 py-1.5 text-[11px] text-ruby">
+                      {trackError}
+                    </div>
+                  )}
+
+                  {trackLoading && !trackData ? (
+                    <div className="py-3 text-center text-[11px] text-muted">
+                      Chargement de la trace GPS…
+                    </div>
+                  ) : trackData && trackData.points.length > 0 ? (
+                    <div className="space-y-2.5">
+                      <div className="grid grid-cols-3 gap-1.5 text-center">
+                        <div className="rounded-lg border border-line bg-canvas-soft p-1.5">
+                          <div className="text-[10px] text-muted">Distance</div>
+                          <div className="font-mono-tabular text-xs font-extrabold text-ink">
+                            {trackData.stats.totalDistanceKm.toFixed(2)} km
+                          </div>
+                        </div>
+                        <div className="rounded-lg border border-line bg-canvas-soft p-1.5">
+                          <div className="text-[10px] text-muted">Durée</div>
+                          <div className="font-mono-tabular text-xs font-extrabold text-ink">
+                            {trackData.stats.durationMinutes} min
+                          </div>
+                        </div>
+                        <div className="rounded-lg border border-line bg-canvas-soft p-1.5">
+                          <div className="text-[10px] text-muted">Vit. max</div>
+                          <div className="font-mono-tabular text-xs font-extrabold text-ink">
+                            {trackData.stats.maxSpeedKmh.toFixed(1)} km/h
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (trackData.points.length < 2) return;
+                            setShowTrackOnMap(true);
+                            setIsPlaying((prev) => {
+                              if (!prev && replayIndex >= trackData.points.length - 1) {
+                                setReplayIndex(0);
+                              }
+                              return !prev;
+                            });
+                          }}
+                          disabled={trackData.points.length < 2}
+                          className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-primary-solid px-2.5 text-[11px] font-bold text-white hover:brightness-110 disabled:opacity-40 cursor-pointer"
+                        >
+                          {isPlaying ? (
+                            <>
+                              <Pause className="h-3 w-3" />
+                              <span>Pause</span>
+                            </>
+                          ) : (
+                            <>
+                              <Play className="h-3 w-3" />
+                              <span>Rejouer</span>
+                            </>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setShowTrackOnMap((v) => !v)}
+                          className={`inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold cursor-pointer ${
+                            showTrackOnMap
+                              ? 'border-primary/30 bg-primary/10 text-primary'
+                              : 'border-line bg-canvas-soft text-muted'
+                          }`}
+                        >
+                          {showTrackOnMap ? (
+                            <>
+                              <Eye className="h-3 w-3" />
+                              <span>Tracé visible</span>
+                            </>
+                          ) : (
+                            <>
+                              <EyeOff className="h-3 w-3" />
+                              <span>Tracé masqué</span>
+                            </>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleExportGpx}
+                          title="Exporter le trajet au format GPX"
+                          className="ms-auto inline-flex min-h-8 items-center gap-1 rounded-lg border border-line bg-canvas-soft px-2 text-[11px] font-semibold text-ink hover:bg-surface cursor-pointer"
+                        >
+                          <Download className="h-3 w-3" />
+                          <span>GPX</span>
+                        </button>
+                      </div>
+
+                      {trackData.points.length > 1 && (
+                        <div className="space-y-1">
+                          <input
+                            type="range"
+                            min={0}
+                            max={trackData.points.length - 1}
+                            value={Math.min(replayIndex, trackData.points.length - 1)}
+                            onChange={(e) => {
+                              setIsPlaying(false);
+                              setShowTrackOnMap(true);
+                              setReplayIndex(Number(e.target.value));
+                            }}
+                            aria-label="Curseur temporel du trajet GPS"
+                            className="w-full accent-primary cursor-pointer"
+                          />
+                          {(() => {
+                            const pt =
+                              trackData.points[
+                                Math.min(replayIndex, trackData.points.length - 1)
+                              ];
+                            if (!pt) return null;
+                            return (
+                              <div className="flex items-center justify-between text-[10px] text-muted font-mono-tabular">
+                                <span>
+                                  {new Date(pt.recordedAt).toLocaleTimeString('fr-DZ', {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    second: '2-digit',
+                                  })}
+                                </span>
+                                <span>
+                                  {pt.speedKmh.toFixed(1)} km/h · {pt.batteryLevel}% bat.
+                                </span>
+                                <span>
+                                  {Math.min(replayIndex + 1, trackData.points.length)}/
+                                  {trackData.points.length}
+                                </span>
+                              </div>
+                            );
+                          })()}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="py-2 text-center text-[11px] text-muted">
+                      Aucun point GPS enregistré pour cette journée.
+                    </div>
                   )}
                 </div>
               </div>

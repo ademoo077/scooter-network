@@ -11,8 +11,11 @@ import {
   AuditLogRecord,
   CirconscriptionId,
   EpicCode,
+  NotificationRecord,
   PhotoRecord,
   ReportNature,
+  RestoreBackupSummary,
+  ScooterGpsTrackResponse,
   ScooterTelemetrySnapshot,
   ScooterTelemetryUnit,
   SectionRecord,
@@ -946,4 +949,45 @@ export const api = {
       method: 'POST',
       json: { primaryId, duplicateIds },
     }),
+
+  // Real-time notifications
+  listNotifications: () =>
+    apiFetch<{ notifications: NotificationRecord[]; unreadCount: number }>(
+      '/api/notifications'
+    ),
+
+  markNotificationRead: (id: number) =>
+    apiFetch<{ ok: boolean }>(`/api/notifications/${id}/read`, {
+      method: 'POST',
+    }),
+
+  markAllNotificationsRead: () =>
+    apiFetch<{ ok: boolean }>('/api/notifications/read-all', {
+      method: 'POST',
+    }),
+
+  // GPS route history
+  getScooterGpsTracks: (userId: number, date?: string, limit?: number) => {
+    const qs = new URLSearchParams();
+    if (date) qs.set('date', date);
+    if (limit !== undefined) qs.set('limit', String(limit));
+    const q = qs.toString();
+    return apiFetch<ScooterGpsTrackResponse>(
+      `/api/telemetry/scooters/${userId}/tracks${q ? `?${q}` : ''}`
+    );
+  },
+
+  // Admin ZIP backup restore
+  restoreBackupZip: (file: File) => {
+    const form = new FormData();
+    form.append('backup', file);
+    return apiFetch<{ ok: boolean; summary: RestoreBackupSummary }>(
+      '/api/admin/restore',
+      {
+        method: 'POST',
+        body: form,
+      }
+    );
+  },
 };
+

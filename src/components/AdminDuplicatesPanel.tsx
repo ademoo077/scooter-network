@@ -155,28 +155,28 @@ export const AdminDuplicatesPanel: React.FC<AdminDuplicatesPanelProps> = ({
       )}
 
       {/* Detection criteria bar */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <section className="rounded-2xl border border-line bg-surface p-4 shadow-xs">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
-            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-              <GitMerge className="h-4 w-4 text-emerald-700" />
+            <h3 className="flex items-center gap-2 text-sm font-bold text-ink">
+              <GitMerge className="h-4 w-4 text-emerald" />
               <span>
                 Détection et fusion des doublons ({clusters.length} groupe
                 {clusters.length > 1 ? 's' : ''})
               </span>
             </h3>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-xs text-muted">
               Analyse de {scannedCount} signalement(s) · Même commune, même typologie, proximité GPS et fenêtre temporelle.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <label className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-semibold text-slate-700">
+          <div className="flex flex-wrap items-center gap-2 text-xs w-full lg:w-auto">
+            <label className="flex flex-1 sm:flex-initial items-center justify-between gap-1.5 rounded-xl border border-line bg-canvas-soft px-2.5 py-1.5 font-semibold text-ink">
               <span>Rayon GPS</span>
               <select
                 value={radiusMeters}
                 onChange={(e) => setRadiusMeters(Number(e.target.value))}
-                className="bg-transparent font-bold text-slate-900 focus:outline-none"
+                className="bg-transparent font-bold text-ink focus:outline-none"
               >
                 <option value={50}>50 m</option>
                 <option value={100}>100 m</option>
@@ -185,12 +185,12 @@ export const AdminDuplicatesPanel: React.FC<AdminDuplicatesPanelProps> = ({
               </select>
             </label>
 
-            <label className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-semibold text-slate-700">
+            <label className="flex flex-1 sm:flex-initial items-center justify-between gap-1.5 rounded-xl border border-line bg-canvas-soft px-2.5 py-1.5 font-semibold text-ink">
               <span>Écart max</span>
               <select
                 value={daysWindow}
                 onChange={(e) => setDaysWindow(Number(e.target.value))}
-                className="bg-transparent font-bold text-slate-900 focus:outline-none"
+                className="bg-transparent font-bold text-ink focus:outline-none"
               >
                 <option value={7}>7 jours</option>
                 <option value={14}>14 jours</option>
@@ -198,7 +198,7 @@ export const AdminDuplicatesPanel: React.FC<AdminDuplicatesPanelProps> = ({
               </select>
             </label>
 
-            <label className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-semibold text-slate-700 cursor-pointer">
+            <label className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line bg-canvas-soft px-2.5 py-1.5 font-semibold text-ink cursor-pointer">
               <input
                 type="checkbox"
                 checked={includeTreated}
@@ -212,7 +212,7 @@ export const AdminDuplicatesPanel: React.FC<AdminDuplicatesPanelProps> = ({
               type="button"
               onClick={() => void loadDuplicates()}
               disabled={loading}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-200 px-3 font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              className="inline-flex w-full sm:w-auto min-h-9 items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-3 font-semibold text-ink hover:bg-canvas-soft cursor-pointer"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
@@ -260,20 +260,20 @@ export const AdminDuplicatesPanel: React.FC<AdminDuplicatesPanelProps> = ({
                 key={cluster.clusterId}
                 className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
               >
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-900">
+                <div className="mb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-line pb-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-ink">
                       <span>{cluster.commune}</span>
-                      <span className="text-slate-300">·</span>
-                      <span className="text-slate-600 font-semibold">
+                      <span className="text-muted">·</span>
+                      <span className="text-muted font-semibold">
                         {circMeta?.label || cluster.circonscription}
                       </span>
-                      <span className="text-slate-300">·</span>
-                      <span className="text-emerald-800">
+                      <span className="text-muted">·</span>
+                      <span className="text-emerald">
                         {typeMeta?.labelFr || cluster.type}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
+                    <p className="mt-0.5 text-[11px] text-muted tabular-nums">
                       {cluster.items.length} signalements proches ·{' '}
                       {cluster.maxDistanceMeters !== null
                         ? `Distance max ${cluster.maxDistanceMeters} m`
@@ -286,7 +286,7 @@ export const AdminDuplicatesPanel: React.FC<AdminDuplicatesPanelProps> = ({
                     type="button"
                     disabled={isMerging || mergeCount === 0}
                     onClick={() => void handleMergeCluster(cluster)}
-                    className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
+                    className="inline-flex w-full sm:w-auto min-h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer shrink-0"
                   >
                     <GitMerge className="h-3.5 w-3.5" />
                     <span>
@@ -406,7 +406,7 @@ export const AdminDuplicatesPanel: React.FC<AdminDuplicatesPanelProps> = ({
                           </div>
                         </div>
 
-                        <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-2">
+                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-2">
                           <label className="inline-flex items-center gap-1.5 font-semibold text-slate-800 cursor-pointer">
                             <input
                               type="radio"

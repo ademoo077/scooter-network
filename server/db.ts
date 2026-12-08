@@ -226,7 +226,7 @@ export async function openDatabase(connectionString?: string): Promise<AppDataba
       db = pgDb;
     } catch (err) {
       console.warn(
-        '[AI Studio] PostgreSQL unavailable — falling back to in-memory database:',
+        '[DB] PostgreSQL unavailable — falling back to in-memory database:',
         err instanceof Error ? err.message : String(err)
       );
       await pgDb.close().catch(() => {});
@@ -234,7 +234,7 @@ export async function openDatabase(connectionString?: string): Promise<AppDataba
     }
   } else {
     console.warn(
-      '[AI Studio] DATABASE_URL not configured — using in-memory database (data resets on restart).'
+      '[DB] DATABASE_URL not configured — using in-memory database (data resets on restart).'
     );
     db = createMemoryDatabase();
   }

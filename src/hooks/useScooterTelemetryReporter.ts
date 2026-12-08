@@ -377,6 +377,14 @@ export function useScooterTelemetryReporter(
             window.dispatchEvent(
               new CustomEvent('wilaya:fleet-broadcast', { detail: msg })
             );
+          } else if (msg.type === 'notification:new' && msg.payload) {
+            window.dispatchEvent(
+              new CustomEvent('wilaya:notification-new', { detail: msg.payload })
+            );
+          } else if (msg.type === 'anomaly:changed' && msg.payload) {
+            window.dispatchEvent(
+              new CustomEvent('wilaya:anomaly-changed', { detail: msg.payload })
+            );
           }
         } catch {
           // ignore malformed messages

@@ -117,25 +117,25 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
           <button
             type="button"
             onClick={applyStrictPreset}
-            className="min-h-9 rounded-lg border border-line bg-canvas-soft px-3 text-xs font-semibold text-ink hover:bg-surface cursor-pointer"
+            className="flex-1 sm:flex-initial min-h-9 rounded-lg border border-line bg-canvas-soft px-3 text-xs font-semibold text-ink hover:bg-surface cursor-pointer"
           >
             Mode Contrôle Strict
           </button>
           <button
             type="button"
             onClick={applyFastFieldPreset}
-            className="min-h-9 rounded-lg border border-line bg-canvas-soft px-3 text-xs font-semibold text-ink hover:bg-surface cursor-pointer"
+            className="flex-1 sm:flex-initial min-h-9 rounded-lg border border-line bg-canvas-soft px-3 text-xs font-semibold text-ink hover:bg-surface cursor-pointer"
           >
             Mode Terrain Rapide
           </button>
           <button
             type="button"
             onClick={() => onChange({ ...DEFAULT_PRESET })}
-            className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-line bg-canvas-soft px-3 text-xs font-semibold text-muted hover:text-ink cursor-pointer"
+            className="inline-flex min-h-9 items-center justify-center gap-1 rounded-lg border border-line bg-canvas-soft px-3 text-xs font-semibold text-muted hover:text-ink cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span>Défaut</span>
@@ -281,7 +281,7 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
             description="Active l'envoi continu batterie, vitesse et géolocalisation vers le poste Expert & Admin."
           />
 
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div className="rounded-xl border border-line bg-canvas-soft/60 p-3">
               <label className="mb-1 block text-[11px] font-semibold text-muted">
                 Cadence (sec)
@@ -348,7 +348,7 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
             <span>Délais SLA & Sécurité des sessions</span>
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div className="rounded-xl border border-line bg-canvas-soft/60 p-3">
               <label className="mb-1 block text-[11px] font-semibold text-muted">
                 Délai Critique (j)
@@ -407,7 +407,7 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="rounded-xl border border-line bg-canvas-soft/60 p-3">
               <label className="mb-1 block text-[11px] font-semibold text-muted">
                 Longueur min. mot de passe
@@ -453,7 +453,7 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
         <button
           type="submit"
           disabled={busy}
-          className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald px-5 text-xs font-bold text-white shadow-sm hover:brightness-110 disabled:opacity-50 cursor-pointer"
+          className="inline-flex w-full sm:w-auto min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald px-5 text-xs font-bold text-white shadow-sm hover:brightness-110 disabled:opacity-50 cursor-pointer"
         >
           <Save className="h-4 w-4" />
           <span>Enregistrer toutes les options</span>

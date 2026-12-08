@@ -194,13 +194,12 @@ Let's Encrypt vérifie le domaine via le port 80. S'il est bloqué :
 
 Utilisez **Cloudflare Tunnel** : gratuit, aucun port à ouvrir, donne une URL HTTPS publique
 (`https://...trycloudflare.com` ou votre domaine). Il faut laisser le PC allumé.
-Dites-moi si vous voulez que je prépare cette configuration.
 
 ### Réinitialiser le mot de passe admin
 
 Le mot de passe `ADMIN_INITIAL_PASSWORD` ne s'applique qu'à la **création** du premier admin.
 Pour le changer ensuite, connectez-vous puis utilisez le changement de mot de passe dans l'interface.
-En cas de blocage total, on peut réinitialiser via la base PostgreSQL (demandez-moi).
+En cas de blocage total, vous pouvez réinitialiser l'accès directement via la base PostgreSQL.
 
 ### Revenir à la pile de développement
 

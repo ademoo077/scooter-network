@@ -159,13 +159,13 @@ export const TaxonomyControlPanel: React.FC = () => {
   return (
     <div className="space-y-4">
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-start sm:justify-between gap-3">
+          <div className="min-w-0">
             <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#1d4ed8]">
               Référentiel métier
             </p>
             <h2 className="mt-1 flex items-center gap-2 text-lg font-black text-slate-900">
-              <Database className="h-5 w-5 text-[#1d4ed8]" />
+              <Database className="h-5 w-5 shrink-0 text-[#1d4ed8]" />
               Point de contrôle
             </h2>
             <p className="mt-1 max-w-3xl text-xs leading-relaxed text-slate-500">
@@ -178,7 +178,7 @@ export const TaxonomyControlPanel: React.FC = () => {
             type="button"
             onClick={() => void load()}
             disabled={loading || busy}
-            className={secondaryButton}
+            className={`${secondaryButton} w-full sm:w-auto shrink-0`}
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             Recharger
@@ -233,7 +233,7 @@ export const TaxonomyControlPanel: React.FC = () => {
       )}
 
       <div className="rounded-2xl border border-slate-200 bg-white p-2 shadow-xs">
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap">
           {[
             { id: 'groups' as const, label: 'Groupes', icon: Layers },
             { id: 'domains' as const, label: 'Domaines & types', icon: GitBranch },
@@ -250,7 +250,7 @@ export const TaxonomyControlPanel: React.FC = () => {
                   setTab(item.id);
                   setQuery('');
                 }}
-                className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-3.5 text-xs font-semibold transition ${
+                className={`inline-flex shrink-0 whitespace-nowrap min-h-10 items-center gap-2 rounded-xl px-3.5 text-xs font-semibold transition cursor-pointer ${
                   active
                     ? 'bg-[#1d4ed8] text-white shadow-sm'
                     : 'text-slate-600 hover:bg-slate-100'
@@ -412,12 +412,12 @@ function GroupsPanel({
             placeholder="النظافة والنفايات"
           />
         </div>
-        <div className="flex items-end gap-2">
+        <div className="flex flex-wrap items-end gap-2">
           <button
             type="button"
             onClick={() => void submit()}
             disabled={busy || !labelFr.trim() || !labelAr.trim()}
-            className={primaryButton}
+            className={`${primaryButton} w-full sm:w-auto`}
           >
             {editing === null ? (
               <CirclePlus className="h-4 w-4" />
@@ -427,7 +427,7 @@ function GroupsPanel({
             {editing === null ? 'Ajouter' : 'Enregistrer'}
           </button>
           {editing !== null && (
-            <button type="button" onClick={reset} className={secondaryButton}>
+            <button type="button" onClick={reset} className={`${secondaryButton} w-full sm:w-auto`}>
               Annuler
             </button>
           )}
@@ -697,12 +697,12 @@ function DomainsPanel({
             ))}
           </select>
         </div>
-        <div className="flex items-end gap-2 lg:col-span-3">
+        <div className="flex flex-wrap items-end gap-2 lg:col-span-3">
           <button
             type="button"
             onClick={() => void submit()}
             disabled={busy || !domaineAr.trim() || !macroType || !suggestedEpic}
-            className={primaryButton}
+            className={`${primaryButton} w-full sm:w-auto`}
           >
             {editing === null ? (
               <CirclePlus className="h-4 w-4" />
@@ -712,15 +712,15 @@ function DomainsPanel({
             {editing === null ? 'Ajouter le domaine' : 'Enregistrer'}
           </button>
           {editing !== null && (
-            <button type="button" onClick={reset} className={secondaryButton}>
+            <button type="button" onClick={reset} className={`${secondaryButton} w-full sm:w-auto`}>
               Annuler
             </button>
           )}
         </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[220px] flex-1">
+      <div className="mt-3 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
+        <div className="relative w-full min-w-0 sm:min-w-[220px] sm:flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
             className={`${inputClass} pl-9`}
@@ -755,19 +755,19 @@ function DomainsPanel({
                 <span className="inline-flex w-fit rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
                   {domain.ordre}
                 </span>
-                <div>
-                  <p dir="rtl" className="text-sm font-semibold text-slate-800">
+                <div className="min-w-0">
+                  <p dir="rtl" className="text-sm font-semibold text-slate-800 break-words">
                     {domain.domaineAr}
                   </p>
                   {domain.labelFr && (
-                    <p className="text-[11px] text-slate-500">{domain.labelFr}</p>
+                    <p className="text-[11px] text-slate-500 break-words">{domain.labelFr}</p>
                   )}
                 </div>
-                <span className="text-xs text-slate-600">
+                <span className="text-xs text-slate-600 min-w-0 break-words">
                   {group?.labelFr ?? `Groupe ${domain.groupeOrdre}`}
                 </span>
-                <div className="text-[11px] leading-relaxed text-slate-600">
-                  <p className="font-semibold text-slate-700">{type?.labelFr ?? domain.macroType}</p>
+                <div className="text-[11px] leading-relaxed text-slate-600 min-w-0">
+                  <p className="font-semibold text-slate-700 break-words">{type?.labelFr ?? domain.macroType}</p>
                   <p>{domain.suggestedEpic} · {domain.priority ?? 'normale'}</p>
                 </div>
                 <button
@@ -776,12 +776,12 @@ function DomainsPanel({
                     setSubDomainOrdre(domain.ordre);
                     resetSub();
                   }}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  className="inline-flex min-h-9 w-full lg:w-auto items-center justify-center lg:justify-start gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                 >
                   <ChevronRight className="h-3.5 w-3.5" />
                   {domain.types.length} type(s)
                 </button>
-                <div className="flex items-center gap-2 lg:justify-end">
+                <div className="flex items-center justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => startEdit(domain)}
@@ -864,12 +864,12 @@ function DomainsPanel({
                 placeholder="مفرغة عشوائية"
               />
             </div>
-            <div className="flex items-end gap-2">
+            <div className="flex flex-wrap items-end gap-2">
               <button
                 type="button"
                 onClick={() => void submitSub()}
                 disabled={busy || !subLabelAr.trim()}
-                className={primaryButton}
+                className={`${primaryButton} w-full sm:w-auto`}
               >
                 {subEditing === null ? (
                   <CirclePlus className="h-4 w-4" />
@@ -879,7 +879,7 @@ function DomainsPanel({
                 {subEditing === null ? 'Ajouter' : 'Enregistrer'}
               </button>
               {subEditing !== null && (
-                <button type="button" onClick={resetSub} className={secondaryButton}>
+                <button type="button" onClick={resetSub} className={`${secondaryButton} w-full sm:w-auto`}>
                   Annuler
                 </button>
               )}
@@ -892,15 +892,15 @@ function DomainsPanel({
                 key={subtype.ordre}
                 className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
               >
-                <div className="flex items-center gap-2">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                   <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">
                     {subtype.ordre}
                   </span>
-                  <span dir="rtl" className="text-sm text-slate-800">
+                  <span dir="rtl" className="text-sm text-slate-800 break-words">
                     {subtype.labelAr}
                   </span>
                   {subtype.labelFr && (
-                    <span className="text-[11px] text-slate-500">{subtype.labelFr}</span>
+                    <span className="text-[11px] text-slate-500 break-words">{subtype.labelFr}</span>
                   )}
                 </div>
                 <div className="flex gap-1.5">
@@ -1063,14 +1063,14 @@ function TypesPanel({
             />
           </div>
         </div>
-        <div className="flex items-end gap-2">
+        <div className="flex flex-wrap items-end gap-2">
           <button
             type="button"
             onClick={() => void submit()}
             disabled={
               busy || !id.trim() || !labelFr.trim() || !labelAr.trim()
             }
-            className={primaryButton}
+            className={`${primaryButton} w-full sm:w-auto`}
           >
             {editing === null ? (
               <CirclePlus className="h-4 w-4" />
@@ -1080,7 +1080,7 @@ function TypesPanel({
             {editing === null ? 'Ajouter' : 'Enregistrer'}
           </button>
           {editing !== null && (
-            <button type="button" onClick={reset} className={secondaryButton}>
+            <button type="button" onClick={reset} className={`${secondaryButton} w-full sm:w-auto`}>
               Annuler
             </button>
           )}
@@ -1330,7 +1330,7 @@ function EpicsPanel({
                 onChange={(e) => setAllowedCustom(e.target.value)}
                 placeholder="alger_centre, bab_ezzouar…"
               />
-              <p className="mt-1 text-[10px] text-slate-500">
+              <p className="mt-1 break-words text-[10px] text-slate-500">
                 IDs séparés par des virgules. Disponibles :{' '}
                 {CIRCONSCRIPTIONS.map((c) => c.id).join(', ')}
               </p>
@@ -1343,14 +1343,14 @@ function EpicsPanel({
             onChange={(e) => setNoteScope(e.target.value)}
           />
         </div>
-        <div className="flex items-end gap-2 lg:col-span-3">
+        <div className="flex flex-wrap items-end gap-2 lg:col-span-3">
           <button
             type="button"
             onClick={() => void submit()}
             disabled={
               busy || !code.trim() || !displayCode.trim() || !label.trim()
             }
-            className={primaryButton}
+            className={`${primaryButton} w-full sm:w-auto`}
           >
             {editing === null ? (
               <CirclePlus className="h-4 w-4" />
@@ -1360,7 +1360,7 @@ function EpicsPanel({
             {editing === null ? 'Ajouter l’EPIC' : 'Enregistrer'}
           </button>
           {editing !== null && (
-            <button type="button" onClick={reset} className={secondaryButton}>
+            <button type="button" onClick={reset} className={`${secondaryButton} w-full sm:w-auto`}>
               Annuler
             </button>
           )}

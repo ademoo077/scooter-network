@@ -299,7 +299,7 @@ export const AdminScooterFleetPanel: React.FC<AdminScooterFleetPanelProps> = ({
   return (
     <div className="space-y-5">
       {/* KPI Fleet Summary */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded-2xl border border-line bg-surface p-4">
           <div className="text-xs font-semibold text-muted">Flotte Scooters</div>
           <div className="mt-1 font-mono-tabular text-2xl font-extrabold text-ink">
@@ -353,8 +353,8 @@ export const AdminScooterFleetPanel: React.FC<AdminScooterFleetPanelProps> = ({
 
       {/* Controls & Filters */}
       <section className="rounded-2xl border border-line bg-surface p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="relative flex-1 min-w-[220px]">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5">
+          <div className="relative w-full sm:flex-1 sm:min-w-[200px]">
             <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
             <input
               type="search"
@@ -368,7 +368,7 @@ export const AdminScooterFleetPanel: React.FC<AdminScooterFleetPanelProps> = ({
           <select
             value={sectionFilter}
             onChange={(e) => setSectionFilter(e.target.value)}
-            className="min-h-10 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-ink"
+            className="w-full sm:w-auto min-h-10 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-ink"
           >
             <option value="all">Toutes les sections</option>
             {sections.map((s) => (
@@ -382,14 +382,14 @@ export const AdminScooterFleetPanel: React.FC<AdminScooterFleetPanelProps> = ({
             type="button"
             disabled={busy}
             onClick={() => void onPingFleet()}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-bold text-white hover:brightness-110 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            className="inline-flex w-full sm:w-auto min-h-10 items-center justify-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-bold text-white hover:brightness-110 disabled:opacity-50 cursor-pointer whitespace-nowrap"
           >
             <Radio className="h-3.5 w-3.5" />
             <span>Ping télémétrie flotte</span>
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap">
           {(
             [
               { id: 'all' as const, label: `Tous (${scooters.length})` },
@@ -409,7 +409,7 @@ export const AdminScooterFleetPanel: React.FC<AdminScooterFleetPanelProps> = ({
               key={tab.id}
               type="button"
               onClick={() => setFilter(tab.id)}
-              className={`min-h-9 rounded-lg px-3 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`shrink-0 min-h-9 rounded-lg px-3 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 filter === tab.id
                   ? 'bg-ink text-surface'
                   : 'bg-canvas-soft text-muted hover:text-ink'
@@ -571,8 +571,8 @@ export const AdminScooterFleetPanel: React.FC<AdminScooterFleetPanelProps> = ({
                 </div>
 
                 {/* Perimeter & Live GPS */}
-                <div className="flex items-center justify-between gap-2 text-xs text-muted">
-                  <p className="truncate">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+                  <p className="min-w-0 flex-1 truncate">
                     {assignments.length > 0
                       ? assignments.map((a) => a.commune).join(', ')
                       : 'Aucune commune affectée'}
@@ -686,14 +686,14 @@ export const AdminScooterFleetPanel: React.FC<AdminScooterFleetPanelProps> = ({
       {/* Edit Scooter Modal */}
       {editingUser && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-3 sm:p-4 backdrop-blur-xs"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setEditingUser(null);
           }}
         >
-          <div className="w-full max-w-md rounded-2xl border border-line bg-surface p-5 shadow-xl">
+          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-line bg-surface p-4 sm:p-5 shadow-xl">
             <div className="mb-3 flex items-center justify-between border-b border-line pb-3">
-              <h3 className="text-sm font-bold text-ink">
+              <h3 className="text-sm font-bold text-ink truncate">
                 Modifier le scooter @{editingUser.username}
               </h3>
               <button
@@ -732,7 +732,7 @@ export const AdminScooterFleetPanel: React.FC<AdminScooterFleetPanelProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="mb-1 block font-semibold text-ink">
                     Section
@@ -779,18 +779,18 @@ export const AdminScooterFleetPanel: React.FC<AdminScooterFleetPanelProps> = ({
                 </span>
               </label>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setEditingUser(null)}
-                  className="min-h-10 rounded-xl border border-line px-4 font-semibold text-ink hover:bg-canvas-soft cursor-pointer"
+                  className="w-full sm:w-auto min-h-10 rounded-xl border border-line px-4 font-semibold text-ink hover:bg-canvas-soft cursor-pointer"
                 >
                   Annuler
                 </button>
                 <button
                   type="submit"
                   disabled={editBusy}
-                  className="min-h-10 rounded-xl bg-emerald px-4 font-bold text-white hover:brightness-110 disabled:opacity-50 cursor-pointer"
+                  className="w-full sm:w-auto min-h-10 rounded-xl bg-emerald px-4 font-bold text-white hover:brightness-110 disabled:opacity-50 cursor-pointer"
                 >
                   Enregistrer
                 </button>
@@ -803,13 +803,13 @@ export const AdminScooterFleetPanel: React.FC<AdminScooterFleetPanelProps> = ({
       {/* Dispatch / Assign Open Anomalies Modal */}
       {dispatchUser && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-3 sm:p-4 backdrop-blur-xs"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setDispatchUser(null);
           }}
         >
-          <div className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-2xl border border-line bg-surface shadow-xl">
-            <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
+          <div className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-xl">
+            <div className="flex items-center justify-between border-b border-line px-4 py-3 sm:px-5 sm:py-3.5">
               <div>
                 <h3 className="text-sm font-bold text-ink">
                   Dossiers du secteur — {dispatchUser.fullName}
@@ -888,16 +888,16 @@ export const AdminScooterFleetPanel: React.FC<AdminScooterFleetPanelProps> = ({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-t border-line px-4 py-3 sm:px-5">
               <span className="text-xs text-muted">
                 {selectedAnomalyIds.size} sélectionné(s)
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
                 <button
                   type="button"
                   disabled={dispatchBusy || selectedAnomalyIds.size === 0}
                   onClick={() => void handleBulkDispatch(false)}
-                  className="min-h-10 rounded-xl border border-line px-3.5 text-xs font-semibold text-ink hover:bg-canvas-soft disabled:opacity-45 cursor-pointer"
+                  className="w-full sm:w-auto min-h-10 rounded-xl border border-line px-3.5 text-xs font-semibold text-ink hover:bg-canvas-soft disabled:opacity-45 cursor-pointer"
                 >
                   Retirer l&apos;assignation
                 </button>
@@ -905,7 +905,7 @@ export const AdminScooterFleetPanel: React.FC<AdminScooterFleetPanelProps> = ({
                   type="button"
                   disabled={dispatchBusy || selectedAnomalyIds.size === 0}
                   onClick={() => void handleBulkDispatch(true)}
-                  className="min-h-10 rounded-xl bg-emerald px-4 text-xs font-bold text-white hover:brightness-110 disabled:opacity-45 cursor-pointer"
+                  className="w-full sm:w-auto min-h-10 rounded-xl bg-emerald px-4 text-xs font-bold text-white hover:brightness-110 disabled:opacity-45 cursor-pointer"
                 >
                   Assigner à {dispatchUser.fullName}
                 </button>
