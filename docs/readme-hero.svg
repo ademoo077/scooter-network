@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="Env Réseaux — Wilaya d'Alger (16)">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#041434" />
+      <stop offset="52%" stop-color="#0b3a8f" />
+      <stop offset="100%" stop-color="#0f766e" />
+    </linearGradient>
+    <linearGradient id="glowLine" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#5eead4" stop-opacity="0" />
+      <stop offset="45%" stop-color="#5eead4" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#93c5fd" stop-opacity="0.2" />
+    </linearGradient>
+    <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse">
+      <path d="M 36 0 L 0 0 0 36" fill="none" stroke="#ffffff" stroke-opacity="0.06" stroke-width="1" />
+    </pattern>
+    <radialGradient id="orbGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#2dd4bf" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#2dd4bf" stop-opacity="0" />
+    </radialGradient>
+    <clipPath id="cardClip">
+      <rect x="0" y="0" width="1200" height="320" rx="22" ry="22" />
+    </clipPath>
+    <style>
+      .title { font: 800 42px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #ffffff; letter-spacing: -0.02em; }
+      .subtitle { font: 500 17px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #dbeafe; }
+      .eyebrow { font: 700 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #5eead4; letter-spacing: 0.14em; }
+      .chipText { font: 600 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #f0f9ff; }
+      .kpiNum { font: 800 24px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #ffffff; }
+      .kpiLabel { font: 600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #bfdbfe; letter-spacing: 0.06em; }
+      @keyframes floatSlow {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(-6px); }
+      }
+      @keyframes dashFlow {
+        0% { stroke-dashoffset: 480; }
+        100% { stroke-dashoffset: 0; }
+      }
+      .floatCard { animation: floatSlow 5.5s ease-in-out infinite; }
+      .spark { stroke-dasharray: 480; animation: dashFlow 3.6s ease-out infinite alternate; }
+    </style>
+  </defs>
+
+  <g clip-path="url(#cardClip)">
+    <rect width="1200" height="320" fill="url(#bgGrad)" />
+    <rect width="1200" height="320" fill="url(#grid)" />
+
+    <!-- Ambient glow orbs -->
+    <circle cx="960" cy="120" r="240" fill="url(#orbGlow)" />
+    <circle cx="160" cy="290" r="180" fill="url(#orbGlow)" opacity="0.5" />
+
+    <!-- Radar pulse in background -->
+    <g transform="translate(990, 145)">
+      <circle cx="0" cy="0" r="28" fill="none" stroke="#5eead4" stroke-opacity="0.45" stroke-width="1.5">
+        <animate attributeName="r" values="24;135" dur="4s" repeatCount="indefinite" />
+        <animate attributeName="stroke-opacity" values="0.6;0" dur="4s" repeatCount="indefinite" />
+      </circle>
+      <circle cx="0" cy="0" r="28" fill="none" stroke="#93c5fd" stroke-opacity="0.4" stroke-width="1.5">
+        <animate attributeName="r" values="24;135" dur="4s" begin="2s" repeatCount="indefinite" />
+        <animate attributeName="stroke-opacity" values="0.5;0" dur="4s" begin="2s" repeatCount="indefinite" />
+      </circle>
+      <circle cx="0" cy="0" r="95" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-dasharray="4 6" />
+      <circle cx="0" cy="0" r="55" fill="none" stroke="#ffffff" stroke-opacity="0.16" />
+      <circle cx="0" cy="0" r="6" fill="#5eead4" />
+    </g>
+
+    <!-- Live pill -->
+    <g transform="translate(56, 44)">
+      <rect x="0" y="0" width="328" height="28" rx="14" fill="#ffffff" fill-opacity="0.1" stroke="#5eead4" stroke-opacity="0.45" />
+      <circle cx="18" cy="14" r="4.5" fill="#5eead4">
+        <animate attributeName="opacity" values="1;0.25;1" dur="1.6s" repeatCount="indefinite" />
+      </circle>
+      <text x="32" y="18.5" class="eyebrow">WILAYA D'ALGER (16) · PLATEFORME TEMPS RÉEL</text>
+    </g>
+
+    <!-- Main Title & Subtitle -->
+    <text x="56" y="122" class="title">Env Réseaux · Supervision &amp; Scooters</text>
+    <text x="56" y="154" class="subtitle">Suivi environnemental, cartographie satellite, tournée PWA hors-ligne et synthèse IA hebdomadaire</text>
+
+    <!-- Feature Chips -->
+    <g transform="translate(56, 184)">
+      <rect x="0" y="0" width="166" height="32" rx="10" fill="#ffffff" fill-opacity="0.12" stroke="#ffffff" stroke-opacity="0.2" />
+      <text x="16" y="20.5" class="chipText">🛰️ Satellite + Plan OSM</text>
+
+      <rect x="178" y="0" width="154" height="32" rx="10" fill="#ffffff" fill-opacity="0.12" stroke="#ffffff" stroke-opacity="0.2" />
+      <text x="194" y="20.5" class="chipText">🛵 PWA Hors-Ligne</text>
+
+      <rect x="344" y="0" width="168" height="32" rx="10" fill="#ffffff" fill-opacity="0.12" stroke="#ffffff" stroke-opacity="0.2" />
+      <text x="360" y="20.5" class="chipText">📊 Exports A4/A5/PDF</text>
+
+      <rect x="524" y="0" width="156" height="32" rx="10" fill="#ffffff" fill-opacity="0.12" stroke="#ffffff" stroke-opacity="0.2" />
+      <text x="540" y="20.5" class="chipText">✨ Synthèse Gemini</text>
+    </g>
+
+    <!-- Animated Sparkline Curve -->
+    <path d="M 56 276 Q 210 245, 360 268 T 660 248 T 940 256 T 1144 224" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="2" />
+    <path d="M 56 276 Q 210 245, 360 268 T 660 248 T 940 256 T 1144 224" fill="none" stroke="url(#glowLine)" stroke-width="3" class="spark" />
+
+    <!-- Floating KPI Summary Card -->
+    <g class="floatCard" transform="translate(830, 62)">
+      <rect x="0" y="0" width="316" height="176" rx="18" fill="#061635" fill-opacity="0.72" stroke="#ffffff" stroke-opacity="0.22" />
+      <text x="22" y="34" class="eyebrow">COUVERTURE TERRITORIALE</text>
+
+      <g transform="translate(22, 56)">
+        <rect x="0" y="0" width="84" height="58" rx="10" fill="#ffffff" fill-opacity="0.08" />
+        <text x="14" y="30" class="kpiNum">14</text>
+        <text x="14" y="47" class="kpiLabel">DAÏRAS / CA</text>
+
+        <rect x="94" y="0" width="84" height="58" rx="10" fill="#ffffff" fill-opacity="0.08" />
+        <text x="108" y="30" class="kpiNum">57</text>
+        <text x="108" y="47" class="kpiLabel">COMMUNES</text>
+
+        <rect x="188" y="0" width="84" height="58" rx="10" fill="#5eead4" fill-opacity="0.16" stroke="#5eead4" stroke-opacity="0.35" />
+        <text x="201" y="30" class="kpiNum">3</text>
+        <text x="201" y="47" class="kpiLabel">RÔLES RBAC</text>
+      </g>
+
+      <text x="22" y="142" class="kpiLabel">WEBMAP · WEBSOCKET · POSTGRESQL / MÉMOIRE</text>
+      <rect x="22" y="152" width="272" height="6" rx="3" fill="#ffffff" fill-opacity="0.12" />
+      <rect x="22" y="152" width="190" height="6" rx="3" fill="#5eead4">
+        <animate attributeName="width" values="110;250;190;260;110" dur="6s" repeatCount="indefinite" />
+      </rect>
+    </g>
+  </g>
+</svg>

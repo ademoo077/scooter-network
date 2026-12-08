@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 100" width="1200" height="100" role="img" aria-label="Env Réseaux — Wilaya d'Alger">
+  <defs>
+    <linearGradient id="waveGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0b3a8f" />
+      <stop offset="50%" stop-color="#1d4ed8" />
+      <stop offset="100%" stop-color="#0f766e" />
+    </linearGradient>
+    <style>
+      .footTxt { font: 600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #ffffff; opacity: 0.9; }
+    </style>
+  </defs>
+
+  <path fill="url(#waveGrad)" fill-opacity="0.35">
+    <animate attributeName="d" dur="7s" repeatCount="indefinite" values="
+      M0,45 C300,90 900,0 1200,45 L1200,100 L0,100 Z;
+      M0,55 C360,5 840,95 1200,40 L1200,100 L0,100 Z;
+      M0,45 C300,90 900,0 1200,45 L1200,100 L0,100 Z" />
+  </path>
+
+  <path fill="url(#waveGrad)">
+    <animate attributeName="d" dur="5.5s" repeatCount="indefinite" values="
+      M0,58 C320,18 880,92 1200,52 L1200,100 L0,100 Z;
+      M0,46 C340,88 860,14 1200,58 L1200,100 L0,100 Z;
+      M0,58 C320,18 880,92 1200,52 L1200,100 L0,100 Z" />
+  </path>
+
+  <text x="600" y="82" text-anchor="middle" class="footTxt">
+    Cellule Technique de Numérisation · Wilaya d'Alger (16) — Licence Apache 2.0
+  </text>
+</svg>
