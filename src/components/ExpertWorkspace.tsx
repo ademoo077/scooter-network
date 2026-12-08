@@ -19,7 +19,10 @@ import {
   ScooterTelemetryUnit,
   WeekId,
 } from '../types/anomaly';
-import { ExpertTelemetryPanel } from './ExpertTelemetryPanel';
+import {
+  ExpertTelemetryPanel,
+  type TrackReplayState,
+} from './ExpertTelemetryPanel';
 import { AnomalyModalPrefill } from './NewAnomalyModal';
 import { FieldTreatmentModal } from './FieldTreatmentModal';
 import { OsMapMarker } from './OsMap';
@@ -73,6 +76,7 @@ export const ExpertWorkspace: React.FC<ExpertWorkspaceProps> = ({
 
   const [fleetSnapshot, setFleetSnapshot] =
     useState<ScooterTelemetrySnapshot | null>(null);
+  const [trackReplay, setTrackReplay] = useState<TrackReplayState | null>(null);
   const [focusedPoint, setFocusedPoint] = useState<{
     lat: number;
     lng: number;
@@ -132,22 +136,69 @@ export const ExpertWorkspace: React.FC<ExpertWorkspaceProps> = ({
     return counts;
   }, [scopedAnomalies]);
 
+  const activeRoutePoints = useMemo(() => {
+    if (!trackReplay?.visible || trackReplay.points.length < 2) return undefined;
+    return trackReplay.points.map((pt) => ({ lat: pt.lat, lng: pt.lng }));
+  }, [trackReplay]);
+
   const scooterMapMarkers = useMemo<OsMapMarker[]>(() => {
-    if (!fleetSnapshot) return [];
-    return fleetSnapshot.units
-      .filter((u) => u.coordinates !== null)
-      .map((u) => ({
-        id: `scooter-${u.userId}`,
-        lat: u.coordinates!.lat,
-        lng: u.coordinates!.lng,
-        label: `Scooter ${u.fullName} · ${u.batteryLevel}% · ${u.avgSpeedKmh.toFixed(1)} km/h${
-          u.gpsAccuracyM ? ` · GPS ±${u.gpsAccuracyM} m` : ''
-        }`,
-        color: u.connectionState === 'offline' ? 'amber' : 'blue',
-        badge: 'S',
-        iconUrl: SCOOTER_LOGO_SRC,
-      }));
-  }, [fleetSnapshot]);
+    const markers: OsMapMarker[] = [];
+    if (fleetSnapshot) {
+      for (const u of fleetSnapshot.units) {
+        if (!u.coordinates) continue;
+        markers.push({
+          id: `scooter-${u.userId}`,
+          lat: u.coordinates.lat,
+          lng: u.coordinates.lng,
+          label: `Scooter ${u.fullName} · ${u.batteryLevel}% · ${u.avgSpeedKmh.toFixed(1)} km/h${
+            u.gpsAccuracyM ? ` · GPS ±${u.gpsAccuracyM} m` : ''
+          }`,
+          color: u.connectionState === 'offline' ? 'amber' : 'blue',
+          badge: 'S',
+          iconUrl: SCOOTER_LOGO_SRC,
+        });
+      }
+    }
+
+    if (trackReplay?.visible && trackReplay.points.length > 0) {
+      const first = trackReplay.points[0];
+      const last = trackReplay.points[trackReplay.points.length - 1];
+      markers.push({
+        id: `track-start-${trackReplay.userId}`,
+        lat: first.lat,
+        lng: first.lng,
+        label: `Départ trajet · ${trackReplay.scooterName} (${new Date(first.recordedAt).toLocaleTimeString('fr-DZ', { hour: '2-digit', minute: '2-digit' })})`,
+        color: 'teal',
+        badge: 'D',
+      });
+      if (trackReplay.points.length > 1) {
+        markers.push({
+          id: `track-end-${trackReplay.userId}`,
+          lat: last.lat,
+          lng: last.lng,
+          label: `Fin trajet · ${trackReplay.scooterName} (${new Date(last.recordedAt).toLocaleTimeString('fr-DZ', { hour: '2-digit', minute: '2-digit' })})`,
+          color: 'red',
+          badge: 'F',
+        });
+      }
+      if (
+        trackReplay.activeIndex !== null &&
+        trackReplay.points[trackReplay.activeIndex]
+      ) {
+        const cur = trackReplay.points[trackReplay.activeIndex];
+        markers.push({
+          id: `track-cursor-${trackReplay.userId}`,
+          lat: cur.lat,
+          lng: cur.lng,
+          label: `Relecture · ${trackReplay.scooterName} · ${new Date(cur.recordedAt).toLocaleTimeString('fr-DZ', { hour: '2-digit', minute: '2-digit', second: '2-digit' })} · ${cur.speedKmh.toFixed(1)} km/h`,
+          color: 'blue',
+          badge: '▶',
+        });
+      }
+    }
+
+    return markers;
+  }, [fleetSnapshot, trackReplay]);
 
   const stats = useMemo(() => {
     const total = scopedAnomalies.length;
@@ -219,14 +270,14 @@ export const ExpertWorkspace: React.FC<ExpertWorkspaceProps> = ({
   return (
     <div className="space-y-5">
       {/* Hero Banner with high-contrast white typography */}
-      <section className="ui-hero relative overflow-hidden rounded-[var(--radius-card)] p-5 sm:p-6 text-white shadow-3">
+      <section className="ui-hero relative overflow-hidden rounded-[var(--radius-card)] p-4 sm:p-6 text-white shadow-3">
         <div className="pointer-events-none absolute -end-16 -top-20 h-56 w-56 rounded-full bg-white/10 blur-3xl" />
         <div className="relative flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-start gap-3">
+          <div className="flex min-w-0 items-start gap-3">
             <WilayaLogo size="md" className="hidden sm:inline-flex mt-0.5 ring-white/30" />
-            <div>
+            <div className="min-w-0">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-white/75">
-                <Compass className="h-3.5 w-3.5" />
+                <Compass className="h-3.5 w-3.5 shrink-0" />
                 <span>Nav Expert · Supervision terrain &amp; télémétrie</span>
               </div>
               <h2 className="mt-1 font-display text-xl font-extrabold tracking-tight text-white sm:text-2xl">
@@ -242,7 +293,7 @@ export const ExpertWorkspace: React.FC<ExpertWorkspaceProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full lg:w-auto flex-wrap items-center gap-2">
             <div
               className="inline-flex items-center gap-1 rounded-[var(--radius-control)] border border-white/20 bg-white/10 p-1 backdrop-blur-xs"
               role="group"
@@ -287,7 +338,7 @@ export const ExpertWorkspace: React.FC<ExpertWorkspaceProps> = ({
             <button
               type="button"
               onClick={() => onOpenNewWithLocation({})}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-control)] bg-white px-3.5 text-xs font-bold text-primary-solid shadow-sm hover:bg-white/90 cursor-pointer whitespace-nowrap"
+              className="inline-flex w-full sm:w-auto justify-center min-h-9 items-center gap-1.5 rounded-[var(--radius-control)] bg-white px-3.5 text-xs font-bold text-primary-solid shadow-sm hover:bg-white/90 cursor-pointer whitespace-nowrap"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Nouveau signalement</span>
@@ -295,7 +346,7 @@ export const ExpertWorkspace: React.FC<ExpertWorkspaceProps> = ({
           </div>
         </div>
 
-        <div className="relative mt-3 flex flex-wrap items-center gap-4 border-t border-white/15 pt-2.5 text-[11px] text-white/75">
+        <div className="relative mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-white/15 pt-2.5 text-[11px] text-white/75">
           <span className="inline-flex items-center gap-1.5 font-medium">
             <Layers3 className="h-3.5 w-3.5 text-white/90" />
             CARTO + Esri · OpenStreetMap Alger (16)
@@ -392,6 +443,7 @@ export const ExpertWorkspace: React.FC<ExpertWorkspaceProps> = ({
         onSnapshotChange={setFleetSnapshot}
         onFocusScooter={handleFocusScooter}
         onFilterByScooter={handleFilterByScooter}
+        onTrackReplayChange={setTrackReplay}
         openCountByUserId={openCountByUserId}
       />
 
@@ -408,6 +460,7 @@ export const ExpertWorkspace: React.FC<ExpertWorkspaceProps> = ({
             focusedAnomalyId={focusedId}
             onClearFocusedAnomaly={() => setFocusedId(null)}
             extraMarkers={scooterMapMarkers}
+            routePoints={activeRoutePoints}
             focusedPoint={focusedPoint}
             onToggleStatus={onToggleStatus}
             onAssignCoordinates={onAssignCoordinates}
@@ -415,7 +468,7 @@ export const ExpertWorkspace: React.FC<ExpertWorkspaceProps> = ({
           />
         </div>
 
-        <Card ref={queueSectionRef} className="space-y-3">
+        <Card ref={queueSectionRef} className="min-w-0 space-y-3">
           <div className="flex items-start justify-between gap-2">
             <div>
               <h3 className="flex items-center gap-1.5 text-sm font-extrabold text-ink">
@@ -464,7 +517,7 @@ export const ExpertWorkspace: React.FC<ExpertWorkspaceProps> = ({
               />
             </div>
 
-            <div className="flex flex-wrap gap-1">
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar sm:flex-wrap">
               {(
                 [
                   { id: 'incomplete', label: 'À compléter' },
@@ -478,7 +531,7 @@ export const ExpertWorkspace: React.FC<ExpertWorkspaceProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setQueueFilter(tab.id)}
-                  className={`rounded-md border px-2 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                  className={`shrink-0 whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-semibold transition cursor-pointer ${
                     queueFilter === tab.id
                       ? 'border-primary bg-primary text-white'
                       : 'border-line bg-canvas-soft text-muted hover:text-ink'

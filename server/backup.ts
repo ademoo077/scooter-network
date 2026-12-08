@@ -2,29 +2,340 @@ import 'dotenv/config';
 import fs from 'fs';
 import JSZip from 'jszip';
 import path from 'path';
+import { z } from 'zod';
 import { getServerConfig } from './config';
-import { openDatabase, type AppDatabase } from './db';
+import { openDatabase, type AppDatabase, type QueryableDb } from './db';
+import { detectImageMimeFromMagicBytes } from './photos';
+
+const CORE_BACKUP_TABLES = [
+  'sections',
+  'users',
+  'assignments',
+  'assignment_proposals',
+  'social_pages',
+  'anomalies',
+  'photos',
+  'anomaly_events',
+  'audit_log',
+  'app_settings',
+] as const;
+
+const EXTENDED_BACKUP_TABLES = [
+  'taxonomy_types',
+  'taxonomy_epics',
+  'taxonomy_groups',
+  'taxonomy_domains',
+  'taxonomy_subtypes',
+  'fleet_broadcasts',
+  'scooter_gps_tracks',
+  'notifications',
+] as const;
+
+const ALL_BACKUP_TABLES = [...CORE_BACKUP_TABLES, ...EXTENDED_BACKUP_TABLES] as const;
+
+interface TableSpec {
+  columns: readonly string[];
+  jsonbCols?: ReadonlySet<string>;
+  hasSerialId?: boolean;
+}
+
+const TABLE_SPECS: Record<string, TableSpec> = {
+  sections: {
+    columns: ['id', 'name', 'name_ar', 'created_at'],
+    hasSerialId: true,
+  },
+  users: {
+    columns: [
+      'id',
+      'username',
+      'password_hash',
+      'full_name',
+      'role',
+      'section_id',
+      'phone',
+      'must_change_password',
+      'active',
+      'created_at',
+      'updated_at',
+    ],
+    hasSerialId: true,
+  },
+  assignments: {
+    columns: [
+      'id',
+      'user_id',
+      'circonscription_id',
+      'commune',
+      'is_primary',
+      'active_from',
+      'active_to',
+      'assigned_by',
+      'reason',
+    ],
+    hasSerialId: true,
+  },
+  assignment_proposals: {
+    columns: [
+      'id',
+      'section_id',
+      'user_id',
+      'proposed_by',
+      'status',
+      'communes_json',
+      'reason',
+      'admin_note',
+      'created_at',
+      'resolved_at',
+    ],
+    hasSerialId: true,
+  },
+  social_pages: {
+    columns: [
+      'id',
+      'name',
+      'handle',
+      'platform',
+      'page_url',
+      'circonscription',
+      'commune',
+      'focus',
+      'active',
+      'created_at',
+      'source_project',
+    ],
+  },
+  anomalies: {
+    columns: [
+      'id',
+      'reference',
+      'week',
+      'circonscription',
+      'commune',
+      'type',
+      'groupe_ordre',
+      'domaine_ordre',
+      'domaine_ar',
+      'sub_type_ordre',
+      'sub_type_ar',
+      'priority',
+      'epic',
+      'status',
+      'reported_at',
+      'resolved_at',
+      'location',
+      'notes',
+      'lat',
+      'lng',
+      'place_id',
+      'origin',
+      'report_nature',
+      'source_page_id',
+      'source_platform',
+      'source_url',
+      'photo_before_legacy',
+      'photo_after_legacy',
+      'created_by',
+      'assigned_to',
+      'treated_by',
+      'validation_status',
+      'validated_by',
+      'validation_comment',
+      'source_project',
+      'deleted_at',
+      'created_at',
+      'updated_at',
+    ],
+  },
+  photos: {
+    columns: [
+      'id',
+      'anomaly_id',
+      'kind',
+      'file_path',
+      'mime',
+      'size',
+      'taken_at',
+      'exif_lat',
+      'exif_lng',
+      'uploaded_by',
+      'uploaded_at',
+    ],
+    hasSerialId: true,
+  },
+  anomaly_events: {
+    columns: [
+      'id',
+      'anomaly_id',
+      'user_id',
+      'event',
+      'from_value',
+      'to_value',
+      'comment',
+      'created_at',
+    ],
+    hasSerialId: true,
+  },
+  audit_log: {
+    columns: [
+      'id',
+      'user_id',
+      'action',
+      'entity',
+      'entity_id',
+      'details_json',
+      'ip',
+      'created_at',
+    ],
+    hasSerialId: true,
+  },
+  app_settings: {
+    columns: ['key', 'value_json', 'updated_at'],
+  },
+  taxonomy_types: {
+    columns: [
+      'id',
+      'label_fr',
+      'label_ar',
+      'short_label_ar',
+      'color',
+      'active',
+      'created_at',
+      'updated_at',
+    ],
+  },
+  taxonomy_epics: {
+    columns: [
+      'code',
+      'display_code',
+      'label',
+      'full_name',
+      'missions_ar',
+      'missions_fr',
+      'scope_ar',
+      'scope_fr',
+      'allowed_circonscriptions',
+      'active',
+      'created_at',
+      'updated_at',
+    ],
+    jsonbCols: new Set(['missions_ar', 'missions_fr', 'allowed_circonscriptions']),
+  },
+  taxonomy_groups: {
+    columns: ['ordre', 'label_fr', 'label_ar', 'active', 'created_at', 'updated_at'],
+  },
+  taxonomy_domains: {
+    columns: [
+      'ordre',
+      'group_ordre',
+      'label_ar',
+      'label_fr',
+      'priority',
+      'active',
+      'created_at',
+      'updated_at',
+    ],
+  },
+  taxonomy_subtypes: {
+    columns: [
+      'ordre',
+      'domain_ordre',
+      'label_ar',
+      'label_fr',
+      'type_id',
+      'epic_code',
+      'active',
+      'created_at',
+      'updated_at',
+    ],
+  },
+  fleet_broadcasts: {
+    columns: [
+      'id',
+      'title',
+      'message',
+      'priority',
+      'target_type',
+      'target_section_id',
+      'target_circonscription',
+      'active',
+      'expires_at',
+      'created_by',
+      'created_at',
+    ],
+    hasSerialId: true,
+  },
+  scooter_gps_tracks: {
+    columns: [
+      'id',
+      'user_id',
+      'lat',
+      'lng',
+      'speed_kmh',
+      'accuracy_m',
+      'battery_level',
+      'recorded_at',
+    ],
+    hasSerialId: true,
+  },
+  notifications: {
+    columns: [
+      'id',
+      'user_id',
+      'kind',
+      'title',
+      'body',
+      'severity',
+      'entity_type',
+      'entity_id',
+      'link_tab',
+      'read_at',
+      'created_at',
+    ],
+    hasSerialId: true,
+  },
+};
+
+const MAX_ZIP_ENTRIES = 10_000;
+const MAX_TOTAL_UNCOMPRESSED_BYTES = 250 * 1024 * 1024;
+const MAX_SINGLE_FILE_BYTES = 50 * 1024 * 1024;
+
+const dumpSchema = z
+  .object({
+    sections: z.array(z.record(z.string(), z.unknown())),
+    users: z.array(z.record(z.string(), z.unknown())).min(1),
+    anomalies: z.array(z.record(z.string(), z.unknown())),
+  })
+  .passthrough();
+
+export class BackupRestoreError extends Error {
+  public readonly code: string;
+  public readonly status: number;
+
+  constructor(code: string, message: string, status = 400) {
+    super(message);
+    this.code = code;
+    this.status = status;
+  }
+}
+
+export interface RestoreBackupSummary {
+  sections: number;
+  users: number;
+  anomalies: number;
+  photos: number;
+  gpsTracks: number;
+  notifications: number;
+  uploadedFiles: number;
+}
 
 export async function createBackupZipBuffer(
   db: AppDatabase,
   uploadDir: string
 ): Promise<Buffer> {
   const zip = new JSZip();
-  const tables = [
-    'sections',
-    'users',
-    'assignments',
-    'assignment_proposals',
-    'social_pages',
-    'anomalies',
-    'photos',
-    'anomaly_events',
-    'audit_log',
-    'app_settings',
-  ];
 
   const snapshot: Record<string, unknown[]> = {};
-  for (const tbl of tables) {
+  for (const tbl of ALL_BACKUP_TABLES) {
     snapshot[tbl] = await db.all(`SELECT * FROM ${tbl}`);
   }
 
@@ -35,7 +346,7 @@ export async function createBackupZipBuffer(
       {
         createdAt: new Date().toISOString(),
         engine: 'postgresql',
-        version: 2,
+        version: 3,
       },
       null,
       2
@@ -58,6 +369,345 @@ export async function createBackupZipBuffer(
     compression: 'DEFLATE',
     compressionOptions: { level: 6 },
   });
+}
+
+async function insertRestoredTableRows(
+  tx: QueryableDb,
+  tableName: string,
+  rows: Record<string, unknown>[]
+): Promise<number> {
+  const spec = TABLE_SPECS[tableName];
+  if (!spec || rows.length === 0) return 0;
+
+  let inserted = 0;
+  for (const rawRow of rows) {
+    if (!rawRow || typeof rawRow !== 'object') continue;
+    const presentCols = spec.columns.filter((c) => rawRow[c] !== undefined);
+    if (presentCols.length === 0) continue;
+
+    const placeholders = presentCols.map((col, idx) =>
+      spec.jsonbCols?.has(col) ? `$${idx + 1}::jsonb` : `$${idx + 1}`
+    );
+    const values = presentCols.map((col) => {
+      const v = rawRow[col];
+      if (v === undefined) return null;
+      if (spec.jsonbCols?.has(col)) {
+        return typeof v === 'string' ? v : JSON.stringify(v);
+      }
+      return v;
+    });
+
+    await tx.run(
+      `INSERT INTO ${tableName} (${presentCols.join(', ')}) VALUES (${placeholders.join(', ')})`,
+      values
+    );
+    inserted++;
+  }
+  return inserted;
+}
+
+export async function restoreBackupFromZipBuffer(
+  db: AppDatabase,
+  uploadDir: string,
+  zipBuffer: Buffer,
+  options?: { preserveSessionUserId?: number }
+): Promise<RestoreBackupSummary> {
+  let zip: JSZip;
+  try {
+    zip = await JSZip.loadAsync(zipBuffer);
+  } catch {
+    throw new BackupRestoreError(
+      'INVALID_BACKUP_ARCHIVE',
+      'Archive ZIP invalide ou corrompue.'
+    );
+  }
+
+  const entryList = Object.values(zip.files);
+  if (entryList.length === 0 || entryList.length > MAX_ZIP_ENTRIES) {
+    throw new BackupRestoreError(
+      'INVALID_BACKUP_ARCHIVE',
+      'Archive ZIP vide ou dépassant le nombre maximal d’entrées autorisées.'
+    );
+  }
+
+  const dumpEntry = zip.file('wilaya-postgres-dump.json');
+  if (!dumpEntry || dumpEntry.dir) {
+    throw new BackupRestoreError(
+      'MISSING_BACKUP_DUMP',
+      'Fichier wilaya-postgres-dump.json introuvable dans l’archive.'
+    );
+  }
+
+  let totalUncompressed = 0;
+  const dumpBuffer = await dumpEntry.async('nodebuffer');
+  totalUncompressed += dumpBuffer.length;
+  if (
+    dumpBuffer.length > MAX_SINGLE_FILE_BYTES ||
+    totalUncompressed > MAX_TOTAL_UNCOMPRESSED_BYTES
+  ) {
+    throw new BackupRestoreError(
+      'BACKUP_TOO_LARGE',
+      'Le contenu décompressé de la sauvegarde dépasse la limite autorisée.'
+    );
+  }
+
+  let rawDump: unknown;
+  try {
+    rawDump = JSON.parse(dumpBuffer.toString('utf8'));
+  } catch {
+    throw new BackupRestoreError(
+      'INVALID_BACKUP_JSON',
+      'Le fichier wilaya-postgres-dump.json contient un JSON invalide.'
+    );
+  }
+
+  const parsedDump = dumpSchema.safeParse(rawDump);
+  if (!parsedDump.success) {
+    throw new BackupRestoreError(
+      'INVALID_BACKUP_SCHEMA',
+      'Structure de sauvegarde incompatible (sections, users ou anomalies manquants).'
+    );
+  }
+
+  const snapshot = parsedDump.data as Record<string, unknown>;
+  const hasActiveAdmin = parsedDump.data.users.some(
+    (u) => u && u.role === 'admin' && Number(u.active ?? 1) === 1
+  );
+  if (!hasActiveAdmin) {
+    throw new BackupRestoreError(
+      'MISSING_ADMIN_IN_BACKUP',
+      'La sauvegarde doit contenir au moins un compte administrateur actif.'
+    );
+  }
+
+  // Validate and stage uploaded image entries strictly before touching DB
+  const resolvedUploadBase = path.resolve(uploadDir);
+  const stagedUploads: { filename: string; absPath: string; buffer: Buffer }[] = [];
+
+  for (const entry of entryList) {
+    if (entry.dir) continue;
+    const normalized = entry.name.replace(/\\/g, '/');
+    if (normalized.includes('..') || normalized.startsWith('/')) {
+      throw new BackupRestoreError(
+        'UNSAFE_ARCHIVE_PATH',
+        `Chemin non sécurisé détecté dans l’archive : ${entry.name}`
+      );
+    }
+    if (
+      normalized === 'wilaya-postgres-dump.json' ||
+      normalized === 'backup-meta.json'
+    ) {
+      continue;
+    }
+    if (!normalized.startsWith('uploads/')) {
+      throw new BackupRestoreError(
+        'UNSAFE_ARCHIVE_PATH',
+        `Entrée non autorisée dans l’archive : ${entry.name}`
+      );
+    }
+
+    const relName = normalized.slice('uploads/'.length);
+    if (!relName || relName.includes('/') || relName.includes('\0')) {
+      throw new BackupRestoreError(
+        'UNSAFE_UPLOAD_ENTRY',
+        `Fichier upload invalide dans l’archive : ${entry.name}`
+      );
+    }
+    if (relName !== path.basename(relName)) {
+      throw new BackupRestoreError(
+        'UNSAFE_UPLOAD_ENTRY',
+        `Nom de fichier upload invalide : ${relName}`
+      );
+    }
+
+    const buf = await entry.async('nodebuffer');
+    totalUncompressed += buf.length;
+    if (
+      buf.length > MAX_SINGLE_FILE_BYTES ||
+      totalUncompressed > MAX_TOTAL_UNCOMPRESSED_BYTES
+    ) {
+      throw new BackupRestoreError(
+        'BACKUP_TOO_LARGE',
+        'Volume total des fichiers décompressés supérieur à 250 Mo.'
+      );
+    }
+
+    if (!detectImageMimeFromMagicBytes(buf)) {
+      throw new BackupRestoreError(
+        'INVALID_BACKUP_IMAGE',
+        `Fichier image corrompu ou format non autorisé dans uploads/ : ${relName}`
+      );
+    }
+
+    const absPath = path.resolve(resolvedUploadBase, relName);
+    if (!absPath.startsWith(resolvedUploadBase + path.sep)) {
+      throw new BackupRestoreError(
+        'UNSAFE_UPLOAD_ENTRY',
+        `Chemin de destination invalide : ${relName}`
+      );
+    }
+
+    stagedUploads.push({ filename: relName, absPath, buffer: buf });
+  }
+
+  const getRows = (tbl: string): Record<string, unknown>[] | null => {
+    const val = snapshot[tbl];
+    return Array.isArray(val) ? (val as Record<string, unknown>[]) : null;
+  };
+
+  // Delete order respects foreign keys (children before parents)
+  const deleteOrder = [
+    'notifications',
+    'scooter_gps_tracks',
+    'scooter_telemetry',
+    'fleet_broadcasts',
+    'anomaly_events',
+    'photos',
+    'anomalies',
+    'social_pages',
+    'assignment_proposals',
+    'assignments',
+    'audit_log',
+    'app_settings',
+    'users',
+    'sections',
+  ];
+  const taxonomyDeleteOrder = [
+    'taxonomy_subtypes',
+    'taxonomy_domains',
+    'taxonomy_groups',
+    'taxonomy_epics',
+    'taxonomy_types',
+  ];
+
+  const hasAnyTaxonomyInDump = taxonomyDeleteOrder.some((t) => getRows(t) !== null);
+
+  const counts: RestoreBackupSummary = {
+    sections: 0,
+    users: 0,
+    anomalies: 0,
+    photos: 0,
+    gpsTracks: 0,
+    notifications: 0,
+    uploadedFiles: stagedUploads.length,
+  };
+
+  await db.transaction(async (tx) => {
+    let preservedSessions: {
+      jti: string;
+      user_id: number;
+      expires_at: Date | string;
+      revoked_at: Date | string | null;
+    }[] = [];
+    if (options?.preserveSessionUserId) {
+      preservedSessions = await tx.all<{
+        jti: string;
+        user_id: number;
+        expires_at: Date | string;
+        revoked_at: Date | string | null;
+      }>(
+        'SELECT jti, user_id, expires_at, revoked_at FROM sessions WHERE user_id = $1 AND revoked_at IS NULL',
+        [options.preserveSessionUserId]
+      );
+    }
+
+    await tx.run('DELETE FROM sessions');
+
+    for (const tbl of deleteOrder) {
+      await tx.run(`DELETE FROM ${tbl}`);
+    }
+    if (hasAnyTaxonomyInDump) {
+      for (const tbl of taxonomyDeleteOrder) {
+        await tx.run(`DELETE FROM ${tbl}`);
+      }
+    }
+
+    // Insert order: parents before children
+    const taxonomyInsertOrder = [
+      'taxonomy_types',
+      'taxonomy_epics',
+      'taxonomy_groups',
+      'taxonomy_domains',
+      'taxonomy_subtypes',
+    ];
+    if (hasAnyTaxonomyInDump) {
+      for (const tbl of taxonomyInsertOrder) {
+        const rows = getRows(tbl);
+        if (rows) {
+          await insertRestoredTableRows(tx, tbl, rows);
+        }
+      }
+    }
+
+    const coreAndExtendedInsertOrder = [
+      'sections',
+      'users',
+      'assignments',
+      'assignment_proposals',
+      'social_pages',
+      'anomalies',
+      'photos',
+      'anomaly_events',
+      'audit_log',
+      'app_settings',
+      'fleet_broadcasts',
+      'scooter_gps_tracks',
+      'notifications',
+    ];
+
+    for (const tbl of coreAndExtendedInsertOrder) {
+      const rows = getRows(tbl);
+      if (!rows) continue;
+      const inserted = await insertRestoredTableRows(tx, tbl, rows);
+      if (tbl === 'sections') counts.sections = inserted;
+      else if (tbl === 'users') counts.users = inserted;
+      else if (tbl === 'anomalies') counts.anomalies = inserted;
+      else if (tbl === 'photos') counts.photos = inserted;
+      else if (tbl === 'scooter_gps_tracks') counts.gpsTracks = inserted;
+      else if (tbl === 'notifications') counts.notifications = inserted;
+    }
+
+    // Restore preserved admin session only if that user still exists and is active after restore
+    if (options?.preserveSessionUserId && preservedSessions.length > 0) {
+      const preservedUser = await tx.get<{ id: number; active: number }>(
+        'SELECT id, active FROM users WHERE id = $1',
+        [options.preserveSessionUserId]
+      );
+      if (preservedUser && preservedUser.active === 1) {
+        for (const sess of preservedSessions) {
+          await tx.run(
+            `INSERT INTO sessions (jti, user_id, expires_at, revoked_at)
+             VALUES ($1, $2, $3, $4)`,
+            [sess.jti, sess.user_id, sess.expires_at, sess.revoked_at]
+          );
+        }
+      }
+    }
+
+    // Resync PostgreSQL SERIAL sequences after explicit ID inserts
+    if (db.pool) {
+      for (const [tbl, spec] of Object.entries(TABLE_SPECS)) {
+        if (!spec.hasSerialId) continue;
+        await tx.run(
+          `SELECT setval(
+             pg_get_serial_sequence($1, 'id'),
+             COALESCE((SELECT MAX(id) FROM ${tbl}), 1),
+             EXISTS (SELECT 1 FROM ${tbl})
+           )`,
+          [tbl]
+        );
+      }
+    }
+  });
+
+  if (stagedUploads.length > 0) {
+    fs.mkdirSync(resolvedUploadBase, { recursive: true });
+    for (const item of stagedUploads) {
+      fs.writeFileSync(item.absPath, item.buffer);
+    }
+  }
+
+  return counts;
 }
 
 async function runCliBackup() {

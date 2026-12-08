@@ -27,8 +27,7 @@ interface ScooterLogoProps {
   alt?: string;
 }
 
-export const SCOOTER_LOGO_SRC =
-  '/assets/aistudio/053a8185-9356-4249-95c0-fa39a2f24c67_836ac0ca.jpg';
+export const SCOOTER_LOGO_SRC = '/assets/scooter-badge.jpg';
 
 export const ScooterLogo: React.FC<ScooterLogoProps> = ({
   size = 'sm',

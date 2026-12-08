@@ -617,3 +617,58 @@ export interface DuplicateClusterRecord {
   items: AnomalyRecord[];
 }
 
+export type NotificationSeverity = 'urgent' | 'warning' | 'info' | 'success';
+
+export interface NotificationRecord {
+  id: number;
+  userId: number;
+  kind: string;
+  title: string;
+  body: string;
+  severity: NotificationSeverity;
+  entityType: string | null;
+  entityId: string | null;
+  linkTab: string | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface ScooterGpsTrackPoint {
+  id: number;
+  lat: number;
+  lng: number;
+  speedKmh: number;
+  accuracyM: number | null;
+  batteryLevel: number;
+  recordedAt: string;
+}
+
+export interface ScooterGpsTrackStats {
+  totalDistanceKm: number;
+  pointCount: number;
+  maxSpeedKmh: number;
+  avgSpeedKmh: number;
+  durationMinutes: number;
+  startedAt: string | null;
+  endedAt: string | null;
+}
+
+export interface ScooterGpsTrackResponse {
+  userId: number;
+  scooterName: string;
+  date: string;
+  points: ScooterGpsTrackPoint[];
+  stats: ScooterGpsTrackStats;
+}
+
+export interface RestoreBackupSummary {
+  sections: number;
+  users: number;
+  anomalies: number;
+  photos: number;
+  gpsTracks: number;
+  notifications: number;
+  uploadedFiles: number;
+}
+
+

@@ -14,11 +14,11 @@ async function importData() {
 
   const socialCsvPath = path.resolve(
     process.cwd(),
-    'public/assets/aistudio/reseaux-sociaux_75feb8ce.csv'
+    'server/data/reseaux-sociaux.csv'
   );
   const anomaliesCsvPath = path.resolve(
     process.cwd(),
-    'public/assets/aistudio/anomalies_9093c2ed.csv'
+    'server/data/anomalies.csv'
   );
 
   const socialRows = parseSemicolonCsv(fs.readFileSync(socialCsvPath, 'utf-8'));

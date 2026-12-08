@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { Router } from 'express';
+import multer from 'multer';
 import { z } from 'zod';
 import { writeAuditLog } from '../audit';
 import {
@@ -11,7 +12,11 @@ import {
   revokeUserSessions,
   validatePasswordStrength,
 } from '../auth';
-import { createBackupZipBuffer } from '../backup';
+import {
+  BackupRestoreError,
+  createBackupZipBuffer,
+  restoreBackupFromZipBuffer,
+} from '../backup';
 import { getServerConfig } from '../config';
 import {
   asyncHandler,
@@ -21,6 +26,10 @@ import {
   toIsoNullable,
   type AppDatabase,
 } from '../db';
+import {
+  createAndPushNotifications,
+  resolveScopedRecipients,
+} from '../notifications';
 import { saveDataUrlAsPhotoFile } from '../photos';
 import {
   ALL_CIRCONSCRIPTION_IDS,
@@ -1330,6 +1339,21 @@ export function createAdminRouter(
         ip: getClientIp(req),
       });
 
+      const admins = await resolveScopedRecipients(db, {
+        includeAdmins: true,
+        excludeUserId: chef.id,
+      });
+      await createAndPushNotifications(db, telemetryHub, {
+        userIds: admins,
+        kind: 'proposal_created',
+        title: `Proposition d’affectation · Section`,
+        body: `${chef.fullName} propose ${parsed.data.communes.length} commune(s) : ${parsed.data.reason}`,
+        severity: 'info',
+        entityType: 'assignment_proposal',
+        entityId: String(inserted!.id),
+        linkTab: 'admin',
+      });
+
       res.status(201).json({ id: inserted!.id });
     })
   );
@@ -1405,6 +1429,11 @@ export function createAdminRouter(
         }
       });
 
+      const proposalDetail = await db.get<{ proposed_by: number; user_id: number }>(
+        'SELECT proposed_by, user_id FROM assignment_proposals WHERE id = $1',
+        [proposalId]
+      );
+
       await writeAuditLog(db, {
         userId: req.authUser!.id,
         action: `PROPOSAL_${parsed.data.decision.toUpperCase()}`,
@@ -1412,6 +1441,34 @@ export function createAdminRouter(
         entityId: proposalId,
         ip: getClientIp(req),
       });
+
+      if (proposalDetail) {
+        const recipients = await resolveScopedRecipients(db, {
+          userIds:
+            parsed.data.decision === 'approved'
+              ? [proposalDetail.proposed_by, proposalDetail.user_id]
+              : [proposalDetail.proposed_by],
+          excludeUserId: req.authUser!.id,
+        });
+        await createAndPushNotifications(db, telemetryHub, {
+          userIds: recipients,
+          kind:
+            parsed.data.decision === 'approved'
+              ? 'proposal_approved'
+              : 'proposal_rejected',
+          title:
+            parsed.data.decision === 'approved'
+              ? 'Proposition d’affectation approuvée'
+              : 'Proposition d’affectation refusée',
+          body: parsed.data.adminNote
+            ? parsed.data.adminNote
+            : proposal.reason,
+          severity: parsed.data.decision === 'approved' ? 'success' : 'warning',
+          entityType: 'assignment_proposal',
+          entityId: String(proposalId),
+          linkTab: 'chef',
+        });
+      }
 
       res.json({ ok: true });
     })
@@ -1622,6 +1679,22 @@ export function createAdminRouter(
         ip: getClientIp(req),
       });
 
+      if (assignedTo !== null && updatedCount > 0 && assignedTo !== req.authUser!.id) {
+        await createAndPushNotifications(db, telemetryHub, {
+          userIds: [assignedTo],
+          kind: 'anomaly_assigned',
+          title: `${updatedCount} dossier(s) assigné(s)`,
+          body: `${updatedCount} signalement(s) vous ont été affectés pour intervention.`,
+          severity: 'info',
+          entityType: 'anomaly',
+          entityId: anomalyIds[0] ?? null,
+          linkTab: 'scooter',
+        });
+      }
+      if (updatedCount > 0) {
+        telemetryHub?.broadcastAnomalyEvent('bulk_assigned', { assignedTo });
+      }
+
       res.json({ ok: true, updatedCount });
     })
   );
@@ -1647,6 +1720,55 @@ export function createAdminRouter(
         `attachment; filename="wilaya-backup-${stamp}.zip"`
       );
       res.send(buffer);
+    })
+  );
+
+  const restoreUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 100 * 1024 * 1024 },
+  });
+
+  // Restore full ZIP backup (admin only)
+  router.post(
+    '/admin/restore',
+    requireAuth,
+    requireRole('admin'),
+    restoreUpload.single('backup'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.file || req.file.buffer.length === 0) {
+        res.status(400).json({
+          code: 'BACKUP_FILE_MISSING',
+          error: 'Aucun fichier archive ZIP fourni.',
+        });
+        return;
+      }
+
+      try {
+        const summary = await restoreBackupFromZipBuffer(
+          db,
+          getServerConfig().uploadDir,
+          req.file.buffer,
+          { preserveSessionUserId: req.authUser!.id }
+        );
+        telemetryHub?.resetCaches();
+        await writeAuditLog(db, {
+          userId: req.authUser!.id,
+          action: 'RESTORE_BACKUP',
+          entity: 'backup',
+          details: summary as unknown as Record<string, unknown>,
+          ip: getClientIp(req),
+        });
+        res.json({ ok: true, summary });
+      } catch (err) {
+        if (err instanceof BackupRestoreError) {
+          res.status(err.status).json({
+            code: err.code,
+            error: err.message,
+          });
+          return;
+        }
+        throw err;
+      }
     })
   );
 
@@ -2075,6 +2197,30 @@ export function createAdminRouter(
       });
 
       telemetryHub?.notifyFleetBroadcast('fleet:broadcast', broadcast);
+
+      const broadcastRecipients = await resolveScopedRecipients(db, {
+        includeScooters: true,
+        includeChefs: true,
+        sectionId: broadcast.targetType === 'section' ? broadcast.targetSectionId : null,
+        circonscription:
+          broadcast.targetType === 'circonscription'
+            ? broadcast.targetCirconscription
+            : null,
+        excludeUserId: req.authUser!.id,
+      });
+      await createAndPushNotifications(db, telemetryHub, {
+        userIds: broadcastRecipients,
+        kind: 'fleet_broadcast',
+        title:
+          broadcast.priority === 'urgent'
+            ? `Consigne urgente · ${broadcast.title}`
+            : `Consigne flotte · ${broadcast.title}`,
+        body: broadcast.message,
+        severity: broadcast.priority === 'urgent' ? 'urgent' : 'info',
+        entityType: 'fleet_broadcast',
+        entityId: String(broadcast.id),
+        linkTab: 'scooter',
+      });
 
       res.status(201).json({ broadcast });
     })

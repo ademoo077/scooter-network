@@ -523,4 +523,43 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 8,
+    name: '008_gps_tracks_and_notifications',
+    up: async (db) => {
+      await db.exec(`
+        CREATE TABLE IF NOT EXISTS scooter_gps_tracks (
+          id SERIAL PRIMARY KEY,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          lat DOUBLE PRECISION NOT NULL,
+          lng DOUBLE PRECISION NOT NULL,
+          speed_kmh DOUBLE PRECISION NOT NULL DEFAULT 0,
+          accuracy_m DOUBLE PRECISION,
+          battery_level INTEGER NOT NULL DEFAULT 100,
+          recorded_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_scooter_gps_tracks_user_time
+          ON scooter_gps_tracks(user_id, recorded_at DESC);
+
+        CREATE TABLE IF NOT EXISTS notifications (
+          id SERIAL PRIMARY KEY,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL,
+          title TEXT NOT NULL,
+          body TEXT NOT NULL,
+          severity TEXT NOT NULL DEFAULT 'info' CHECK (severity IN ('urgent', 'warning', 'info', 'success')),
+          entity_type TEXT,
+          entity_id TEXT,
+          link_tab TEXT,
+          read_at TIMESTAMPTZ,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_notifications_user_unread
+          ON notifications(user_id, read_at, id DESC);
+      `);
+    },
+  },
 ];
+

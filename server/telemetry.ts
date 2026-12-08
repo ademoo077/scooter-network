@@ -100,6 +100,29 @@ const STALE_SWEEP_INTERVAL_MS = 15_000;
 const META_CACHE_TTL_MS = 15_000;
 const WS_PING_INTERVAL_MS = 30_000;
 const WS_PATH = '/api/telemetry/ws';
+const GPS_TRACK_MIN_DISTANCE_M = 15;
+const GPS_TRACK_MIN_INTERVAL_MS = 30_000;
+const TELEMETRY_ALERT_COOLDOWN_MS = 15 * 60_000;
+
+export function haversineDistanceMeters(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6_371_000;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) *
+      Math.cos(toRad(lat2)) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
 
 interface CachedScooterMeta {
   userId: number;
@@ -222,6 +245,11 @@ export class TelemetryHub {
   private readonly gpsMetaByUser = new Map<number, DeviceGpsMeta>();
   private readonly unitCache = new Map<number, ScooterTelemetryUnit>();
   private readonly userMetaCache = new Map<number, CachedScooterMeta>();
+  private readonly lastSavedTrackByUser = new Map<
+    number,
+    { lat: number; lng: number; savedAtMs: number }
+  >();
+  private readonly alertCooldownByKey = new Map<string, number>();
   private readonly scooterSockets = new Map<number, Set<WebSocket>>();
   private readonly dashboardClients = new Set<DashboardSocketClient>();
   private readonly wsAlive = new WeakMap<WebSocket, boolean>();
@@ -887,9 +915,216 @@ export class TelemetryHub {
       history: nextHistory,
     };
 
+    // Persist GPS point for real-time route history replay (throttled per scooter)
+    if (
+      source === 'device' &&
+      hasValidLat &&
+      hasValidLng &&
+      !(Math.abs(lat!) < 0.0001 && Math.abs(lng!) < 0.0001)
+    ) {
+      const nowMs = Date.now();
+      const prevTrack = this.lastSavedTrackByUser.get(userId);
+      const movedMeters = prevTrack
+        ? haversineDistanceMeters(prevTrack.lat, prevTrack.lng, lat!, lng!)
+        : Infinity;
+      const elapsedMs = prevTrack ? nowMs - prevTrack.savedAtMs : Infinity;
+      if (
+        !prevTrack ||
+        movedMeters >= GPS_TRACK_MIN_DISTANCE_M ||
+        elapsedMs >= GPS_TRACK_MIN_INTERVAL_MS
+      ) {
+        this.lastSavedTrackByUser.set(userId, {
+          lat: lat!,
+          lng: lng!,
+          savedAtMs: nowMs,
+        });
+        await this.db.run(
+          `INSERT INTO scooter_gps_tracks (user_id, lat, lng, speed_kmh, accuracy_m, battery_level, recorded_at)
+           VALUES ($1, $2, $3, $4, $5, $6, now())`,
+          [userId, lat!, lng!, currentSpeedKmh, nextGpsAccuracy, batteryLevel]
+        );
+      }
+    }
+
+    // Emit low-battery or overspeed alerts (15-min cooldown per alert type & unit)
+    if (source === 'device') {
+      if (batteryLevel < 20 && !isCharging) {
+        await this.emitTelemetryAlertIfDue(
+          userId,
+          'telemetry_low_battery',
+          `Batterie faible · ${meta.fullName}`,
+          `Niveau batterie critique (${batteryLevel}%) sur le scooter ${meta.fullName}. Recharge recommandée.`,
+          'warning',
+          meta.sectionId
+        );
+      }
+      if (currentSpeedKmh > 65) {
+        await this.emitTelemetryAlertIfDue(
+          userId,
+          'telemetry_overspeed',
+          `Vitesse élevée · ${meta.fullName}`,
+          `Vitesse détectée à ${currentSpeedKmh} km/h pour ${meta.fullName}.`,
+          'urgent',
+          meta.sectionId
+        );
+      }
+    }
+
     this.unitCache.set(userId, updatedUnit);
     this.broadcastUnitUpdateFromCache(updatedUnit);
     return updatedUnit;
+  }
+
+  private async emitTelemetryAlertIfDue(
+    scooterUserId: number,
+    kind: 'telemetry_low_battery' | 'telemetry_overspeed',
+    title: string,
+    body: string,
+    severity: 'warning' | 'urgent',
+    sectionId: number | null
+  ): Promise<void> {
+    const key = `${scooterUserId}:${kind}`;
+    const nowMs = Date.now();
+    const lastSent = this.alertCooldownByKey.get(key) ?? 0;
+    if (nowMs - lastSent < TELEMETRY_ALERT_COOLDOWN_MS) return;
+    this.alertCooldownByKey.set(key, nowMs);
+
+    try {
+      const activeUsers = await this.db.all<{
+        id: number;
+        role: string;
+        section_id: number | null;
+      }>('SELECT id, role, section_id FROM users WHERE active = 1');
+      const recipients = new Set<number>([scooterUserId]);
+      for (const u of activeUsers) {
+        if (u.role === 'admin') recipients.add(u.id);
+        if (
+          u.role === 'chef_section' &&
+          sectionId !== null &&
+          u.section_id === sectionId
+        ) {
+          recipients.add(u.id);
+        }
+      }
+
+      for (const recipientId of recipients) {
+        const row = await this.db.get<{
+          id: number;
+          user_id: number;
+          kind: string;
+          title: string;
+          body: string;
+          severity: 'urgent' | 'warning' | 'info' | 'success';
+          entity_type: string | null;
+          entity_id: string | null;
+          link_tab: string | null;
+          read_at: Date | string | null;
+          created_at: Date | string;
+        }>(
+          `INSERT INTO notifications (
+             user_id, kind, title, body, severity, entity_type, entity_id, link_tab
+           ) VALUES ($1, $2, $3, $4, $5, 'scooter', $6, 'expert')
+           RETURNING *`,
+          [recipientId, kind, title, body, severity, String(scooterUserId)]
+        );
+        if (row) {
+          this.sendToUser(recipientId, {
+            type: 'notification:new',
+            payload: {
+              id: row.id,
+              userId: row.user_id,
+              kind: row.kind,
+              title: row.title,
+              body: row.body,
+              severity: row.severity,
+              entityType: row.entity_type,
+              entityId: row.entity_id,
+              linkTab: row.link_tab,
+              readAt: row.read_at ? toIso(row.read_at) : null,
+              createdAt: toIso(row.created_at),
+            },
+          });
+        }
+      }
+    } catch {
+      // ignore non-critical alert logging error
+    }
+  }
+
+  sendToUser(userId: number, event: { type: string; payload: unknown }): void {
+    const serialized = JSON.stringify(event);
+    const scooterSet = this.scooterSockets.get(userId);
+    if (scooterSet) {
+      for (const ws of scooterSet) {
+        if (ws.readyState === WebSocket.OPEN) {
+          try {
+            ws.send(serialized);
+          } catch {
+            // ignore transient closed socket
+          }
+        }
+      }
+    }
+    for (const client of this.dashboardClients) {
+      if (client.user.userId === userId && client.ws.readyState === WebSocket.OPEN) {
+        try {
+          client.ws.send(serialized);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
+  broadcastAnomalyEvent(
+    action: 'created' | 'updated' | 'status' | 'validated' | 'deleted' | 'bulk_assigned',
+    info: {
+      anomalyId?: string;
+      circonscription?: string;
+      commune?: string;
+      assignedTo?: number | null;
+    }
+  ): void {
+    const serialized = JSON.stringify({
+      type: 'anomaly:changed',
+      payload: {
+        action,
+        anomalyId: info.anomalyId ?? null,
+        circonscription: info.circonscription ?? null,
+        commune: info.commune ?? null,
+        assignedTo: info.assignedTo ?? null,
+        ts: new Date().toISOString(),
+      },
+    });
+    for (const client of this.dashboardClients) {
+      if (client.ws.readyState === WebSocket.OPEN) {
+        try {
+          client.ws.send(serialized);
+        } catch {
+          // ignore
+        }
+      }
+    }
+    for (const sockets of this.scooterSockets.values()) {
+      for (const ws of sockets) {
+        if (ws.readyState === WebSocket.OPEN) {
+          try {
+            ws.send(serialized);
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+  }
+
+  resetCaches(): void {
+    this.historyByUser.clear();
+    this.gpsMetaByUser.clear();
+    this.unitCache.clear();
+    this.userMetaCache.clear();
+    this.lastSavedTrackByUser.clear();
+    this.alertCooldownByKey.clear();
   }
 
   async pingConnectedScooters(requestedByUserId: number): Promise<{

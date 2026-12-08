@@ -21,7 +21,6 @@ deploy.env.*
 *.db
 *.sqlite
 *.sqlite3
-.aistudio
 .gmp_cache
 backups
 reseux socieux app

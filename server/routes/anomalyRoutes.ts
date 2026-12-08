@@ -18,10 +18,15 @@ import {
   type QueryableDb,
 } from '../db';
 import {
+  createAndPushNotifications,
+  resolveScopedRecipients,
+} from '../notifications';
+import {
   processAndSavePhoto,
   resolveSafeUploadPath,
   saveDataUrlAsPhotoFile,
 } from '../photos';
+import type { TelemetryHub } from '../telemetry';
 import {
   ALL_CIRCONSCRIPTION_IDS,
   getCurrentWeekId,
@@ -406,7 +411,10 @@ const ANOMALY_SELECT = `
   LEFT JOIN users uv ON uv.id = a.validated_by
 `;
 
-export function createAnomalyRouter(db: AppDatabase): Router {
+export function createAnomalyRouter(
+  db: AppDatabase,
+  telemetryHub?: TelemetryHub
+): Router {
   const router = Router();
   const requireAuth = createAuthMiddleware(db);
   const upload = multer({
@@ -839,6 +847,43 @@ export function createAnomalyRouter(db: AppDatabase): Router {
         [id]
       ))!;
       const hydrated = await hydrateAnomalies(db, [createdRow]);
+
+      const notifRecipients = await resolveScopedRecipients(db, {
+        circonscription: d.circonscription,
+        commune: d.commune,
+        includeAdmins: d.priority === 'critique' || d.priority === 'haute' || user.role !== 'admin',
+        includeChefs: true,
+        includeScooters:
+          user.role !== 'scooter' &&
+          (d.priority === 'critique' || d.priority === 'haute'),
+        userIds: assignedTo ? [assignedTo] : [],
+        excludeUserId: user.id,
+      });
+      await createAndPushNotifications(db, telemetryHub, {
+        userIds: notifRecipients,
+        kind: d.priority === 'critique' ? 'anomaly_critical' : 'anomaly_created',
+        title:
+          d.priority === 'critique'
+            ? `Urgence critique · ${d.commune}`
+            : `Nouveau signalement · ${d.commune}`,
+        body: `${reference} — ${d.location} (${d.epic})`,
+        severity:
+          d.priority === 'critique'
+            ? 'urgent'
+            : d.priority === 'haute'
+              ? 'warning'
+              : 'info',
+        entityType: 'anomaly',
+        entityId: id,
+        linkTab: 'registry',
+      });
+      telemetryHub?.broadcastAnomalyEvent('created', {
+        anomalyId: id,
+        circonscription: d.circonscription,
+        commune: d.commune,
+        assignedTo,
+      });
+
       res.status(201).json({ anomaly: hydrated[0] });
     })
   );
@@ -997,6 +1042,31 @@ export function createAnomalyRouter(db: AppDatabase): Router {
         [row.id]
       ))!;
       const hydrated = await hydrateAnomalies(db, [updated]);
+
+      if (
+        d.assignedTo !== undefined &&
+        nextAssigned !== row.assigned_to &&
+        nextAssigned &&
+        nextAssigned !== req.authUser!.id
+      ) {
+        await createAndPushNotifications(db, telemetryHub, {
+          userIds: [nextAssigned],
+          kind: 'anomaly_assigned',
+          title: `Dossier assigné · ${nextCommune}`,
+          body: `${row.reference} — ${d.location ?? row.location ?? nextCommune}`,
+          severity: (d.priority ?? row.priority) === 'critique' ? 'urgent' : 'info',
+          entityType: 'anomaly',
+          entityId: row.id,
+          linkTab: 'scooter',
+        });
+      }
+      telemetryHub?.broadcastAnomalyEvent('updated', {
+        anomalyId: row.id,
+        circonscription: nextCirc,
+        commune: nextCommune,
+        assignedTo: nextAssigned,
+      });
+
       res.json({ anomaly: hydrated[0] });
     })
   );
@@ -1131,6 +1201,36 @@ export function createAnomalyRouter(db: AppDatabase): Router {
         [row.id]
       ))!;
       const hydrated = await hydrateAnomalies(db, [updated]);
+
+      if (nextStatus === 'treated' && row.status !== 'treated') {
+        const recipients = await resolveScopedRecipients(db, {
+          circonscription: row.circonscription,
+          commune: row.commune,
+          includeAdmins: true,
+          includeChefs: true,
+          excludeUserId: user.id,
+        });
+        await createAndPushNotifications(db, telemetryHub, {
+          userIds: recipients,
+          kind: 'anomaly_treated',
+          title:
+            validationStatus === 'en_attente'
+              ? `Validation requise · ${row.commune}`
+              : `Signalement clôturé · ${row.commune}`,
+          body: `${row.reference} traité par ${user.fullName}.`,
+          severity: validationStatus === 'en_attente' ? 'warning' : 'success',
+          entityType: 'anomaly',
+          entityId: row.id,
+          linkTab: validationStatus === 'en_attente' ? 'chef' : 'registry',
+        });
+      }
+      telemetryHub?.broadcastAnomalyEvent('status', {
+        anomalyId: row.id,
+        circonscription: row.circonscription,
+        commune: row.commune,
+        assignedTo: row.assigned_to,
+      });
+
       res.json({ anomaly: hydrated[0] });
     })
   );
@@ -1301,6 +1401,12 @@ export function createAnomalyRouter(db: AppDatabase): Router {
         [row.id]
       ))!;
       const hydrated = await hydrateAnomalies(db, [updated]);
+      telemetryHub?.broadcastAnomalyEvent('updated', {
+        anomalyId: row.id,
+        circonscription: row.circonscription,
+        commune: row.commune,
+        assignedTo: nextAssigned,
+      });
       res.json({ anomaly: hydrated[0] });
     })
   );
@@ -1552,6 +1658,34 @@ export function createAnomalyRouter(db: AppDatabase): Router {
         [row.id]
       ))!;
       const hydrated = await hydrateAnomalies(db, [updated]);
+
+      const targetAgents = await resolveScopedRecipients(db, {
+        userIds: [row.treated_by, row.assigned_to],
+        excludeUserId: req.authUser!.id,
+      });
+      await createAndPushNotifications(db, telemetryHub, {
+        userIds: targetAgents,
+        kind: decision === 'valide' ? 'anomaly_validated' : 'anomaly_rejected',
+        title:
+          decision === 'valide'
+            ? `Traitement validé · ${row.commune}`
+            : `Traitement rejeté · ${row.commune}`,
+        body:
+          decision === 'valide'
+            ? `${row.reference} validé par ${req.authUser!.fullName}.`
+            : `${row.reference} rejeté : ${comment ?? 'Correction demandée.'}`,
+        severity: decision === 'valide' ? 'success' : 'warning',
+        entityType: 'anomaly',
+        entityId: row.id,
+        linkTab: 'scooter',
+      });
+      telemetryHub?.broadcastAnomalyEvent('validated', {
+        anomalyId: row.id,
+        circonscription: row.circonscription,
+        commune: row.commune,
+        assignedTo: row.assigned_to,
+      });
+
       res.json({ anomaly: hydrated[0] });
     })
   );
@@ -1578,6 +1712,10 @@ export function createAnomalyRouter(db: AppDatabase): Router {
         entity: 'anomaly',
         entityId: String(req.params.id),
         ip: getClientIp(req),
+      });
+
+      telemetryHub?.broadcastAnomalyEvent('deleted', {
+        anomalyId: String(req.params.id),
       });
 
       res.json({ ok: true });

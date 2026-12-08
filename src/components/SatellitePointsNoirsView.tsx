@@ -65,6 +65,7 @@ interface SatellitePointsNoirsViewProps {
   focusedAnomalyId?: string | null;
   onClearFocusedAnomaly?: () => void;
   extraMarkers?: OsMapMarker[];
+  routePoints?: { lat: number; lng: number }[];
   focusedPoint?: { lat: number; lng: number; zoom?: number; seq: number } | null;
   embedded?: boolean;
   onToggleStatus: (id: string) => void;
@@ -91,6 +92,7 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
   focusedAnomalyId,
   onClearFocusedAnomaly,
   extraMarkers = [],
+  routePoints,
   focusedPoint = null,
   embedded = false,
   onToggleStatus,
@@ -913,6 +915,7 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
             minZoom={10}
             maxBounds={MAX_BOUNDS}
             markers={mapMarkers}
+            routePoints={routePoints}
             selectedMarkerId={selectedSpotKey}
             onMarkerClick={(marker) => {
               if (marker.id !== 'searched-place') setSelectedSpotKey(marker.id);

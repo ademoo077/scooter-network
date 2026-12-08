@@ -35,14 +35,14 @@ Plateforme opérationnelle développée pour la **Cellule Technique de Numérisa
   <tbody>
     <tr>
       <td align="center" valign="top">
-        <img src="public/assets/aistudio/image_69d24665.png" alt="Supervision Wilaya — Synthèse hebdomadaire, KPI et analyse narrative IA" width="100%" />
+        <img src="docs/screenshots/desktop-supervision.png" alt="Supervision Wilaya — Synthèse hebdomadaire, KPI et analyse narrative IA" width="100%" />
         <br />
         <sub>
           <b>Pilotage central</b> : sélection rapide par semaine (<code>S50</code>, <code>S49</code>, plage libre), indicateurs temps réel, synthèse narrative IA (réussites &amp; points noirs persistants), exports <b>A4 / A5 / CSV</b>, carte satellite, registre, veille sociale, suivi EPIC et console Expert.
         </sub>
       </td>
       <td align="center" valign="top">
-        <img src="public/assets/aistudio/image_65e676dc.png" alt="Application Mobile Scooter — Organisation terrain et tournée GPS" width="100%" />
+        <img src="docs/screenshots/mobile-scooter.png" alt="Application Mobile Scooter — Organisation terrain et tournée GPS" width="100%" />
         <br />
         <sub>
           <b>Tournée terrain mobile</b> : tableau de bord scooter (<i>Capté réseaux</i>, <i>Signalé</i>, <i>Traité</i>, <i>Historique</i>), prochain point prioritaire avec guidage <b>GPS</b>, clôture par <b>photo APRÈS</b> et filtres par commune.
@@ -147,8 +147,8 @@ flowchart LR
 │   ├── telemetry.ts        # Hub WebSocket de télémétrie flotte
 │   ├── seed.ts             # Script CLI d'initialisation des comptes et données de démonstration
 │   └── backup.ts           # Script CLI d'export ZIP complet
-├── public/                 # Icônes PWA, assets et captures réelles
-├── docs/                   # Ressources graphiques et SVG animés du README
+├── public/                 # Icônes PWA et ressources statiques
+├── docs/                   # Ressources graphiques, SVG animés et captures d'écran
 ├── docker-compose.yml      # Pile Docker standard (frontend Nginx + backend + PostgreSQL 16)
 ├── docker-compose.lan.yml  # Pile Docker réseau local (LAN)
 └── docker-compose.prod.yml # Pile Docker production HTTPS (Caddy + Let's Encrypt + DuckDNS)

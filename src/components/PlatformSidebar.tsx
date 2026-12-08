@@ -58,7 +58,7 @@ export const PlatformSidebar: React.FC<PlatformSidebarProps> = ({
       <aside
         aria-label="Navigation de la plateforme"
         className={cx(
-          'no-print fixed inset-y-0 left-0 z-50 flex w-[17rem] flex-col border-e border-line bg-surface shadow-4 transition-transform duration-200 ease-[var(--ease-command)]',
+          'no-print fixed inset-y-0 left-0 z-50 flex w-[17rem] max-w-[85vw] flex-col border-e border-line bg-surface shadow-4 transition-transform duration-200 ease-[var(--ease-command)]',
           'xl:translate-x-0',
           open ? 'translate-x-0' : '-translate-x-full'
         )}

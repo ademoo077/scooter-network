@@ -320,22 +320,22 @@ export function Modal({
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 8 }}
         transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
-        className={cx('ui-card w-full overflow-hidden shadow-4', maxWidth)}
+        className={cx('ui-card flex max-h-[92dvh] w-full flex-col overflow-hidden shadow-4', maxWidth)}
       >
-        <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
-          <h2 className="font-display text-sm font-extrabold text-ink">{title}</h2>
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5 sm:py-3.5">
+          <h2 className="font-display text-sm font-extrabold text-ink truncate">{title}</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Fermer"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-control)] text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="px-5 py-4">{children}</div>
+        <div className="flex-1 overflow-y-auto px-4 py-3.5 sm:px-5 sm:py-4">{children}</div>
         {footer && (
-          <div className="flex items-center justify-end gap-2 border-t border-line bg-canvas-soft px-5 py-3">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line bg-canvas-soft px-4 py-3 sm:px-5">
             {footer}
           </div>
         )}

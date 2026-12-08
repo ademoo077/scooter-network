@@ -220,7 +220,7 @@ export const AdminBroadcastsPanel: React.FC<AdminBroadcastsPanelProps> = ({
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Composer */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-5">
+        <section className="rounded-2xl border border-line bg-surface p-4 sm:p-5 shadow-xs lg:col-span-5">
           <div className="mb-4 flex items-start justify-between gap-2">
             <div>
               <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
@@ -328,7 +328,7 @@ export const AdminBroadcastsPanel: React.FC<AdminBroadcastsPanelProps> = ({
               <label className="mb-1 block font-semibold text-slate-700">
                 Destinataires ciblés
               </label>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                 {(
                   [
                     { id: 'all', label: 'Toute la flotte' },
@@ -340,10 +340,10 @@ export const AdminBroadcastsPanel: React.FC<AdminBroadcastsPanelProps> = ({
                     key={opt.id}
                     type="button"
                     onClick={() => setTargetType(opt.id)}
-                    className={`min-h-9 rounded-xl border px-2 text-[11px] font-semibold transition cursor-pointer ${
+                    className={`min-h-10 rounded-xl border px-2.5 text-xs font-semibold transition cursor-pointer ${
                       targetType === opt.id
                         ? 'border-emerald-700 bg-emerald-700 text-white'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                        : 'border-line bg-canvas-soft text-ink hover:bg-surface'
                     }`}
                   >
                     {opt.label}
@@ -405,13 +405,13 @@ export const AdminBroadcastsPanel: React.FC<AdminBroadcastsPanelProps> = ({
         </section>
 
         {/* Active & History Broadcasts */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-7">
-          <div className="mb-4 flex items-center justify-between gap-2">
+        <section className="rounded-2xl border border-line bg-surface p-4 sm:p-5 shadow-xs lg:col-span-7">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">
+              <h3 className="text-sm font-bold text-ink">
                 Consignes envoyées ({broadcasts.length})
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-muted">
                 {activeCount} consigne(s) actuellement active(s) sur les appareils terrain
               </p>
             </div>
@@ -419,7 +419,7 @@ export const AdminBroadcastsPanel: React.FC<AdminBroadcastsPanelProps> = ({
               type="button"
               onClick={() => void loadBroadcasts()}
               disabled={loading}
-              className="min-h-9 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              className="min-h-9 rounded-xl border border-line bg-canvas-soft px-3 text-xs font-semibold text-ink hover:bg-surface cursor-pointer"
             >
               Actualiser
             </button>
@@ -519,7 +519,7 @@ export const AdminBroadcastsPanel: React.FC<AdminBroadcastsPanelProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex w-full sm:w-auto items-center justify-end gap-1.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-line/60">
                         {!isExpired && (
                           <button
                             type="button"
@@ -530,7 +530,7 @@ export const AdminBroadcastsPanel: React.FC<AdminBroadcastsPanelProps> = ({
                                 ? 'Mettre en pause'
                                 : 'Réactiver la consigne'
                             }
-                            className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                            className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-line bg-canvas-soft px-2.5 text-[11px] font-semibold text-ink hover:bg-surface cursor-pointer"
                           >
                             {item.active ? (
                               <>

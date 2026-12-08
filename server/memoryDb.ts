@@ -141,6 +141,26 @@ const TABLE_SCHEMAS: Record<string, TableSchema> = {
       created_at: () => new Date(),
     },
   },
+  scooter_gps_tracks: {
+    serialCol: 'id',
+    defaults: {
+      speed_kmh: () => 0,
+      accuracy_m: () => null,
+      battery_level: () => 100,
+      recorded_at: () => new Date(),
+    },
+  },
+  notifications: {
+    serialCol: 'id',
+    defaults: {
+      severity: () => 'info',
+      entity_type: () => null,
+      entity_id: () => null,
+      link_tab: () => null,
+      read_at: () => null,
+      created_at: () => new Date(),
+    },
+  },
 };
 
 function splitTopLevel(input: string, separator = ','): string[] {
@@ -489,18 +509,14 @@ export function createMemoryDatabase(): AppDatabase {
       }
 
       if (op === '<=' || op === '>=' || op === '<' || op === '>') {
-        const lNum =
-          typeof leftVal === 'number'
-            ? leftVal
-            : leftVal instanceof Date || /now\(\)/i.test(rightExpr)
-              ? toDateMs(leftVal)
-              : Number(leftVal);
-        const rNum =
-          typeof rightVal === 'number'
-            ? rightVal
-            : rightVal instanceof Date
-              ? rightVal.getTime()
-              : Number(rightVal);
+        const isDateCmp =
+          leftVal instanceof Date ||
+          rightVal instanceof Date ||
+          /now\(\)/i.test(rightExpr) ||
+          (typeof leftVal === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(leftVal)) ||
+          (typeof rightVal === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(rightVal));
+        const lNum = isDateCmp ? toDateMs(leftVal) : Number(leftVal);
+        const rNum = isDateCmp ? toDateMs(rightVal) : Number(rightVal);
         if (op === '<=') return lNum <= rNum;
         if (op === '>=') return lNum >= rNum;
         if (op === '<') return lNum < rNum;
@@ -934,8 +950,15 @@ export function createMemoryDatabase(): AppDatabase {
       }
     }
 
-    if (schema.serialCol && newRow[schema.serialCol] === undefined) {
-      newRow[schema.serialCol] = nextSerial(tableName);
+    if (schema.serialCol) {
+      if (newRow[schema.serialCol] === undefined || newRow[schema.serialCol] === null) {
+        newRow[schema.serialCol] = nextSerial(tableName);
+      } else {
+        const numericId = Number(newRow[schema.serialCol]);
+        if (Number.isFinite(numericId)) {
+          sequences.set(tableName, Math.max(sequences.get(tableName) ?? 0, numericId));
+        }
+      }
     }
 
     rows.push(newRow);
@@ -1038,6 +1061,18 @@ export function createMemoryDatabase(): AppDatabase {
       tables.set(
         'sessions',
         getTable('sessions').filter((s) => !deletedIds.has(s.user_id))
+      );
+      tables.set(
+        'scooter_telemetry',
+        getTable('scooter_telemetry').filter((t) => !deletedIds.has(t.user_id))
+      );
+      tables.set(
+        'scooter_gps_tracks',
+        getTable('scooter_gps_tracks').filter((g) => !deletedIds.has(g.user_id))
+      );
+      tables.set(
+        'notifications',
+        getTable('notifications').filter((n) => !deletedIds.has(n.user_id))
       );
       for (const anom of getTable('anomalies')) {
         if (deletedIds.has(anom.created_by)) anom.created_by = null;

@@ -17,8 +17,7 @@ deploy.env
 deploy.env.local
 !deploy.env.example
 
-# ───────────── artefacts IA Studio / cache local ─────────────
-.aistudio/
+# ───────────── cache local ─────────────
 .gmp_cache/
 
 # fichiers de données

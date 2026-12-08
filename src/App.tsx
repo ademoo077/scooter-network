@@ -62,6 +62,7 @@ import {
   OfflineIndicator,
   PWAInstallButton,
 } from './components/PWAInstallButton';
+import { NotificationCenter } from './components/NotificationCenter';
 import {
   PlatformSidebar,
   SidebarNavGroup,
@@ -76,6 +77,7 @@ import { StatsConfigPanel } from './components/StatsConfigPanel';
 import { SynthesisCustomizerPanel } from './components/SynthesisCustomizerPanel';
 import { WeeklySummaryCard } from './components/WeeklySummaryCard';
 import { useAuth } from './context/AuthContext';
+import { useRealtimeNotifications } from './hooks/useRealtimeNotifications';
 import { useI18n } from './i18n';
 import {
   AnomalyRecord,
@@ -83,6 +85,7 @@ import {
   CirconscriptionId,
   EpicCode,
   FilterDimension,
+  NotificationRecord,
   ReportExportFormat,
   ReportSectionKey,
   SocialPageRecord,
@@ -478,6 +481,56 @@ export default function App() {
 
   const { pendingOps, pendingCount, isSyncing, triggerSync } =
     useOfflineQueue(refreshData);
+
+  const realtimeNotifications = useRealtimeNotifications({
+    enabled: Boolean(user && !user.mustChangePassword),
+    userRole: user?.role ?? null,
+    onAnomalyChanged: () => {
+      void refreshData();
+    },
+  });
+
+  const handleNotificationNavigate = useCallback(
+    (notif: NotificationRecord) => {
+      if (!user) return;
+      if (
+        user.role === 'scooter' ||
+        user.role === 'chef_section' ||
+        scooterMobileMode
+      ) {
+        if (user.role === 'chef_section' && notif.linkTab === 'chef') {
+          setChefViewMode('validation');
+          return;
+        }
+        if (notif.linkTab === 'scooter' || notif.entityType === 'anomaly') {
+          setChefViewMode('field');
+          setFieldTab('todo');
+        }
+        return;
+      }
+
+      if (notif.entityType === 'anomaly' && notif.entityId) {
+        const exists = serverAnomalies.some((a) => a.id === notif.entityId);
+        if (exists) {
+          setDetailModalTab('details');
+          setEvidenceRecordId(notif.entityId);
+          return;
+        }
+      }
+      if (
+        notif.linkTab === 'report' ||
+        notif.linkTab === 'satellite' ||
+        notif.linkTab === 'registry' ||
+        notif.linkTab === 'social' ||
+        notif.linkTab === 'epic' ||
+        notif.linkTab === 'expert' ||
+        notif.linkTab === 'admin'
+      ) {
+        setActiveTab(notif.linkTab as ActiveTab);
+      }
+    },
+    [user, scooterMobileMode, serverAnomalies]
+  );
 
   const anomalies = useMemo(
     () => applyPendingOpsToAnomalies(serverAnomalies, pendingOps, user),
@@ -1306,6 +1359,19 @@ export default function App() {
                 />
               </button>
 
+              <NotificationCenter
+                compact
+                notifications={realtimeNotifications.notifications}
+                unreadCount={realtimeNotifications.unreadCount}
+                toasts={realtimeNotifications.toasts}
+                pushPermission={realtimeNotifications.pushPermission}
+                onRequestPushPermission={realtimeNotifications.requestPushPermission}
+                onMarkAsRead={realtimeNotifications.markAsRead}
+                onMarkAllAsRead={realtimeNotifications.markAllAsRead}
+                onDismissToast={realtimeNotifications.dismissToast}
+                onNavigate={handleNotificationNavigate}
+              />
+
               <PWAInstallButton compactOnMobile />
 
               <div className="hidden lg:flex items-center gap-1.5">
@@ -1421,7 +1487,7 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-canvas text-ink xl:pl-[17rem] print:pl-0">
+    <div className="min-h-screen overflow-x-clip bg-canvas text-ink xl:pl-[17rem] print:pl-0">
       <PlatformSidebar
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
@@ -1454,24 +1520,24 @@ export default function App() {
       />
       {/* Top Navigation Bar */}
       <header className="no-print sticky top-0 z-40 border-b border-line bg-surface/85 backdrop-blur-xl shadow-sm">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+        <div className="max-w-[1280px] mx-auto px-2.5 sm:px-6 h-14 flex items-center justify-between gap-1.5 sm:gap-3">
           {/* Zone 1: Brand Title */}
           <button
             type="button"
             onClick={() => setActiveTab('report')}
-            className="font-display text-sm sm:text-base font-extrabold tracking-tight text-ink whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-2.5"
+            className="font-display text-sm sm:text-base font-extrabold tracking-tight text-ink whitespace-nowrap min-w-0 cursor-pointer flex items-center gap-2"
           >
-            <WilayaLogo size="sm" className="hidden sm:inline-flex" />
-            <span className="hidden md:inline">{t('appTitle')}</span>
-            <span className="font-mono-tabular text-[11px] font-bold text-primary tabular-nums">
-              · {selectedWeek}
+            <WilayaLogo size="sm" className="hidden sm:inline-flex shrink-0" />
+            <span className="hidden md:inline truncate">{t('appTitle')}</span>
+            <span className="font-mono-tabular text-[11px] font-bold text-primary tabular-nums shrink-0">
+              {selectedWeek}
             </span>
           </button>
 
           {/* Zone 2: Clean Nav Links */}
           <nav
             aria-label="Navigation principale"
-            className="hidden lg:flex xl:hidden items-center gap-1 h-full overflow-x-auto"
+            className="hidden lg:flex xl:hidden items-center gap-1 h-full overflow-x-auto no-scrollbar"
           >
             {navTabs.map((item) => {
               const isActive = activeTab === item.id;
@@ -1505,7 +1571,7 @@ export default function App() {
           </nav>
 
           {/* Zone 3: Top Bar Actions */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
@@ -1520,7 +1586,18 @@ export default function App() {
               isSyncing={isSyncing}
               onSyncNow={() => void triggerSync()}
             />
-            <PWAInstallButton />
+            <NotificationCenter
+              notifications={realtimeNotifications.notifications}
+              unreadCount={realtimeNotifications.unreadCount}
+              toasts={realtimeNotifications.toasts}
+              pushPermission={realtimeNotifications.pushPermission}
+              onRequestPushPermission={realtimeNotifications.requestPushPermission}
+              onMarkAsRead={realtimeNotifications.markAsRead}
+              onMarkAllAsRead={realtimeNotifications.markAllAsRead}
+              onDismissToast={realtimeNotifications.dismissToast}
+              onNavigate={handleNotificationNavigate}
+            />
+            <PWAInstallButton compactOnMobile />
             <ThemeToggle
               dark={darkMode}
               onToggle={() => setDarkMode((v) => !v)}
@@ -1578,7 +1655,7 @@ export default function App() {
         aria-label="Navigation mobile"
         className="no-print fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 px-2 pb-[env(safe-area-inset-bottom)] pt-1 backdrop-blur-xl lg:hidden"
       >
-        <div className="flex items-center gap-1 overflow-x-auto">
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
           {navTabs.map((item) => {
             const isActive = activeTab === item.id;
             return (
@@ -2052,7 +2129,7 @@ export default function App() {
 
       {/* Main Content Viewport */}
       <div
-        className={`px-4 sm:px-6 ${isManagementTab ? 'py-5 pb-24 lg:pb-5' : ''}`}
+        className={`px-3 sm:px-6 ${isManagementTab ? 'py-4 sm:py-5 pb-24 lg:pb-8' : 'pb-20 lg:pb-6'}`}
       >
         {dataLoading && anomalies.length === 0 ? (
           <div className="max-w-[1280px] mx-auto py-16 flex items-center justify-center">
@@ -2336,7 +2413,7 @@ export default function App() {
             )}
 
             {activeTab === 'expert' && user.role === 'admin' && (
-              <div className="max-w-[1280px] mx-auto pb-10">
+              <div className="max-w-[1280px] mx-auto pb-2">
                 <ExpertWorkspace
                   weekId={selectedWeek}
                   weekLabel={`${metrics.weekMeta.label} (${metrics.weekMeta.periodLabel})`}
@@ -2359,7 +2436,7 @@ export default function App() {
             )}
 
             {activeTab === 'admin' && user.role === 'admin' && (
-              <div className="max-w-[1280px] mx-auto pb-10">
+              <div className="max-w-[1280px] mx-auto pb-2">
                 <AdminConsoleView
                   selectedWeek={selectedWeek}
                   anomalies={anomalies}

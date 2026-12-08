@@ -17,6 +17,7 @@ import { createAdminRouter } from './routes/adminRoutes';
 import { createAnomalyRouter } from './routes/anomalyRoutes';
 import { createAuthRouter } from './routes/authRoutes';
 import { createGeoRouter } from './routes/geoRoutes';
+import { createNotificationRouter } from './routes/notificationRoutes';
 import { createReferentielRouter } from './routes/referentielRoutes';
 import { createTaxonomyRouter } from './routes/taxonomyRoutes';
 import { createTelemetryRouter } from './routes/telemetryRoutes';
@@ -133,7 +134,7 @@ function formatGeminiError(err: unknown): {
       status: 403,
       code: 'GEMINI_AUTH_ERROR',
       message:
-        'Clé API Gemini invalide ou autorisation refusée. Vérifiez la configuration dans Settings > Secrets.',
+        'Clé API Gemini invalide ou autorisation refusée. Vérifiez la variable GEMINI_API_KEY dans votre configuration serveur.',
     };
   }
   if (rawMessage.includes('RESOURCE_EXHAUSTED') || rawMessage.includes('429')) {
@@ -285,9 +286,10 @@ export async function createApp(options: CreateAppOptions = {}) {
   app.use('/api/auth', createAuthRouter(db));
   app.use('/api', createReferentielRouter(db));
   app.use('/api/admin', createTaxonomyRouter(db));
-  app.use('/api', createAnomalyRouter(db));
+  app.use('/api', createAnomalyRouter(db, telemetryHub));
   app.use('/api', createAdminRouter(db, telemetryHub));
   app.use('/api', createTelemetryRouter(db, telemetryHub));
+  app.use('/api', createNotificationRouter(db));
 
   const requireAuth = createAuthMiddleware(db);
   // Geocoding is proxied server-side so Nominatim receives a valid User-Agent.
@@ -307,7 +309,7 @@ export async function createApp(options: CreateAppOptions = {}) {
       res.status(503).json({
         code: 'API_KEY_MISSING',
         error:
-          'Aucune clé API Gemini détectée côté serveur. Configurez GEMINI_API_KEY dans Settings > Secrets.',
+          'Aucune clé API Gemini détectée côté serveur. Configurez GEMINI_API_KEY dans votre environnement serveur.',
       });
       return;
     }
@@ -317,7 +319,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         apiKey,
         httpOptions: {
           headers: {
-            'User-Agent': 'aistudio-build',
+            'User-Agent': 'env-reseaux-wilaya16/1.0',
           },
         },
       });
@@ -466,19 +468,22 @@ export async function createApp(options: CreateAppOptions = {}) {
     res.status(404).json({ code: 'NOT_FOUND', error: 'Endpoint introuvable.' });
   });
 
-  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
     if (res.headersSent) return;
     if (err instanceof multer.MulterError) {
       if (err.code === 'LIMIT_FILE_SIZE') {
+        const isRestore = req.path.includes('/admin/restore');
         res.status(413).json({
-          code: 'PHOTO_TOO_LARGE',
-          error: 'Fichier photo trop volumineux (max 12 Mo).',
+          code: isRestore ? 'BACKUP_TOO_LARGE' : 'PHOTO_TOO_LARGE',
+          error: isRestore
+            ? 'Archive ZIP trop volumineuse (max 100 Mo).'
+            : 'Fichier photo trop volumineux (max 12 Mo).',
         });
         return;
       }
       res.status(400).json({
         code: 'UPLOAD_ERROR',
-        error: 'Erreur lors du téléversement de la photo.',
+        error: 'Erreur lors du téléversement du fichier.',
       });
       return;
     }

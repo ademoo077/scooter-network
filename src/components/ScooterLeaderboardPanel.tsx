@@ -246,10 +246,10 @@ export const ScooterLeaderboardPanel: React.FC<ScooterLeaderboardPanelProps> = (
   };
 
   return (
-    <section className="ui-card p-5 space-y-4" aria-label="Classement opérationnel des scooters">
+    <section className="ui-card p-4 sm:p-5 space-y-4" aria-label="Classement opérationnel des scooters">
       {/* Header + Period Toggle */}
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="flex items-center gap-2 text-sm font-extrabold text-ink">
               <Trophy className="h-4 w-4 text-amber" />
@@ -277,17 +277,17 @@ export const ScooterLeaderboardPanel: React.FC<ScooterLeaderboardPanelProps> = (
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full sm:w-auto flex-wrap items-center gap-2">
           {onPeriodChange && (
             <div
-              className="inline-flex items-center gap-1 rounded-[var(--radius-control)] border border-line bg-canvas-soft p-1"
+              className="inline-flex flex-1 sm:flex-initial items-center gap-1 rounded-[var(--radius-control)] border border-line bg-canvas-soft p-1"
               role="group"
               aria-label="Période du classement"
             >
               <button
                 type="button"
                 onClick={() => onPeriodChange('week')}
-                className={`rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                className={`flex-1 sm:flex-initial rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                   period === 'week'
                     ? 'bg-primary text-white shadow-xs'
                     : 'text-muted hover:text-ink'
@@ -298,7 +298,7 @@ export const ScooterLeaderboardPanel: React.FC<ScooterLeaderboardPanelProps> = (
               <button
                 type="button"
                 onClick={() => onPeriodChange('all')}
-                className={`rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                className={`flex-1 sm:flex-initial rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                   period === 'all'
                     ? 'bg-primary text-white shadow-xs'
                     : 'text-muted hover:text-ink'
@@ -318,7 +318,7 @@ export const ScooterLeaderboardPanel: React.FC<ScooterLeaderboardPanelProps> = (
 
       {/* Transparent Scoring Formula */}
       {showFormula && (
-        <div className="grid gap-2 rounded-[var(--radius-control)] border border-primary/25 bg-primary/[0.04] p-3.5 text-xs sm:grid-cols-5">
+        <div className="grid gap-2 rounded-[var(--radius-control)] border border-primary/25 bg-primary/[0.04] p-3.5 text-xs sm:grid-cols-2 lg:grid-cols-5">
           {[
             {
               title: 'Résolution · 35 pts',
@@ -427,9 +427,9 @@ export const ScooterLeaderboardPanel: React.FC<ScooterLeaderboardPanelProps> = (
       )}
 
       {/* Search & Filters */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-line pt-3">
-        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
-          <div className="relative flex-1 min-w-[200px] max-w-xs">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 border-t border-line pt-3">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 min-w-0">
+          <div className="relative w-full sm:flex-1 sm:max-w-xs min-w-0">
             <Search className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
             <input
               type="search"
@@ -445,7 +445,7 @@ export const ScooterLeaderboardPanel: React.FC<ScooterLeaderboardPanelProps> = (
               value={sectionFilter}
               onChange={(e) => setSectionFilter(e.target.value)}
               aria-label="Filtrer par section"
-              className="min-h-9 rounded-[var(--radius-control)] border border-line bg-surface px-2.5 text-xs font-semibold text-ink cursor-pointer"
+              className="w-full sm:w-auto min-h-9 rounded-[var(--radius-control)] border border-line bg-surface px-2.5 text-xs font-semibold text-ink cursor-pointer"
             >
               <option value="all">Toutes sections ({sections.length})</option>
               {sections.map((s) => (
@@ -468,7 +468,7 @@ export const ScooterLeaderboardPanel: React.FC<ScooterLeaderboardPanelProps> = (
         </label>
       </div>
 
-      {/* Leaderboard Table */}
+      {/* Leaderboard Mobile Cards + Desktop Table */}
       {loading && leaderboard.length === 0 ? (
         <div className="py-8 text-center text-xs text-muted">
           Calcul du classement en cours…
@@ -478,8 +478,106 @@ export const ScooterLeaderboardPanel: React.FC<ScooterLeaderboardPanelProps> = (
           Aucun scooter trouvé pour ces filtres.
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+        <>
+          <div className="space-y-2.5 sm:hidden">
+            {filteredRows.map((row) => {
+              const tel = telemetryByUser.get(row.userId);
+              const isOnline = Boolean(tel && tel.connectionState !== 'offline');
+              return (
+                <button
+                  key={row.userId}
+                  type="button"
+                  onClick={() => setInspectedUserId(row.userId)}
+                  className="w-full rounded-[var(--radius-control)] border border-line bg-surface p-3 text-start transition hover:border-primary/40 cursor-pointer space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span
+                        className={`font-mono-tabular text-sm font-extrabold shrink-0 ${
+                          row.rank === 1 && row.hasActivity
+                            ? 'text-amber'
+                            : row.rank <= 3 && row.hasActivity
+                              ? 'text-primary'
+                              : 'text-muted'
+                        }`}
+                      >
+                        #{row.rank}
+                      </span>
+                      <ScooterLogo size="sm" shape="circle" />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-xs font-bold text-ink">
+                            {row.fullName}
+                          </span>
+                          {isOnline && (
+                            <span
+                              title="Connecté en télémétrie"
+                              className="h-2 w-2 shrink-0 rounded-full bg-emerald"
+                            />
+                          )}
+                        </div>
+                        <div className="truncate text-[11px] text-muted">
+                          {row.sectionName || `@${row.username}`}
+                          {row.assignedCommunes.length > 0
+                            ? ` · ${row.assignedCommunes.length} commune(s)`
+                            : ' · Aucune commune'}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-end shrink-0">
+                      <span
+                        className={`font-mono-tabular text-base font-extrabold ${scoreToneClass(
+                          row.score,
+                          row.hasActivity
+                        )}`}
+                      >
+                        {row.hasActivity ? row.score : '—'}
+                      </span>
+                      <span className="block text-[10px] text-muted">/ 100</span>
+                    </div>
+                  </div>
+
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-line">
+                    <div
+                      className={`h-full rounded-full ${scoreBarClass(
+                        row.score,
+                        row.hasActivity
+                      )}`}
+                      style={{ width: `${row.hasActivity ? row.score : 0}%` }}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-1.5 rounded-lg border border-line bg-canvas-soft px-2 py-1.5 text-center font-mono-tabular text-[11px]">
+                    <div>
+                      <span className="block text-[9px] font-sans text-muted">Traitées</span>
+                      <strong className="text-ink">{row.treatedCount}</strong>/{row.assignedCount}
+                    </div>
+                    <div>
+                      <span className="block text-[9px] font-sans text-muted">Résol.</span>
+                      <strong className="text-ink">
+                        {row.hasActivity ? `${row.resolutionRate}%` : '—'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="block text-[9px] font-sans text-muted">Preuves</span>
+                      <strong className="text-ink">
+                        {row.hasActivity ? `${row.evidenceRate}%` : '—'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="block text-[9px] font-sans text-muted">Retards</span>
+                      <strong className={row.overdueCount > 0 ? 'text-ruby' : 'text-ink'}>
+                        {row.overdueCount}
+                      </strong>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="hidden sm:block overflow-x-auto">
+            <table className="w-full min-w-[760px] text-left text-xs">
             <thead className="border-b border-line text-[11px] font-bold uppercase tracking-wider text-muted">
               <tr>
                 <th className="py-2.5 pe-3">
@@ -708,7 +806,8 @@ export const ScooterLeaderboardPanel: React.FC<ScooterLeaderboardPanelProps> = (
               })}
             </tbody>
           </table>
-        </div>
+          </div>
+        </>
       )}
 
       {/* Interactive Scooter Performance Detail Modal */}
@@ -723,7 +822,7 @@ export const ScooterLeaderboardPanel: React.FC<ScooterLeaderboardPanelProps> = (
         maxWidth="max-w-xl"
         footer={
           inspected && (
-            <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 w-full">
               <div className="flex flex-wrap items-center gap-2">
                 {onOpenAssignmentsForUser && (
                   <Button
@@ -769,6 +868,7 @@ export const ScooterLeaderboardPanel: React.FC<ScooterLeaderboardPanelProps> = (
               <Button
                 size="sm"
                 variant="primary"
+                className="w-full sm:w-auto justify-center"
                 onClick={() => setInspectedUserId(null)}
               >
                 Fermer
@@ -853,7 +953,7 @@ export const ScooterLeaderboardPanel: React.FC<ScooterLeaderboardPanelProps> = (
                 const pct = Math.min(100, Math.round((b.pts / b.max) * 100));
                 return (
                   <div key={b.label} className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px]">
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
                       <span className="font-semibold text-ink">{b.label}</span>
                       <span className="font-mono-tabular text-muted">
                         <strong className="text-ink">{b.pts}</strong> / {b.max} pts · {b.detail}
