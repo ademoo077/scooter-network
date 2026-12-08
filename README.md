@@ -1,107 +1,224 @@
-# scooter-network
+<div align="center">
 
-# Wilaya d'Alger (16) — Synthèse Environnementale & Contrôle Scooters
+<img src="public/assets/wilaya-logo.png" alt="Logo Wilaya d'Alger" width="88" />
 
-Plateforme complète de suivi environnemental, synthèse hebdomadaire (A4/A5, stats croisées, export PDF/CSV/ZIP), cartographie **vue satellite par défaut + plan CARTO/OSM (gratuite, sans clé API)** et **contrôle terrain des scooters inspecteurs de voirie** pour la Cellule Technique de Numérisation de la Wilaya d'Alger (14 Circonscriptions Administratives / 57 Communes).
+# Env Réseaux · Wilaya d'Alger (16)
 
-## Architecture
+**Plateforme de suivi environnemental, synthèse hebdomadaire et pilotage temps réel des inspecteurs scooters**
 
-- **Frontend** : React 19, TypeScript, Vite, Tailwind CSS 4, `lucide-react`, PWA (`manifest.webmanifest` + Service Worker `sw.js` + file d'attente hors-ligne IndexedDB). Interface bilingue **FR / AR** avec bascule RTL.
-- **Backend** : Node.js + Express + TypeScript (`server.ts` / `server/app.ts`) avec base SQLite (`better-sqlite3`, mode WAL) et stockage photos sur disque (`sharp` redimensionnement 1600 px + `exifr` métadonnées GPS/date + contrôle magic bytes).
-- **Sécurité** :
-  - Authentification par cookie `HttpOnly` + JWT signé (`bcryptjs` coût 12, révocation en base via table `sessions`).
-  - Protection CSRF (`Origin` / `X-Requested-With`), `helmet`, CORS restreint, limitation de débit (`express-rate-limit`), blocage temporaire après 5 échecs de connexion (15 min), changement de mot de passe obligatoire à la première connexion.
-  - Cloisonnement territorial strict côté serveur : chaque requête et chaque accès photo (`/api/photos/:id`) vérifie le périmètre actif du scooter ou de la section (`404` hors périmètre).
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-0f766e.svg)](LICENSE)
+[![Node.js](https://img.shields.io/badge/Node.js-22+-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5+-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
 
-## Installation & Démarrage
+[Fonctionnalités](#-fonctionnalités-principales) · [Aperçu](#-aperçu) · [Installation rapide](#-installation--démarrage-rapide) · [Déploiement Docker & LAN/HTTPS](#-déploiement-docker--hébergement) · [Sécurité](#-sécurité--architecture) · [Tests](#-tests--vérifications)
+
+</div>
+
+---
+
+Plateforme opérationnelle conçue pour la **Cellule Technique de Numérisation de la Wilaya d'Alger (16)** afin de centraliser les signalements environnementaux sur les **14 Circonscriptions Administratives** et **57 Communes**, coordonner les tournées des **inspecteurs scooters**, suivre les **EPIC** et produire les **rapports hebdomadaires officiels**.
+
+---
+
+## 📸 Aperçu
+
+| Supervision Wilaya (Desktop) | Application Terrain Scooter (Mobile PWA) |
+| :---: | :---: |
+| <img src="public/screenshots/desktop-synthese.png" alt="Supervision Wilaya — Synthèse hebdomadaire" width="540" /> | <img src="public/screenshots/mobile-tournee.png" alt="Application mobile scooter — Tournée et carte GPS" width="240" /> |
+
+---
+
+## ✨ Fonctionnalités principales
+
+### 1. Synthèse hebdomadaire & Reporting officiel
+- **Feuille de synthèse imprimable** en formats **A4** et **A5**, export **PDF**, **CSV**, **HTML/JSON** et **archive ZIP**.
+- **Synthèse personnalisable** : sélection libre de périodes, plages de dates ou semaines calendaires, filtres par CA, commune, EPIC, typologie, priorité et origine, avec sauvegarde de préréglages.
+- **Statistiques croisées** (tableaux matriciels CA × EPIC, Commune × Domaine, etc.) et suivi de performance par **EPIC**.
+- **Synthèse narrative IA (optionnelle)** via **Google Gemini** (`POST /api/weekly-summary`) générée strictement côté serveur à partir des indicateurs agrégés.
+
+### 2. Cartographie & Détection des points noirs
+- **Vue satellite Esri par défaut** + couche plan **CARTO / OpenStreetMap** (gratuite, sans clé API requise).
+- **Carte des points noirs** avec zones de concentration, filtrage dynamique et résolution serveur de liens Google Maps / géocodage Nominatim (`/api/geo`).
+- **Veille réseaux sociaux** : suivi des pages locales (Facebook, Instagram, TikTok, etc.) et qualification terrain des signalements interceptés.
+
+### 3. Espace Terrain Inspecteurs Scooters (PWA & Hors-Ligne)
+- **PWA installable** sur Android et iOS (`vite-plugin-pwa`, manifeste + icônes + raccourcis).
+- **Mode hors-ligne** via file d'attente **IndexedDB** (`src/utils/offlineQueue.ts`) : saisie des anomalies et traitements (avec photos *avant / après*) sans réseau, puis synchronisation automatique au retour de la connexion.
+- **Télémétrie temps réel (WebSocket)** : suivi batterie, vitesse, qualité de signal et position GPS des unités scooters depuis l'espace Expert / Supervision.
+- **Diffusions flotte** (*broadcasts* ciblés par section ou circonscription) et **classement de performance** des inspecteurs.
+
+### 4. Gouvernance, RBAC & Qualité des données
+- **3 rôles cloisonnés côté serveur** :
+  - `admin` : accès complet (14 CA / 57 communes), gestion des utilisateurs, sections, affectations, taxonomie dynamique, paramètres globaux, audit et sauvegardes.
+  - `chef_section` : supervision de section, validation / rejet des traitements, propositions de réaffectation.
+  - `scooter` : tournée ciblée sur son périmètre strict d'affectation (communes / CA).
+- **Détection et fusion sans perte des doublons** (`ADMIN` : regroupement géo-temporel et fusion des événements/photos).
+- **Interface bilingue Français / Arabe (RTL)** avec bascule instantanée et **mode sombre**.
+
+---
+
+## 🏗 Architecture technique
+
+| Couche | Technologies |
+| --- | --- |
+| **Frontend** | React 19, TypeScript, Vite 8, Tailwind CSS 4, `lucide-react`, `motion`, Leaflet, `jspdf`, `html-to-image`, `jszip`, `vite-plugin-pwa` |
+| **Backend** | Node.js 22, Express 4, TypeScript (`tsx`), WebSockets (`ws`), `zod`, `multer`, `sharp` (redimensionnement 1600 px), `exifr` (EXIF GPS/date) |
+| **Base de données** | **PostgreSQL 16** (`pg`, migrations SQL) avec **repli automatique en mémoire** (`server/memoryDb.ts`) si `DATABASE_URL` est absent |
+| **IA (optionnelle)** | `@google/genai` côté serveur uniquement (`GEMINI_API_KEY`) |
+
+### Structure du dépôt
+
+```text
+├── src/
+│   ├── components/         # Vues (Synthèse A4, Carte satellite, Registre, EPIC, Admin, Scooter, Expert...)
+│   ├── context/            # AuthContext & TaxonomyContext
+│   ├── data/               # Référentiel territorial (14 CA / 57 communes) & taxonomie
+│   ├── hooks/              # Télémétrie, dictée vocale, statut réseau, installation PWA
+│   └── utils/              # Agrégations, stats croisées, exports PDF/ZIP, file hors-ligne
+├── server/
+│   ├── routes/             # Routes REST (auth, anomalies, referentiel, taxonomy, admin, telemetry, geo)
+│   ├── migrations/         # Schéma PostgreSQL initial
+│   ├── __tests__/          # Tests E2E RBAC, périmètre & sécurité (Vitest)
+│   ├── app.ts              # Application Express + endpoint Gemini + montage Vite/dist
+│   ├── db.ts               # Connexion PostgreSQL + fallback mémoire automatique
+│   ├── memoryDb.ts         # Moteur SQL en mémoire compatible pour dev/tests sans Postgres
+│   ├── telemetry.ts        # Hub WebSocket télémétrie flotte
+│   ├── seed.ts             # CLI d'initialisation des comptes et données de démo
+│   └── backup.ts           # CLI d'export ZIP complet (dump + photos)
+├── public/                 # Icônes PWA, captures d'écran, assets statiques
+├── docker-compose.yml      # Pile Docker standard (frontend + backend + postgres)
+├── docker-compose.lan.yml  # Pile Docker réseau local (LAN)
+└── docker-compose.prod.yml # Pile Docker production HTTPS (Caddy + DuckDNS)
+```
+
+---
+
+## 🚀 Installation & Démarrage rapide
+
+### Prérequis
+- **Node.js 22+** et **npm**
+- *(Optionnel)* **PostgreSQL 16** — sans `DATABASE_URL`, l'application démarre automatiquement avec une base en mémoire pour le développement et la démonstration.
+
+### 1. Installer et configurer
 
 ```bash
 npm install
 cp .env.example .env
 ```
 
-Renseignez au minimum `JWT_SECRET` (32+ caractères aléatoires) dans `.env`, puis lancez le serveur :
+Renseignez au minimum `JWT_SECRET` (64+ caractères aléatoires) et, si vous utilisez PostgreSQL, `DATABASE_URL` dans `.env`.
+
+### 2. Lancer le serveur
 
 ```bash
-# Mode développement (Express + Vite sur port 3000)
+# Mode développement (Express + Vite sur le port 3000)
 npm run dev
 
 # Build production & démarrage
 npm run build
-npm start
+NODE_ENV=production npm start
 ```
 
-## Initialisation des comptes (Premier démarrage)
+L'application est accessible sur **`http://localhost:3000`**.
 
-Deux options sont disponibles sans aucun mot de passe en dur dans le code :
+---
 
-1. **Assistant Web au premier démarrage** : ouvrez `http://localhost:3000` lorsque la base ne contient aucun administrateur. Saisissez l'identifiant et le mot de passe initial de l'administrateur, avec option d'initialisation de l'équipe de démonstration (2 sections, 2 chefs de section et 6 scooters couvrant intégralement les 14 CA / 57 communes). Les mots de passe temporaires générés s'affichent une seule fois.
+## 👤 Initialisation des comptes (Premier démarrage)
+
+Aucun mot de passe n'est codé en dur dans le dépôt. Deux méthodes d'initialisation sont disponibles :
+
+1. **Assistant Web au premier lancement** : ouvrez `http://localhost:3000` lorsqu'aucun compte `admin` n'existe encore. Créez le premier administrateur et cochez éventuellement l'initialisation de l'équipe de démonstration (2 sections, 2 chefs de section et 6 scooters couvrant les 14 CA / 57 communes).
 2. **Script CLI** :
 
 ```bash
-# Génère l'admin + l'équipe de démo et affiche les mots de passe temporaires une seule fois
+# Génère l'administrateur + l'équipe de démo et affiche les mots de passe temporaires une seule fois
 npm run seed
 
-# Ou avec mot de passe initial administrateur via variable / argument
+# Ou en fixant le mot de passe admin initial
 ADMIN_INITIAL_PASSWORD="VotreMotDePasseFort16" npm run seed
 ```
 
-Comptes créés par le seed de démonstration :
-- `admin` (`admin`) — Accès complet 14 CA / 57 communes
-- `chef.centre`, `chef.est` (`chef_section`) — Validation & supervision de section
-- `scooter.centre`, `scooter.ouest`, `scooter.littoral`, `scooter.hussein`, `scooter.harrach`, `scooter.est` (`scooter`) — Inspecteurs terrain couvrant les 57 communes
+> Les comptes créés par le seed ou par l'administrateur ont `must_change_password = 1` et doivent définir un nouveau mot de passe dès leur première connexion.
 
-> Le compte administrateur initial de cet environnement est `admin` / `dexdexdex1` (valeur définie dans `.env` via `ADMIN_INITIAL_PASSWORD`). Le seed CLI avec `--password=...` synchronise aussi le mot de passe d'un compte admin existant.
+---
 
-> Les autres comptes créés par seed ou par l'administrateur ont `must_change_password = 1` et doivent définir un nouveau mot de passe dès leur première connexion.
+## ⚙️ Variables d'environnement
 
-## Variables d'environnement (`.env.example`)
+Modèle complet disponible dans [`.env.example`](.env.example) :
 
 | Variable | Rôle | Défaut |
 | --- | --- | --- |
-| `PORT` | Port d'écoute HTTP | `3000` |
-| `JWT_SECRET` | Secret de signature des sessions JWT | Aléatoire éphémère si absent (à fixer en prod) |
-| `DB_PATH` | Chemin du fichier SQLite | `./data/wilaya.db` |
-| `UPLOAD_DIR` | Répertoire des photos traitées | `./data/uploads` |
-| `ADMIN_INITIAL_PASSWORD` | Bootstrap automatique admin au démarrage / seed | Vide |
-| `APP_URL` | Origine publique autorisée par CORS | Vide |
-| `GEMINI_API_KEY` | Optionnel — synthèse narrative IA (`/api/weekly-summary`) ; modèles essayés dans l'ordre : `gemini-3.8-flash`, `gemini-flash-latest`, `gemini-3.1-flash-lite`, `gemini-2.5-flash-lite` | Renseigné dans `.env` |
-| Cartes | Vue satellite Esri par défaut, plan CARTO (données OSM), géocodage Nominatim via proxy serveur avec User-Agent — **aucune clé requise** ; les tuiles bénévoles `tile.openstreetmap.org` ne sont pas utilisées | — |
+| `PORT` | Port d'écoute HTTP du serveur Node.js | `3000` |
+| `DATABASE_URL` | Chaîne de connexion PostgreSQL (`postgres://...`) | Base en mémoire si vide |
+| `PG_POOL_MAX` | Taille maximale du pool de connexions PostgreSQL | `50` |
+| `JWT_SECRET` | Secret de signature des sessions JWT (à fixer en production) | Aléatoire éphémère au démarrage |
+| `UPLOAD_DIR` | Répertoire de stockage des photos traitées | `./data/uploads` |
+| `LEGACY_UPLOAD_DIR` | Répertoire secondaire optionnel pour anciens médias | Vide |
+| `ADMIN_INITIAL_PASSWORD` | Création automatique du compte `admin` au démarrage / seed | Vide |
+| `SEED_DEMO_PASSWORD` | Mot de passe temporaire des comptes de démo lors du `seed` | Aléatoire généré |
+| `APP_URL` | Origine publique autorisée par CORS (ex. `https://votre-domaine`) | Vide |
+| `GEMINI_API_KEY` | Clé API Gemini côté serveur pour `/api/weekly-summary` (optionnel) | Vide |
 
-## PWA Mobile & Mode Hors-Ligne (Inspecteurs Scooters)
+---
 
-- Installable sur Android/iOS via le bouton **Installer l'app** ou le menu du navigateur (`public/manifest.webmanifest`).
-- Le Service Worker (`public/sw.js`) met en cache l'interface applicative ; la file IndexedDB (`src/utils/offlineQueue.ts`) enregistre les nouveaux signalements et transitions (avec photo APRÈS) hors réseau puis les synchronise automatiquement au retour de la connexion.
+## 🐳 Déploiement Docker & Hébergement
 
-## Sauvegarde & Migration des données
+Trois configurations prêtes à l'emploi sont fournies :
 
-- **Sauvegarde ZIP depuis l'interface Admin** : onglet **Administration → Audit, Import & Sauvegarde → Télécharger Sauvegarde ZIP** (inclut un snapshot cohérent de `wilaya.db` et l'ensemble des fichiers `uploads/`).
-- **Sauvegarde CLI** :
+| Mode | Fichiers | Guide détaillé |
+| --- | --- | --- |
+| **Docker standard (local)** | `docker-compose.yml` | `docker compose up -d --build` |
+| **Réseau local (LAN / Wi‑Fi)** | `docker-compose.lan.yml`, `deploy-lan.ps1` | [DEPLOY_LAN.md](DEPLOY_LAN.md) |
+| **Production HTTPS auto-hébergée** | `docker-compose.prod.yml`, `Caddyfile`, `deploy.ps1`, `deploy.env.example` | [DEPLOY_MODEM.md](DEPLOY_MODEM.md) |
+
+> En production derrière un reverse proxy HTTPS (**Nginx** / **Caddy**), transmettez `X-Forwarded-Proto: https` et `X-Forwarded-Host` (`trust proxy` activé par défaut) et montez un volume persistant sur `./data`.
+
+---
+
+## 🔒 Sécurité & Architecture
+
+- **Authentification & Sessions** : cookies `HttpOnly` + JWT signé, hachage `bcryptjs` (coût 12), révocation en base (`sessions`), rotation / invalidation à la déconnexion et au changement de mot de passe.
+- **Durcissement HTTP** : `helmet`, CORS restreint, validation d'origine CSRF (`Origin` / `X-Requested-With`), limitation de débit (`express-rate-limit`), verrouillage temporaire après 5 tentatives échouées (15 min).
+- **Cloisonnement territorial strict** : chaque requête API et chaque accès aux médias (`/api/photos/:id`) contrôle le périmètre actif de l'utilisateur (`404` hors périmètre).
+- **Traitement sécurisé des photos** : vérification des *magic bytes*, ré-encodage via `sharp`, extraction EXIF GPS/horodatage via `exifr` et limite de taille configurable.
+
+---
+
+## 💾 Sauvegarde & Migration des données
+
+- **Depuis l'interface Admin** : **Administration → Audit, Import & Sauvegarde → Télécharger Sauvegarde ZIP** (snapshot complet des tables + photos `uploads/`).
+- **Via CLI** :
 
 ```bash
 npm run backup
-# Crée ./backups/wilaya-backup-YYYY-MM-DDTHH-MM-SS.zip
+# Génère ./backups/wilaya-backup-YYYY-MM-DDTHH-MM-SS.zip
 ```
 
-- **Migration depuis `localStorage` (`v1`–`v4`)** : depuis **Administration → Audit, Import & Sauvegarde**, utilisez **Importer depuis ce navigateur** ou **Importer un fichier JSON** (`POST /api/admin/import-legacy`).
+- **Migration depuis `localStorage` (`v1`–`v4`)** : disponible dans **Administration → Audit, Import & Sauvegarde** (`POST /api/admin/import-legacy`).
 
-## Déploiement derrière Reverse Proxy HTTPS (Nginx / Caddy)
+---
 
-- L'application configure `app.set('trust proxy', 1)`. En production HTTPS, assurez-vous que votre reverse proxy transmet les en-têtes `X-Forwarded-Proto: https` et `X-Forwarded-Host` afin que les cookies de session soient émis avec `Secure; SameSite=None; Partitioned` (ou `SameSite=Strict` en HTTP local).
-- Activez le stockage persistant sur `./data` (base SQLite + photos uploadées).
-
-## Tests & Vérifications
+## 🧪 Tests & Vérifications
 
 ```bash
-# Typage TypeScript
+# Vérification du typage TypeScript
 npm run lint
 
-# Build production (client Vite)
+# Build production du client Vite
 npm run build
 
-# Tests unitaires et E2E RBAC/périmètre/cycle complet
+# Tests serveur E2E : RBAC, périmètre territorial, photos, CSRF & CORS
 npm test
 
-# Tests d'agrégation et référentiel territorial (14 CA / 57 communes)
+# Tests unitaires frontend : agrégations, taxonomie, stats croisées, A4/A5, synthèse
 npx tsx --test src/utils/*.test.ts src/data/*.test.ts
 ```
+
+---
+
+## 📄 Licence
+
+Ce projet est distribué sous licence **Apache 2.0** — voir le fichier [`LICENSE`](LICENSE) pour plus de détails.
