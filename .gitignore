@@ -3,7 +3,6 @@ build/
 dist/
 coverage/
 data/
-
 # répertoire de données sources (fixtures de test) — sauf le répertoire de données runtime
 !src/data/
 backups/
@@ -11,19 +10,22 @@ backups/
 *.log
 .env*
 !.env.example
-
 # secrets de déploiement production
 deploy.env
 deploy.env.local
 !deploy.env.example
-
 # ───────────── cache local ─────────────
 .gmp_cache/
-
 # fichiers de données
 *.db
 *.sqlite
 *.sqlite3
-
 # artefact de build
 server.js
+.env
+.env.*
+*.pem
+*.key
+secrets/
+uploads/
+logs/
