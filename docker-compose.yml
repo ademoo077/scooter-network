@@ -1,5 +1,15 @@
 services:
   backend:
+    user: "1000:1000"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1024M
     build:
       context: .
       dockerfile: server.Dockerfile
@@ -34,3 +44,8 @@ services:
       - POSTGRES_DB=untitled
     volumes:
       - ./data/postgres:/var/lib/postgresql/data
+
+networks:
+  internal_net:
+    driver: bridge
+    internal: true
