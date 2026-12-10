@@ -951,20 +951,53 @@ export const api = {
     }),
 
   // Real-time notifications
-  listNotifications: () =>
-    apiFetch<{ notifications: NotificationRecord[]; unreadCount: number }>(
-      '/api/notifications'
-    ),
+  listNotifications: (params?: {
+    limit?: number;
+    unreadOnly?: boolean;
+    severity?: import('../types/anomaly').NotificationSeverity;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+    if (params?.unreadOnly) qs.set('unreadOnly', '1');
+    if (params?.severity) qs.set('severity', params.severity);
+    const q = qs.toString();
+    return apiFetch<{
+      notifications: NotificationRecord[];
+      unreadCount: number;
+      urgentUnreadCount?: number;
+      totalCount?: number;
+    }>(`/api/notifications${q ? `?${q}` : ''}`);
+  },
 
   markNotificationRead: (id: number) =>
-    apiFetch<{ ok: boolean }>(`/api/notifications/${id}/read`, {
-      method: 'POST',
-    }),
+    apiFetch<{ ok: boolean; unreadCount?: number }>(
+      `/api/notifications/${id}/read`,
+      { method: 'POST' }
+    ),
+
+  markNotificationUnread: (id: number) =>
+    apiFetch<{ ok: boolean; unreadCount?: number }>(
+      `/api/notifications/${id}/unread`,
+      { method: 'POST' }
+    ),
 
   markAllNotificationsRead: () =>
-    apiFetch<{ ok: boolean }>('/api/notifications/read-all', {
-      method: 'POST',
-    }),
+    apiFetch<{ ok: boolean; updatedCount?: number; unreadCount?: number }>(
+      '/api/notifications/read-all',
+      { method: 'POST' }
+    ),
+
+  deleteNotification: (id: number) =>
+    apiFetch<{ ok: boolean; unreadCount?: number }>(
+      `/api/notifications/${id}`,
+      { method: 'DELETE' }
+    ),
+
+  clearReadNotifications: () =>
+    apiFetch<{ ok: boolean; deletedCount?: number; unreadCount?: number }>(
+      '/api/notifications/clear-read',
+      { method: 'DELETE' }
+    ),
 
   // GPS route history
   getScooterGpsTracks: (userId: number, date?: string, limit?: number) => {

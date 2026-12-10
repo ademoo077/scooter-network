@@ -813,6 +813,19 @@ export function createAdminRouter(
         ip: getClientIp(req),
       });
 
+      if (targetId !== req.authUser!.id) {
+        await createAndPushNotifications(db, telemetryHub, {
+          userIds: [targetId],
+          kind: 'assignments_updated',
+          title: 'Périmètre terrain mis à jour',
+          body: `${validItems.length} commune(s) active(s) assignée(s) · ${d.reason}`,
+          severity: 'info',
+          entityType: 'user',
+          entityId: String(targetId),
+          linkTab: 'scooter',
+        });
+      }
+
       res.json({
         ok: true,
         count: validItems.length,
@@ -990,6 +1003,32 @@ export function createAdminRouter(
         },
         ip: getClientIp(req),
       });
+
+      if (toUserId !== req.authUser!.id) {
+        await createAndPushNotifications(db, telemetryHub, {
+          userIds: [toUserId],
+          kind: 'assignments_updated',
+          title: 'Nouveau périmètre transféré',
+          body: `${sourceAssignments.length} commune(s) ajoutée(s) à votre secteur · ${reason}`,
+          severity: 'warning',
+          entityType: 'user',
+          entityId: String(toUserId),
+          linkTab: 'scooter',
+        });
+      }
+
+      if (fromUserId !== req.authUser!.id && !tempUntil) {
+        await createAndPushNotifications(db, telemetryHub, {
+          userIds: [fromUserId],
+          kind: 'assignments_updated',
+          title: 'Périmètre transféré',
+          body: `${sourceAssignments.length} commune(s) transférée(s) · ${reason}`,
+          severity: 'info',
+          entityType: 'user',
+          entityId: String(fromUserId),
+          linkTab: 'scooter',
+        });
+      }
 
       res.json({ ok: true, transferredCount: sourceAssignments.length });
     })

@@ -450,22 +450,45 @@ describe('Real-Time Notifications, ZIP Backup Restore & GPS Route History', () =
     }
     expect(createdAnoId).toBeTruthy();
 
-    // Scooter reads notifications list, checks unreadCount, tries invalid cross-user read (403), then marks read
+    // Verify assignment update emitted a notification for scooter 1
     const scNotifRes = await scooterClient.request('/api/notifications');
     expect(scNotifRes.status).toBe(200);
     const scNotifBody = (await scNotifRes.json()) as {
       notifications: { id: number; kind: string; readAt: string | null }[];
       unreadCount: number;
+      totalCount: number;
     };
-    expect(scNotifBody.unreadCount).toBeGreaterThanOrEqual(1);
+    expect(scNotifBody.unreadCount).toBeGreaterThanOrEqual(2);
+    expect(
+      scNotifBody.notifications.some((n) => n.kind === 'assignments_updated')
+    ).toBe(true);
     const targetNotifId = scNotifBody.notifications[0].id;
 
-    // Other scooter cannot mark scooter 1's notification read
+    // Filter query (?unreadOnly=1) returns only unread notifications
+    const unreadFilterRes = await scooterClient.request(
+      '/api/notifications?unreadOnly=1'
+    );
+    expect(unreadFilterRes.status).toBe(200);
+    const unreadFilterBody = (await unreadFilterRes.json()) as {
+      notifications: { id: number; readAt: string | null }[];
+      unreadCount: number;
+    };
+    expect(unreadFilterBody.notifications.every((n) => n.readAt === null)).toBe(
+      true
+    );
+
+    // Other scooter cannot mark or delete scooter 1's notification
     const forbiddenRead = await otherScooterClient.request(
       `/api/notifications/${targetNotifId}/read`,
       { method: 'POST' }
     );
     expect(forbiddenRead.status).toBe(403);
+
+    const forbiddenDelete = await otherScooterClient.request(
+      `/api/notifications/${targetNotifId}`,
+      { method: 'DELETE' }
+    );
+    expect(forbiddenDelete.status).toBe(403);
 
     const markOneRead = await scooterClient.request(
       `/api/notifications/${targetNotifId}/read`,
@@ -473,6 +496,16 @@ describe('Real-Time Notifications, ZIP Backup Restore & GPS Route History', () =
     );
     expect(markOneRead.status).toBe(200);
 
+    // Toggle back to unread
+    const markOneUnread = await scooterClient.request(
+      `/api/notifications/${targetNotifId}/unread`,
+      { method: 'POST' }
+    );
+    expect(markOneUnread.status).toBe(200);
+    const unreadBody = (await markOneUnread.json()) as { unreadCount: number };
+    expect(unreadBody.unreadCount).toBe(scNotifBody.unreadCount);
+
+    // Mark all read then clear read notifications, keeping backup-verifiable state clean
     const markAllRead = await scooterClient.request('/api/notifications/read-all', {
       method: 'POST',
     });
@@ -481,6 +514,42 @@ describe('Real-Time Notifications, ZIP Backup Restore & GPS Route History', () =
     const afterReadRes = await scooterClient.request('/api/notifications');
     const afterReadBody = (await afterReadRes.json()) as { unreadCount: number };
     expect(afterReadBody.unreadCount).toBe(0);
+
+    // Delete a single notification and verify 404 when missing
+    const deleteOne = await scooterClient.request(
+      `/api/notifications/${targetNotifId}`,
+      { method: 'DELETE' }
+    );
+    expect(deleteOne.status).toBe(200);
+
+    const deleteMissing = await scooterClient.request(
+      `/api/notifications/${targetNotifId}`,
+      { method: 'DELETE' }
+    );
+    expect(deleteMissing.status).toBe(404);
+
+    // Clear remaining read notifications -> totalCount drops to 0, re-seed one assignment notification for backup check
+    const clearReadRes = await scooterClient.request(
+      '/api/notifications/clear-read',
+      { method: 'DELETE' }
+    );
+    expect(clearReadRes.status).toBe(200);
+    const afterClearRes = await scooterClient.request('/api/notifications');
+    const afterClearBody = (await afterClearRes.json()) as {
+      notifications: unknown[];
+      totalCount: number;
+    };
+    expect(afterClearBody.totalCount).toBe(0);
+
+    await adminClient.request(`/api/users/${sc1Id}/assignments`, {
+      method: 'PUT',
+      json: {
+        items: [
+          { circonscriptionId: 'sidi_mhamed', commune: 'Alger-Centre', isPrimary: true },
+        ],
+        reason: 'Vérification sauvegarde',
+      },
+    });
 
     // ── FEATURE C: ZIP Backup Export & Secure Restore ──
     const backupRes = await adminClient.request('/api/admin/backup', {

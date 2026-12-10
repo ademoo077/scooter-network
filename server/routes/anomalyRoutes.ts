@@ -1401,6 +1401,33 @@ export function createAnomalyRouter(
         [row.id]
       ))!;
       const hydrated = await hydrateAnomalies(db, [updated]);
+
+      const qualifyRecipients = await resolveScopedRecipients(db, {
+        circonscription: row.circonscription,
+        commune: row.commune,
+        includeAdmins:
+          row.priority === 'critique' ||
+          row.priority === 'haute' ||
+          req.authUser!.role !== 'admin',
+        includeChefs: true,
+        excludeUserId: req.authUser!.id,
+      });
+      await createAndPushNotifications(db, telemetryHub, {
+        userIds: qualifyRecipients,
+        kind: 'interception_qualified',
+        title: `Interception captée · ${row.commune}`,
+        body: `${row.reference} qualifiée sur le terrain par ${req.authUser!.fullName}.`,
+        severity:
+          row.priority === 'critique'
+            ? 'urgent'
+            : row.priority === 'haute'
+              ? 'warning'
+              : 'info',
+        entityType: 'anomaly',
+        entityId: row.id,
+        linkTab: 'registry',
+      });
+
       telemetryHub?.broadcastAnomalyEvent('updated', {
         anomalyId: row.id,
         circonscription: row.circonscription,

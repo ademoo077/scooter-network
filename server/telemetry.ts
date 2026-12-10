@@ -5,6 +5,10 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { COOKIE_NAME } from './auth';
 import { getServerConfig } from './config';
 import { type AppDatabase, toIso } from './db';
+import {
+  createAndPushNotifications,
+  resolveScopedRecipients,
+} from './notifications';
 
 export type TelemetryConnectionState = 'online' | 'charging' | 'idle' | 'offline';
 export type TelemetrySignalQuality = 'good' | 'fair' | 'poor' | 'none';
@@ -990,62 +994,22 @@ export class TelemetryHub {
     this.alertCooldownByKey.set(key, nowMs);
 
     try {
-      const activeUsers = await this.db.all<{
-        id: number;
-        role: string;
-        section_id: number | null;
-      }>('SELECT id, role, section_id FROM users WHERE active = 1');
-      const recipients = new Set<number>([scooterUserId]);
-      for (const u of activeUsers) {
-        if (u.role === 'admin') recipients.add(u.id);
-        if (
-          u.role === 'chef_section' &&
-          sectionId !== null &&
-          u.section_id === sectionId
-        ) {
-          recipients.add(u.id);
-        }
-      }
-
-      for (const recipientId of recipients) {
-        const row = await this.db.get<{
-          id: number;
-          user_id: number;
-          kind: string;
-          title: string;
-          body: string;
-          severity: 'urgent' | 'warning' | 'info' | 'success';
-          entity_type: string | null;
-          entity_id: string | null;
-          link_tab: string | null;
-          read_at: Date | string | null;
-          created_at: Date | string;
-        }>(
-          `INSERT INTO notifications (
-             user_id, kind, title, body, severity, entity_type, entity_id, link_tab
-           ) VALUES ($1, $2, $3, $4, $5, 'scooter', $6, 'expert')
-           RETURNING *`,
-          [recipientId, kind, title, body, severity, String(scooterUserId)]
-        );
-        if (row) {
-          this.sendToUser(recipientId, {
-            type: 'notification:new',
-            payload: {
-              id: row.id,
-              userId: row.user_id,
-              kind: row.kind,
-              title: row.title,
-              body: row.body,
-              severity: row.severity,
-              entityType: row.entity_type,
-              entityId: row.entity_id,
-              linkTab: row.link_tab,
-              readAt: row.read_at ? toIso(row.read_at) : null,
-              createdAt: toIso(row.created_at),
-            },
-          });
-        }
-      }
+      const recipients = await resolveScopedRecipients(this.db, {
+        sectionId,
+        includeAdmins: true,
+        includeChefs: sectionId !== null,
+        userIds: [scooterUserId],
+      });
+      await createAndPushNotifications(this.db, this, {
+        userIds: recipients,
+        kind,
+        title,
+        body,
+        severity,
+        entityType: 'scooter',
+        entityId: String(scooterUserId),
+        linkTab: 'expert',
+      });
     } catch {
       // ignore non-critical alert logging error
     }

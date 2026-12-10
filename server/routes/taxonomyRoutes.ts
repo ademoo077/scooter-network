@@ -117,14 +117,14 @@ export function createTaxonomyRouter(db: QueryableDb): Router {
   router.use(requireRole('admin'));
 
   const respond = async (res: Response) => {
-    const taxonomy = await loadTaxonomy(db);
+    const taxonomy = await loadTaxonomy(db, true);
     res.json({ ok: true, taxonomy });
   };
 
   router.get(
     '/taxonomy',
     asyncHandler(async (_req, res) => {
-      const taxonomy = await loadTaxonomy(db);
+      const taxonomy = await loadTaxonomy(db, true);
       res.json({ taxonomy });
     })
   );

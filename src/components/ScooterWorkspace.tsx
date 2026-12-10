@@ -77,6 +77,7 @@ import {
   readImageAsCompressedDataUrl,
 } from '../utils/imageUpload';
 import { enqueueOfflineOp, useOfflineQueue } from '../utils/offlineQueue';
+import { buildDirectionsUrl, getDevicePlatform } from '../utils/platform';
 import {
   formatOsmStreet,
   isInAlgiers,
@@ -139,6 +140,11 @@ interface ScooterWorkspaceProps {
   onExitPreview?: () => void;
   guideOpen?: boolean;
   onGuideOpenChange?: (open: boolean) => void;
+  focusRequest?: {
+    anomalyId?: string;
+    tab?: ScooterTab;
+    seq: number;
+  } | null;
 }
 
 function haversineMeters(
@@ -183,6 +189,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
   onExitPreview,
   guideOpen,
   onGuideOpenChange,
+  focusRequest = null,
 }) => {
   const { user, scope, settings } = useAuth();
   const { groups, domains, epics } = useTaxonomy();
@@ -362,6 +369,17 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
   const [expertTreatmentId, setExpertTreatmentId] = useState<string | null>(
     null
   );
+
+  useEffect(() => {
+    if (!focusRequest) return;
+    if (focusRequest.tab) {
+      setInternalTab(focusRequest.tab);
+      onTabChange?.(focusRequest.tab);
+    }
+    if (focusRequest.anomalyId) {
+      setSelectedId(focusRequest.anomalyId);
+    }
+  }, [focusRequest]);
 
   // Detail & qualification modal state
   const [events, setEvents] = useState<AnomalyEventRecord[]>([]);
@@ -828,14 +846,24 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const [compressed, exifGps] = await Promise.all([
-      readImageAsCompressedDataUrl(file, 1280, 0.82),
-      extractExifGps(file),
-    ]);
-    setBeforePreview(compressed);
-    if (exifGps && !coords && isInAlgiers(exifGps)) {
-      void applyDetectedCoordinates(exifGps.lat, exifGps.lng);
+    try {
+      const [compressed, exifGps] = await Promise.all([
+        readImageAsCompressedDataUrl(file, 1280, 0.82),
+        extractExifGps(file),
+      ]);
+      setCreateError(null);
+      setBeforePreview(compressed);
+      if (exifGps && !coords && isInAlgiers(exifGps)) {
+        void applyDetectedCoordinates(exifGps.lat, exifGps.lng);
+      }
+    } catch (err) {
+      setCreateError(
+        err instanceof Error
+          ? err.message
+          : 'Impossible de charger cette photo.'
+      );
     }
   };
 
@@ -843,10 +871,20 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    setAfterFile(file);
-    const compressed = await readImageAsCompressedDataUrl(file, 1280, 0.82);
-    setAfterPreview(compressed);
+    try {
+      const compressed = await readImageAsCompressedDataUrl(file, 1280, 0.82);
+      setActionMsg(null);
+      setAfterFile(file);
+      setAfterPreview(compressed);
+    } catch (err) {
+      setActionMsg(
+        err instanceof Error
+          ? err.message
+          : 'Impossible de charger cette photo.'
+      );
+    }
   };
 
   const resetCreateForm = () => {
@@ -1017,14 +1055,24 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const [compressed, exifGps] = await Promise.all([
-      readImageAsCompressedDataUrl(file, 1280, 0.82),
-      extractExifGps(file),
-    ]);
-    setQualifyBeforePreview(compressed);
-    if (exifGps && !qualifyCoords && isInAlgiers(exifGps)) {
-      void applyQualifyCoordinates(exifGps.lat, exifGps.lng);
+    try {
+      const [compressed, exifGps] = await Promise.all([
+        readImageAsCompressedDataUrl(file, 1280, 0.82),
+        extractExifGps(file),
+      ]);
+      setActionMsg(null);
+      setQualifyBeforePreview(compressed);
+      if (exifGps && !qualifyCoords && isInAlgiers(exifGps)) {
+        void applyQualifyCoordinates(exifGps.lat, exifGps.lng);
+      }
+    } catch (err) {
+      setActionMsg(
+        err instanceof Error
+          ? err.message
+          : 'Impossible de charger cette photo.'
+      );
     }
   };
 
@@ -1264,7 +1312,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
   ];
 
   return (
-    <div className="mx-auto max-w-6xl pb-24 lg:pb-8">
+    <div className="mx-auto max-w-6xl pb-[calc(5.75rem+env(safe-area-inset-bottom))] lg:pb-8">
       {/* Desktop Top Navigation Bar (hidden on mobile; mobile uses fixed 5-slot thumb dock) */}
       <div className="mb-4 hidden lg:flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 py-2.5 shadow-xs">
         <div className="flex items-center gap-1.5">
@@ -1964,7 +2012,10 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {nextRecommended.coordinates && (
                   <a
-                    href={`https://www.google.com/maps/dir/?api=1&destination=${nextRecommended.coordinates.lat},${nextRecommended.coordinates.lng}`}
+                    href={buildDirectionsUrl({
+                      destination: nextRecommended.coordinates,
+                      origin: userGps,
+                    })}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 text-sm font-extrabold text-ink hover:bg-canvas-soft"
@@ -2011,7 +2062,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
           {/* Big Search + Sort Nearest + Simple Filter Strip */}
           <div className="space-y-2.5">
             <div className="flex items-center gap-2">
-              <div className="relative flex-1">
+              <div className="relative min-w-0 flex-1">
                 <Search className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
                 <input
                   type="search"
@@ -2020,8 +2071,20 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   placeholder={
                     isAr ? 'ابحث عن شارع أو بلدية…' : 'Chercher rue, commune…'
                   }
-                  className="w-full min-h-12 rounded-xl border border-line bg-surface ps-10 pe-3 text-sm text-ink placeholder:text-muted/70 focus:border-primary-bright focus:outline-none"
+                  className={`w-full min-h-12 rounded-xl border border-line bg-surface ps-10 text-sm text-ink placeholder:text-muted/70 focus:border-primary-bright focus:outline-none ${
+                    search ? 'pe-10' : 'pe-3'
+                  }`}
                 />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch('')}
+                    aria-label={isAr ? 'مسح البحث' : 'Effacer la recherche'}
+                    className="absolute end-1.5 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
               </div>
 
               <button
@@ -2034,7 +2097,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   }
                 }}
                 disabled={gpsBusy}
-                className={`inline-flex min-h-12 shrink-0 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-extrabold transition-colors cursor-pointer ${
+                className={`inline-flex min-h-12 shrink-0 items-center gap-1.5 rounded-xl border px-3 sm:px-3.5 text-xs font-extrabold transition-colors cursor-pointer ${
                   sortMode === 'nearest' && userGps
                     ? 'border-emerald bg-emerald text-white'
                     : 'border-line bg-surface text-ink hover:bg-canvas-soft'
@@ -2062,7 +2125,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
             )}
 
             {/* Context-Aware Sub-Filters per Organized Section */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
               {(tab === 'todo' || tab === 'mine') &&
                 effectiveStage === 'reported' && (
                   <>
@@ -2153,7 +2216,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
 
             {/* Commune Quick Filter Strip (when assigned to > 1 commune) */}
             {availableCommunes.length > 1 && (
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                 <button
                   type="button"
                   onClick={() => setCommuneFilter('all')}
@@ -2354,36 +2417,36 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                       xlMode ? 'p-4' : 'p-3.5'
                     }`}
                   >
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-2.5 sm:gap-3">
                       {item.status === 'treated' && beforeThumb && afterThumb ? (
                         <div className="flex shrink-0 gap-1">
                           <img
                             src={beforeThumb}
                             alt={`${item.reference} avant`}
-                            className="h-20 w-12 rounded-xl bg-canvas-soft object-cover"
+                            className="h-16 w-10 sm:h-20 sm:w-12 rounded-xl bg-canvas-soft object-cover"
                           />
                           <img
                             src={afterThumb}
                             alt={`${item.reference} après`}
-                            className="h-20 w-12 rounded-xl bg-canvas-soft object-cover"
+                            className="h-16 w-10 sm:h-20 sm:w-12 rounded-xl bg-canvas-soft object-cover"
                           />
                         </div>
                       ) : afterThumb || beforeThumb ? (
                         <img
                           src={(afterThumb || beforeThumb)!}
                           alt={item.reference}
-                          className="h-20 w-20 shrink-0 rounded-2xl bg-canvas-soft object-cover"
+                          className="h-16 w-16 sm:h-20 sm:w-20 shrink-0 rounded-2xl bg-canvas-soft object-cover"
                         />
                       ) : (
                         <div
-                          className={`flex h-20 w-20 shrink-0 flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed ${
+                          className={`flex h-16 w-16 sm:h-20 sm:w-20 shrink-0 flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed ${
                             isInterception
                               ? 'border-amber/50 bg-amber/8 text-amber'
                               : 'border-line bg-canvas-soft text-muted'
                           }`}
                         >
-                          <Camera className="h-6 w-6" />
-                          <span className="text-[11px] font-bold">
+                          <Camera className="h-5 w-5 sm:h-6 sm:w-6" />
+                          <span className="text-[10px] sm:text-[11px] font-bold">
                             {isInterception
                               ? isAr
                                 ? 'صورة'
@@ -2395,22 +2458,22 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
 
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
-                          <span className={`text-xs font-extrabold ${statusColor}`}>
+                          <span className={`truncate text-xs font-extrabold ${statusColor}`}>
                             {statusLabel}
                           </span>
                           {distMeters !== undefined ? (
-                            <span className="font-mono-tabular text-xs font-extrabold text-primary">
+                            <span className="font-mono-tabular shrink-0 text-xs font-extrabold text-primary">
                               {formatDistance(distMeters)}
                             </span>
                           ) : (
-                            <span className="font-mono-tabular text-[11px] font-semibold text-muted">
+                            <span className="font-mono-tabular shrink-0 text-[11px] font-semibold text-muted">
                               {item.reference}
                             </span>
                           )}
                         </div>
 
                         <p
-                          className={`mt-1 truncate font-extrabold text-ink ${
+                          className={`mt-1 line-clamp-2 font-extrabold leading-snug text-ink ${
                             xlMode ? 'text-base' : 'text-sm'
                           }`}
                         >
@@ -2419,7 +2482,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                             : item.location}
                         </p>
 
-                        <p className="mt-0.5 truncate text-xs font-semibold text-muted">
+                        <p className="mt-0.5 line-clamp-2 text-xs font-semibold leading-snug text-muted">
                           {item.commune} · {item.location}
                         </p>
 
@@ -2508,7 +2571,10 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
 
                         {item.coordinates && (
                           <a
-                            href={`https://www.google.com/maps/dir/?api=1&destination=${item.coordinates.lat},${item.coordinates.lng}`}
+                            href={buildDirectionsUrl({
+                              destination: item.coordinates,
+                              origin: userGps,
+                            })}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border border-line bg-canvas-soft px-3.5 text-xs font-extrabold text-ink hover:bg-surface"
@@ -2541,19 +2607,19 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 key={navItem.id}
                 type="button"
                 onClick={() => setTab(navItem.id)}
-                className={`relative flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+                className={`relative flex min-w-0 min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 transition-colors cursor-pointer ${
                   active ? 'text-primary' : 'text-muted'
                 }`}
               >
                 <div className="relative">
-                  <Icon className="h-[22px] w-[22px]" strokeWidth={active ? 2.2 : 1.75} />
+                  <Icon className="h-[21px] w-[21px]" strokeWidth={active ? 2.2 : 1.75} />
                   {typeof navItem.badge === 'number' && navItem.badge > 0 && (
                     <span className="font-mono-tabular absolute -end-2.5 -top-1 rounded-full bg-ruby px-1 text-[9px] font-bold leading-4 text-white">
                       {navItem.badge > 99 ? '99+' : navItem.badge}
                     </span>
                   )}
                 </div>
-                <span className="truncate text-[10px] font-semibold tracking-tight">
+                <span className="max-w-full truncate text-[10px] font-semibold leading-tight tracking-tight">
                   {navItem.label}
                 </span>
               </button>
@@ -2584,12 +2650,12 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 key={navItem.id}
                 type="button"
                 onClick={() => setTab(navItem.id)}
-                className={`relative flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+                className={`relative flex min-w-0 min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 transition-colors cursor-pointer ${
                   active ? 'text-primary' : 'text-muted'
                 }`}
               >
-                <Icon className="h-[22px] w-[22px]" strokeWidth={active ? 2.2 : 1.75} />
-                <span className="truncate text-[10px] font-semibold tracking-tight">
+                <Icon className="h-[21px] w-[21px]" strokeWidth={active ? 2.2 : 1.75} />
+                <span className="max-w-full truncate text-[10px] font-semibold leading-tight tracking-tight">
                   {navItem.label}
                 </span>
               </button>
@@ -2719,7 +2785,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                       <input
                         type="file"
                         accept="image/*"
-                        capture="environment"
+                        capture={getDevicePlatform().isIOS ? undefined : 'environment'}
                         onChange={(e) => void handleBeforeFileChange(e)}
                         className="hidden"
                       />
@@ -3380,7 +3446,10 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
 
               {selectedAnomaly.coordinates && (
                 <a
-                  href={`https://www.google.com/maps/dir/?api=1&destination=${selectedAnomaly.coordinates.lat},${selectedAnomaly.coordinates.lng}`}
+                  href={buildDirectionsUrl({
+                    destination: selectedAnomaly.coordinates,
+                    origin: userGps,
+                  })}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-line bg-canvas-soft px-3 text-xs font-bold text-ink hover:bg-surface"
@@ -3476,7 +3545,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     <input
                       type="file"
                       accept="image/*"
-                      capture="environment"
+                      capture={getDevicePlatform().isIOS ? undefined : 'environment'}
                       onChange={(e) => void handleQualifyBeforeFileChange(e)}
                       className="hidden"
                     />
@@ -3637,7 +3706,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     <input
                       type="file"
                       accept="image/*"
-                      capture="environment"
+                      capture={getDevicePlatform().isIOS ? undefined : 'environment'}
                       onChange={(e) => void handleAfterFileChange(e)}
                       className="hidden"
                     />

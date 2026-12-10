@@ -23,7 +23,7 @@ export class ErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex min-h-screen flex-col items-center justify-center bg-canvas px-4 text-center text-ink">
+        <div className="flex min-h-dvh flex-col items-center justify-center bg-canvas px-4 text-center text-ink">
           <div className="ui-card max-w-md p-6 shadow-3">
             <div className="mx-auto mb-4 flex justify-center">
               <WilayaLogo size="lg" />

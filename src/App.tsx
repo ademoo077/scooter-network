@@ -34,7 +34,7 @@ import {
   X,
 } from 'lucide-react';
 import { A4ReportView, StandardSectionId } from './components/A4ReportView';
-import { AdminConsoleView } from './components/AdminConsoleView';
+import { AdminConsoleView, type AdminSubTab } from './components/AdminConsoleView';
 import {
   AnomalyDetailModal,
   AnomalyModalTab,
@@ -224,6 +224,10 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
+    const themeColor = darkMode ? '#07111f' : '#0f766e';
+    document
+      .querySelectorAll('meta[name="theme-color"]')
+      .forEach((meta) => meta.setAttribute('content', themeColor));
     try {
       localStorage.setItem('wilaya_theme_v1', darkMode ? 'dark' : 'light');
     } catch {
@@ -482,17 +486,53 @@ export default function App() {
   const { pendingOps, pendingCount, isSyncing, triggerSync } =
     useOfflineQueue(refreshData);
 
+  const [adminFocusSubTab, setAdminFocusSubTab] = useState<{
+    subTab: AdminSubTab;
+    seq: number;
+  } | null>(null);
+  const [scooterFocusRequest, setScooterFocusRequest] = useState<{
+    anomalyId?: string;
+    tab?: ScooterTab;
+    seq: number;
+  } | null>(null);
+  const [chefFocusRequest, setChefFocusRequest] = useState<{
+    anomalyId?: string;
+    queueFilter?: 'en_attente' | 'rejete' | 'valide';
+    seq: number;
+  } | null>(null);
+  const navigateNotifRef = useRef<(notif: NotificationRecord) => void>(() => {});
+
   const realtimeNotifications = useRealtimeNotifications({
     enabled: Boolean(user && !user.mustChangePassword),
     userRole: user?.role ?? null,
+    hasExternalWsListener: Boolean(
+      user?.role === 'scooter' && (settings?.telemetryEnabled ?? true)
+    ),
     onAnomalyChanged: () => {
       void refreshData();
+    },
+    onNavigateNotification: (notif) => {
+      navigateNotifRef.current(notif);
     },
   });
 
   const handleNotificationNavigate = useCallback(
     (notif: NotificationRecord) => {
       if (!user) return;
+      const seq = Date.now();
+      const targetAnomaly =
+        notif.entityType === 'anomaly' && notif.entityId
+          ? serverAnomalies.find((a) => a.id === notif.entityId) ?? null
+          : null;
+
+      if (
+        notif.entityType === 'anomaly' &&
+        notif.entityId &&
+        !targetAnomaly
+      ) {
+        void refreshData();
+      }
+
       if (
         user.role === 'scooter' ||
         user.role === 'chef_section' ||
@@ -500,22 +540,64 @@ export default function App() {
       ) {
         if (user.role === 'chef_section' && notif.linkTab === 'chef') {
           setChefViewMode('validation');
+          setChefFocusRequest({
+            anomalyId: notif.entityId ?? undefined,
+            queueFilter:
+              notif.kind === 'anomaly_rejected'
+                ? 'rejete'
+                : notif.kind === 'anomaly_validated'
+                  ? 'valide'
+                  : 'en_attente',
+            seq,
+          });
           return;
         }
-        if (notif.linkTab === 'scooter' || notif.entityType === 'anomaly') {
+        if (notif.kind === 'assignments_updated') {
           setChefViewMode('field');
-          setFieldTab('todo');
+          setFieldTab('perimeter');
+          return;
+        }
+        if (
+          notif.linkTab === 'scooter' ||
+          notif.linkTab === 'registry' ||
+          notif.entityType === 'anomaly' ||
+          notif.entityType === 'fleet_broadcast'
+        ) {
+          setChefViewMode('field');
+          const nextTab: ScooterTab =
+            notif.kind === 'anomaly_validated' ||
+            targetAnomaly?.status === 'treated'
+              ? 'mine'
+              : 'todo';
+          setFieldTab(nextTab);
+          if (notif.entityType === 'anomaly' && notif.entityId) {
+            setScooterFocusRequest({
+              anomalyId: notif.entityId,
+              tab: nextTab,
+              seq,
+            });
+          }
         }
         return;
       }
 
-      if (notif.entityType === 'anomaly' && notif.entityId) {
-        const exists = serverAnomalies.some((a) => a.id === notif.entityId);
-        if (exists) {
-          setDetailModalTab('details');
-          setEvidenceRecordId(notif.entityId);
-          return;
-        }
+      if (notif.entityType === 'anomaly' && notif.entityId && targetAnomaly) {
+        setDetailModalTab('details');
+        setEvidenceRecordId(notif.entityId);
+        return;
+      }
+      if (notif.linkTab === 'admin') {
+        const subTab: AdminSubTab =
+          notif.entityType === 'assignment_proposal'
+            ? 'assignments'
+            : notif.entityType === 'fleet_broadcast'
+              ? 'broadcasts'
+              : notif.entityType === 'user'
+                ? 'users'
+                : 'supervision';
+        setActiveTab('admin');
+        setAdminFocusSubTab({ subTab, seq });
+        return;
       }
       if (
         notif.linkTab === 'report' ||
@@ -523,14 +605,15 @@ export default function App() {
         notif.linkTab === 'registry' ||
         notif.linkTab === 'social' ||
         notif.linkTab === 'epic' ||
-        notif.linkTab === 'expert' ||
-        notif.linkTab === 'admin'
+        notif.linkTab === 'expert'
       ) {
         setActiveTab(notif.linkTab as ActiveTab);
       }
     },
-    [user, scooterMobileMode, serverAnomalies]
+    [user, scooterMobileMode, serverAnomalies, refreshData]
   );
+
+  navigateNotifRef.current = handleNotificationNavigate;
 
   const anomalies = useMemo(
     () => applyPendingOpsToAnomalies(serverAnomalies, pendingOps, user),
@@ -1184,7 +1267,7 @@ export default function App() {
   // Gate 1: Auth hydrating
   if (authLoading) {
     return (
-      <div className="min-h-screen bg-canvas flex items-center justify-center p-6">
+      <div className="min-h-dvh bg-canvas flex items-center justify-center p-6">
         <div className="flex items-center gap-3 rounded-2xl border border-line bg-surface px-6 py-4 shadow-sm text-sm font-semibold text-ink">
           <Loader2 className="h-5 w-5 animate-spin text-emerald" />
           <span>{t('loading')}</span>
@@ -1201,7 +1284,7 @@ export default function App() {
   // Gate 3: Forced password change on first login / admin reset
   if (user.mustChangePassword) {
     return (
-      <div className="min-h-screen bg-canvas">
+      <div className="min-h-dvh bg-canvas">
         <ForcePasswordChangeModal />
       </div>
     );
@@ -1277,15 +1360,15 @@ export default function App() {
 
     return (
       <div className="min-h-dvh bg-canvas text-ink">
-        <header className="no-print sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur-md pt-[env(safe-area-inset-top)]">
-          <div className="mx-auto flex h-[54px] max-w-6xl items-center justify-between gap-2 px-3 sm:px-5">
-            <div className="flex min-w-0 items-center gap-2.5">
+        <header className="no-print sticky top-0 z-40 border-b border-line bg-surface/92 backdrop-blur-md pt-[env(safe-area-inset-top)]">
+          <div className="mx-auto flex h-[54px] max-w-6xl items-center justify-between gap-1.5 px-2.5 sm:gap-2 sm:px-5">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
               {canSwitchChefValidation && chefViewMode === 'validation' ? (
-                <WilayaLogo size="sm" />
+                <WilayaLogo size="sm" className="shrink-0" />
               ) : (
-                <ScooterLogo size="sm" />
+                <ScooterLogo size="sm" className="shrink-0" />
               )}
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="truncate font-display text-sm font-extrabold leading-tight text-ink">
                   {mobileHeaderTitle}
                 </div>
@@ -1293,12 +1376,12 @@ export default function App() {
                   {user.fullName} ·{' '}
                   {scope?.all
                     ? 'Wilaya 16'
-                    : `${scope?.communes.length || 0} commune(s)`}
+                    : `${scope?.communes.length || 0} com.`}
                 </div>
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
               {canSwitchChefValidation && (
                 <button
                   type="button"
@@ -1307,9 +1390,12 @@ export default function App() {
                       m === 'field' ? 'validation' : 'field'
                     )
                   }
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/10 px-2.5 text-xs font-bold text-primary hover:bg-primary/15 cursor-pointer"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/10 px-2.5 text-xs font-bold text-primary hover:bg-primary/15 cursor-pointer"
                 >
-                  <ShieldCheck className="h-3.5 w-3.5" />
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                  <span className="sm:hidden">
+                    {chefViewMode === 'field' ? 'Chef' : 'Terrain'}
+                  </span>
                   <span className="hidden sm:inline">
                     {chefViewMode === 'field'
                       ? t('tabChef')
@@ -1322,9 +1408,10 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setScooterMobileMode(false)}
-                  className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-primary/25 bg-primary/10 px-2.5 text-xs font-bold text-primary hover:bg-primary/15 cursor-pointer"
+                  className="inline-flex h-10 items-center gap-1 rounded-xl border border-primary/25 bg-primary/10 px-2 sm:px-2.5 text-xs font-bold text-primary hover:bg-primary/15 cursor-pointer"
                 >
-                  <span>{t('backToAdmin')}</span>
+                  <span className="sm:hidden">Admin</span>
+                  <span className="hidden sm:inline">{t('backToAdmin')}</span>
                 </button>
               )}
 
@@ -1341,7 +1428,7 @@ export default function App() {
                   onClick={() => setScooterGuideOpen(true)}
                   aria-label={t('scooterGuideTitle')}
                   title={t('scooterGuideTitle')}
-                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-line bg-surface text-primary hover:bg-primary/10 cursor-pointer"
+                  className="hidden sm:inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-line bg-surface text-primary hover:bg-primary/10 cursor-pointer"
                 >
                   <HelpCircle className="h-4.5 w-4.5" />
                 </button>
@@ -1352,7 +1439,7 @@ export default function App() {
                 onClick={() => void refreshData()}
                 disabled={dataLoading}
                 aria-label="Actualiser les données"
-                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-line bg-surface text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer"
+                className="inline-flex h-10 w-10 sm:min-h-11 sm:min-w-11 items-center justify-center rounded-xl border border-line bg-surface text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer"
               >
                 <RefreshCw
                   className={`h-4 w-4 ${dataLoading ? 'animate-spin' : ''}`}
@@ -1365,9 +1452,14 @@ export default function App() {
                 unreadCount={realtimeNotifications.unreadCount}
                 toasts={realtimeNotifications.toasts}
                 pushPermission={realtimeNotifications.pushPermission}
+                soundEnabled={realtimeNotifications.soundEnabled}
+                onToggleSound={realtimeNotifications.toggleSound}
                 onRequestPushPermission={realtimeNotifications.requestPushPermission}
                 onMarkAsRead={realtimeNotifications.markAsRead}
+                onMarkAsUnread={realtimeNotifications.markAsUnread}
                 onMarkAllAsRead={realtimeNotifications.markAllAsRead}
+                onDeleteNotification={realtimeNotifications.deleteNotification}
+                onClearRead={realtimeNotifications.clearReadNotifications}
                 onDismissToast={realtimeNotifications.dismissToast}
                 onNavigate={handleNotificationNavigate}
               />
@@ -1406,9 +1498,13 @@ export default function App() {
 
         {bootstrapCredentialsBanner}
 
-        <main className="mx-auto max-w-6xl px-3 py-3.5 sm:px-5 sm:py-5">
+        <main className="mx-auto max-w-6xl px-2.5 py-3 sm:px-5 sm:py-5">
           {canSwitchChefValidation && chefViewMode === 'validation' ? (
-            <ChefSectionView anomalies={anomalies} onRefresh={refreshData} />
+            <ChefSectionView
+              anomalies={anomalies}
+              onRefresh={refreshData}
+              focusRequest={chefFocusRequest}
+            />
           ) : (
             <ScooterWorkspace
               anomalies={anomalies}
@@ -1424,6 +1520,7 @@ export default function App() {
               onExitPreview={() => setScooterMobileMode(false)}
               guideOpen={scooterGuideOpen}
               onGuideOpenChange={setScooterGuideOpen}
+              focusRequest={scooterFocusRequest}
             />
           )}
         </main>
@@ -1487,7 +1584,7 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen overflow-x-clip bg-canvas text-ink xl:pl-[17rem] print:pl-0">
+    <div className="min-h-dvh overflow-x-clip bg-canvas text-ink xl:pl-[17rem] print:pl-0">
       <PlatformSidebar
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
@@ -1591,9 +1688,14 @@ export default function App() {
               unreadCount={realtimeNotifications.unreadCount}
               toasts={realtimeNotifications.toasts}
               pushPermission={realtimeNotifications.pushPermission}
+              soundEnabled={realtimeNotifications.soundEnabled}
+              onToggleSound={realtimeNotifications.toggleSound}
               onRequestPushPermission={realtimeNotifications.requestPushPermission}
               onMarkAsRead={realtimeNotifications.markAsRead}
+              onMarkAsUnread={realtimeNotifications.markAsUnread}
               onMarkAllAsRead={realtimeNotifications.markAllAsRead}
+              onDeleteNotification={realtimeNotifications.deleteNotification}
+              onClearRead={realtimeNotifications.clearReadNotifications}
               onDismissToast={realtimeNotifications.dismissToast}
               onNavigate={handleNotificationNavigate}
             />
@@ -1689,30 +1791,30 @@ export default function App() {
       {bootstrapCredentialsBanner}
 
       {actionSuccess && (
-        <div className="no-print fixed top-16 right-4 left-4 sm:left-auto sm:w-[440px] z-[60]">
+        <div className="no-print fixed inset-x-2.5 top-[calc(4rem+env(safe-area-inset-top))] sm:inset-x-auto sm:end-4 sm:w-[440px] z-[1340]">
           <div
             role="status"
             aria-live="polite"
-            className="flex items-start justify-between gap-3 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-xs text-emerald-950 shadow-lg"
+            className="flex items-start justify-between gap-3 rounded-2xl border border-emerald/35 bg-surface px-4 py-3 text-xs text-ink shadow-4"
           >
             <div className="flex items-start gap-2.5 min-w-0">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700 mt-0.5" />
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald mt-0.5" />
               <div className="space-y-1 min-w-0">
-                <p className="font-bold text-emerald-950">
+                <p className="font-bold text-ink">
                   {actionSuccess.message}
                 </p>
-                <p className="text-[11px] text-emerald-900 flex items-start gap-1.5">
-                  <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-700 mt-0.5" />
+                <p className="text-[11px] text-muted flex items-start gap-1.5">
+                  <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald mt-0.5" />
                   <span className="break-words">
                     Position :{' '}
-                    <span className="font-medium">{actionSuccess.location}</span>
+                    <span className="font-medium text-ink">{actionSuccess.location}</span>
                     {actionSuccess.coordinates ? (
-                      <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-white border border-emerald-200 font-mono-tabular text-[10.5px] font-semibold text-emerald-800">
+                      <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-canvas-soft border border-line font-mono-tabular text-[10.5px] font-semibold text-emerald">
                         GPS : {actionSuccess.coordinates.lat.toFixed(5)},{' '}
                         {actionSuccess.coordinates.lng.toFixed(5)}
                       </span>
                     ) : (
-                      <span className="ml-1 text-emerald-700">
+                      <span className="ml-1 text-emerald">
                         (sans coordonnées GPS)
                       </span>
                     )}
@@ -1724,7 +1826,7 @@ export default function App() {
               type="button"
               onClick={() => setActionSuccess(null)}
               aria-label="Fermer la confirmation"
-              className="rounded p-1 text-emerald-700 hover:bg-emerald-100 cursor-pointer shrink-0"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer shrink-0"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -2461,6 +2563,7 @@ export default function App() {
                     setDetailModalTab('details');
                     setEvidenceRecordId(rec.id);
                   }}
+                  focusSubTabRequest={adminFocusSubTab}
                 />
               </div>
             )}
