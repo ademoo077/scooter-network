@@ -6,12 +6,14 @@ import {
   BookOpen,
   CheckCircle2,
   Download,
+  ExternalLink,
   Eye,
   Gauge,
   Globe,
   LogOut,
   MapPin,
   Moon,
+  Presentation,
   RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
@@ -122,6 +124,36 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
           </span>
         </button>
       )}
+
+      {/* Canva Presentation Link */}
+      <a
+        href="https://canva.link/32j4nrdlrbmjo9u"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="ui-card flex min-h-14 w-full items-center justify-between gap-3 border-emerald/25 bg-emerald/8 px-4 py-3 text-start hover:bg-emerald/12 transition-colors"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald text-white">
+            <Presentation className="h-5 w-5" />
+          </span>
+          <div className="min-w-0">
+            <div className="text-sm font-extrabold text-ink">
+              {isAr
+                ? 'العرض التقديمي لشرح استعمال التطبيق'
+                : 'Présentation : comment utiliser l’application'}
+            </div>
+            <div className="truncate text-xs text-muted">
+              {isAr
+                ? 'فتح الدليل التفاعلي خطوة بخطوة (Canva)'
+                : 'Consulter le support de formation complet (Canva)'}
+            </div>
+          </div>
+        </div>
+        <span className="inline-flex shrink-0 items-center gap-1 text-xs font-extrabold text-emerald">
+          <span>{isAr ? 'عرض' : 'Voir'}</span>
+          <ExternalLink className="h-3.5 w-3.5" />
+        </span>
+      </a>
 
       {/* Identity & Assigned Perimeter */}
       <section className="ui-card p-4 sm:p-5">
