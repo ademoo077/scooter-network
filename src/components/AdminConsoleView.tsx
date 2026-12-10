@@ -60,7 +60,7 @@ import { AdminScooterFleetPanel } from './AdminScooterFleetPanel';
 import { ScooterLeaderboardPanel } from './ScooterLeaderboardPanel';
 import { TaxonomyControlPanel } from './TaxonomyControlPanel';
 
-type AdminSubTab =
+export type AdminSubTab =
   | 'supervision'
   | 'scooters'
   | 'broadcasts'
@@ -85,6 +85,7 @@ interface AdminConsoleViewProps {
     comment?: string
   ) => Promise<boolean | void>;
   onOpenAnomalyDetails?: (record: AnomalyRecord) => void;
+  focusSubTabRequest?: { subTab: AdminSubTab; seq: number } | null;
 }
 
 export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
@@ -96,9 +97,15 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   onInspectPendingValidations,
   onValidateAnomaly,
   onOpenAnomalyDetails,
+  focusSubTabRequest = null,
 }) => {
   const { user: currentUser, refreshMe } = useAuth();
   const [subTab, setSubTab] = useState<AdminSubTab>('supervision');
+  useEffect(() => {
+    if (focusSubTabRequest?.subTab) {
+      setSubTab(focusSubTabRequest.subTab);
+    }
+  }, [focusSubTabRequest]);
   const [duplicateClusterCount, setDuplicateClusterCount] = useState<number | null>(null);
   const [leaderboardPeriod, setLeaderboardPeriod] = useState<'week' | 'all'>('all');
   const [validatingId, setValidatingId] = useState<string | null>(null);

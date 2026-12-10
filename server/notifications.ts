@@ -213,3 +213,22 @@ export async function createAndPushNotifications(
 
   return created;
 }
+
+export type NotificationSyncPayload =
+  | { action: 'read'; id: number; readAt: string; unreadCount: number }
+  | { action: 'unread'; id: number; unreadCount: number }
+  | { action: 'read-all'; readAt: string; unreadCount: number }
+  | { action: 'delete'; id: number; unreadCount: number }
+  | { action: 'clear-read'; unreadCount: number };
+
+export function sendNotificationSync(
+  telemetryHub: TelemetryHub | undefined,
+  userId: number,
+  payload: NotificationSyncPayload
+): void {
+  telemetryHub?.sendToUser(userId, {
+    type: 'notifications:sync',
+    payload,
+  });
+}
+

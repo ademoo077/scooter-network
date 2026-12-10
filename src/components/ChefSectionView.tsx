@@ -23,6 +23,7 @@ import {
   UserRecord,
 } from '../types/anomaly';
 import { api, ApiError, ScooterLeaderboardItem } from '../utils/api';
+import { buildMapPinUrl } from '../utils/platform';
 import { getCurrentWeekId } from '../utils/weekCalendar';
 import { BeforeAfterSlider } from './BeforeAfterSlider';
 import { FieldTreatmentModal } from './FieldTreatmentModal';
@@ -31,11 +32,17 @@ import { ScooterLeaderboardPanel } from './ScooterLeaderboardPanel';
 interface ChefSectionViewProps {
   anomalies: AnomalyRecord[];
   onRefresh: () => Promise<void>;
+  focusRequest?: {
+    anomalyId?: string;
+    queueFilter?: 'en_attente' | 'rejete' | 'valide';
+    seq: number;
+  } | null;
 }
 
 export const ChefSectionView: React.FC<ChefSectionViewProps> = ({
   anomalies,
   onRefresh,
+  focusRequest = null,
 }) => {
   const { user, scope } = useAuth();
   const { t, formatStatus } = useI18n();
@@ -48,6 +55,15 @@ export const ChefSectionView: React.FC<ChefSectionViewProps> = ({
   const [queueFilter, setQueueFilter] = useState<'en_attente' | 'rejete' | 'valide'>(
     'en_attente'
   );
+  useEffect(() => {
+    if (!focusRequest) return;
+    if (focusRequest.queueFilter) {
+      setQueueFilter(focusRequest.queueFilter);
+    }
+    if (focusRequest.anomalyId) {
+      setSelectedId(focusRequest.anomalyId);
+    }
+  }, [focusRequest]);
   const [expertTreatmentId, setExpertTreatmentId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [reassignUserId, setReassignUserId] = useState<number | ''>('');
@@ -415,7 +431,11 @@ export const ChefSectionView: React.FC<ChefSectionViewProps> = ({
                     </span>
                     {selectedAnomaly.coordinates && (
                       <a
-                        href={`https://www.google.com/maps?q=${selectedAnomaly.coordinates.lat},${selectedAnomaly.coordinates.lng}`}
+                        href={buildMapPinUrl(
+                          selectedAnomaly.coordinates.lat,
+                          selectedAnomaly.coordinates.lng,
+                          selectedAnomaly.reference
+                        )}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 font-mono-tabular font-semibold text-emerald-700 hover:underline"

@@ -18,6 +18,7 @@ import { AnomalyRecord } from '../types/anomaly';
 import { api, ApiError, isOfflineNetworkError } from '../utils/api';
 import { dataUrlToBlob, readImageAsCompressedDataUrl } from '../utils/imageUpload';
 import { enqueueOfflineOp } from '../utils/offlineQueue';
+import { getDevicePlatform } from '../utils/platform';
 import {
   ALGIERS_CENTER,
   formatOsmStreet,
@@ -451,9 +452,12 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
                 <input
                   type="file"
                   accept="image/*"
-                  capture="environment"
+                  capture={getDevicePlatform().isIOS ? undefined : 'environment'}
                   className="hidden"
-                  onChange={(e) => void handlePhotoChange(e.target.files?.[0])}
+                  onChange={(e) => {
+                    void handlePhotoChange(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
                 />
               </label>
             </div>

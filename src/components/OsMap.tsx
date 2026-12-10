@@ -368,7 +368,11 @@ export const OsMap = forwardRef<OsMapHandle, OsMapProps>(function OsMap(
           onClick={() => setIsFullscreen((v) => !v)}
           title={isFullscreen ? 'Réduire la carte' : 'Agrandir la carte'}
           aria-label={isFullscreen ? 'Réduire la carte' : 'Agrandir la carte'}
-          className="absolute bottom-8 end-2.5 z-[600] inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-surface/92 text-ink shadow-md backdrop-blur-sm hover:bg-surface cursor-pointer"
+          className={`absolute end-2.5 z-[600] inline-flex h-10 w-10 items-center justify-center rounded-lg border border-line bg-surface/92 text-ink shadow-md backdrop-blur-sm hover:bg-surface cursor-pointer ${
+            isFullscreen
+              ? 'bottom-[calc(2rem+env(safe-area-inset-bottom))]'
+              : 'bottom-8'
+          }`}
         >
           {isFullscreen ? (
             <Minimize2 className="h-4 w-4" />

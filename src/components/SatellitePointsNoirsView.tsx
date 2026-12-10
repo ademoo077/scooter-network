@@ -29,6 +29,7 @@ import {
   formatTreatmentDateTime,
   formatTreatmentRole,
 } from '../utils/treatmentFormat';
+import { buildDirectionsUrl } from '../utils/platform';
 import {
   ALGIERS_BOUNDS,
   ALGIERS_CENTER,
@@ -1069,7 +1070,12 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
                     <span>GPS</span>
                   </button>
                   <a
-                    href={`https://www.google.com/maps/dir/?api=1&destination=${selectedSpot.position.lat},${selectedSpot.position.lng}`}
+                    href={buildDirectionsUrl({
+                      destination: {
+                        lat: selectedSpot.position.lat,
+                        lng: selectedSpot.position.lng,
+                      },
+                    })}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-line bg-canvas-soft px-2.5 text-[11px] font-semibold text-ink hover:bg-surface"

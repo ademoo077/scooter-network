@@ -69,6 +69,8 @@
 
   html {
     scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
 
   body {
@@ -77,7 +79,27 @@
     background-color: var(--color-canvas);
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'%3E%3Cg fill='none' stroke='%230b3a8f' stroke-opacity='0.035' stroke-width='1'%3E%3Cpath d='M0 12h48M0 24h48M0 36h48M12 0v48M24 0v48M36 0v48'/%3E%3C/g%3E%3C/svg%3E");
     -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: contain;
     line-height: 1.55;
+  }
+
+  button,
+  a,
+  label,
+  [role="button"],
+  summary {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Prevent iOS Safari / iOS PWA automatic viewport zoom when focusing inputs < 16px */
+  @supports (-webkit-touch-callout: none) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+    select,
+    textarea {
+      font-size: max(16px, 1em);
+    }
   }
 
   h1, h2, h3, .font-display {

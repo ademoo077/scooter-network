@@ -289,7 +289,7 @@ export async function createApp(options: CreateAppOptions = {}) {
   app.use('/api', createAnomalyRouter(db, telemetryHub));
   app.use('/api', createAdminRouter(db, telemetryHub));
   app.use('/api', createTelemetryRouter(db, telemetryHub));
-  app.use('/api', createNotificationRouter(db));
+  app.use('/api', createNotificationRouter(db, telemetryHub));
 
   const requireAuth = createAuthMiddleware(db);
   // Geocoding is proxied server-side so Nominatim receives a valid User-Agent.

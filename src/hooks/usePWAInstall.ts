@@ -1,23 +1,15 @@
 import { useEffect, useState } from 'react';
+import { getDevicePlatform, isStandaloneDisplayMode } from '../utils/platform';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-function checkStandaloneInstalled(): boolean {
-  if (typeof window === 'undefined') return false;
-  return (
-    window.matchMedia('(display-mode: standalone)').matches ||
-    window.matchMedia('(display-mode: window-controls-overlay)').matches ||
-    (window.navigator as Navigator & { standalone?: boolean }).standalone === true
-  );
-}
-
 // Module-level shared store so late-mounted tabs (e.g. ScooterProfileTab)
 // still receive the beforeinstallprompt captured at page load.
 let sharedDeferredPrompt: BeforeInstallPromptEvent | null = null;
-let sharedInstalled = checkStandaloneInstalled();
+let sharedInstalled = isStandaloneDisplayMode();
 let listenersAttached = false;
 const subscribers = new Set<() => void>();
 
@@ -45,12 +37,13 @@ function ensureGlobalPwaListeners() {
 
   const standaloneMq = window.matchMedia('(display-mode: standalone)');
   const onDisplayChange = () => {
-    sharedInstalled = checkStandaloneInstalled();
+    sharedInstalled = isStandaloneDisplayMode();
     notifySubscribers();
   };
   if (typeof standaloneMq.addEventListener === 'function') {
     standaloneMq.addEventListener('change', onDisplayChange);
   }
+  window.addEventListener('pageshow', onDisplayChange);
 }
 
 export function usePWAInstall() {
@@ -66,32 +59,8 @@ export function usePWAInstall() {
     };
   }, []);
 
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-  const platform = typeof navigator !== 'undefined' ? navigator.platform : '';
-  const maxTouchPoints =
-    typeof navigator !== 'undefined' ? navigator.maxTouchPoints ?? 0 : 0;
-
-  const isIOS =
-    typeof window !== 'undefined' &&
-    (/iPad|iPhone|iPod/.test(ua) || (platform === 'MacIntel' && maxTouchPoints > 1)) &&
-    !(window as unknown as { MSStream?: unknown }).MSStream;
-
-  const isIOSSafari =
-    isIOS &&
-    /Safari/i.test(ua) &&
-    !/CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo/i.test(ua);
-
-  const isAndroid = /Android/i.test(ua);
-  const isMobile = isIOS || isAndroid || /Mobi/i.test(ua);
-  const isInIframe =
-    typeof window !== 'undefined' &&
-    (() => {
-      try {
-        return window.self !== window.top;
-      } catch {
-        return true;
-      }
-    })();
+  const plat = getDevicePlatform();
+  const isInstalled = sharedInstalled || plat.isStandalone;
 
   const install = async () => {
     if (!sharedDeferredPrompt) return false;
@@ -108,13 +77,13 @@ export function usePWAInstall() {
   };
 
   return {
-    canInstall: Boolean(sharedDeferredPrompt) && !sharedInstalled,
-    isIOS: isIOS && !sharedInstalled,
-    isIOSSafari: isIOSSafari && !sharedInstalled,
-    isAndroid: isAndroid && !sharedInstalled,
-    isMobile: isMobile && !sharedInstalled,
-    isInIframe,
-    isInstalled: sharedInstalled,
+    canInstall: Boolean(sharedDeferredPrompt) && !isInstalled,
+    isIOS: plat.isIOS && !isInstalled,
+    isIOSSafari: plat.isIOSSafari && !isInstalled,
+    isAndroid: plat.isAndroid && !isInstalled,
+    isMobile: plat.isMobile && !isInstalled,
+    isInIframe: plat.isInIframe,
+    isInstalled,
     install,
   };
 }

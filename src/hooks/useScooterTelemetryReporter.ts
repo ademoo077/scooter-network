@@ -356,6 +356,7 @@ export function useScooterTelemetryReporter(
       ws.addEventListener('open', () => {
         backoffMs = 2000;
         sendHeartbeat(true);
+        window.dispatchEvent(new CustomEvent('wilaya:ws-reconnected'));
       });
 
       ws.addEventListener('message', (event) => {
@@ -380,6 +381,10 @@ export function useScooterTelemetryReporter(
           } else if (msg.type === 'notification:new' && msg.payload) {
             window.dispatchEvent(
               new CustomEvent('wilaya:notification-new', { detail: msg.payload })
+            );
+          } else if (msg.type === 'notifications:sync' && msg.payload) {
+            window.dispatchEvent(
+              new CustomEvent('wilaya:notification-sync', { detail: msg.payload })
             );
           } else if (msg.type === 'anomaly:changed' && msg.payload) {
             window.dispatchEvent(
@@ -440,7 +445,7 @@ export function useScooterTelemetryReporter(
         });
     }
 
-    // Monitor Geolocation permission state + trigger prompt immediately on scooter connect
+    // Monitor Geolocation permission state cleanly across iOS Safari, iOS PWA, and Android
     const onPermissionChange = () => {
       if (!permissionStatus || cancelled) return;
       const st = permissionStatus.state;
@@ -452,7 +457,7 @@ export function useScooterTelemetryReporter(
       } else if (st === 'denied') {
         stateRef.current.gpsStatus = 'denied';
         stateRef.current.gpsError =
-          'Permission GPS bloquée dans le navigateur. Activez la localisation pour transmettre votre position.';
+          'Permission GPS bloquée dans le navigateur. Activez la localisation dans les réglages (Safari / Chrome) pour transmettre votre position.';
         syncLocalState();
         sendHeartbeat(true);
       } else {
@@ -471,16 +476,24 @@ export function useScooterTelemetryReporter(
             if (status.state === 'denied') {
               stateRef.current.gpsStatus = 'denied';
               stateRef.current.gpsError =
-                'Permission GPS refusée. Autorisez la géolocalisation dans les réglages du navigateur.';
+                'Permission GPS refusée. Autorisez la géolocalisation dans les réglages du navigateur ou Réglages iOS → Confidentialité → Service de localisation.';
               syncLocalState();
               sendHeartbeat(true);
+            } else if (status.state === 'granted') {
+              stateRef.current.gpsStatus = 'granted';
+              syncLocalState();
+              void requestGpsNow();
+              startWatchIfNeeded();
             } else {
-              stateRef.current.gpsStatus =
-                status.state === 'granted' ? 'granted' : 'prompt';
+              // Avoid firing watchPosition and getCurrentPosition concurrently on iOS prompt;
+              // requestGpsNow calls startWatchIfNeeded automatically once user grants access.
+              stateRef.current.gpsStatus = 'prompt';
               syncLocalState();
               void requestGpsNow();
             }
-            status.addEventListener('change', onPermissionChange);
+            if (typeof status.addEventListener === 'function') {
+              status.addEventListener('change', onPermissionChange);
+            }
           })
           .catch(() => {
             void requestGpsNow();
@@ -488,7 +501,6 @@ export function useScooterTelemetryReporter(
       } else {
         void requestGpsNow();
       }
-      startWatchIfNeeded();
     } else {
       stateRef.current.gpsStatus = 'unavailable';
       stateRef.current.gpsError =
@@ -497,10 +509,27 @@ export function useScooterTelemetryReporter(
     }
 
     const onVisibilityOrOnline = () => {
+      if (cancelled) return;
+      const ws = wsRef.current;
+      if (
+        navigator.onLine &&
+        document.visibilityState === 'visible' &&
+        (!ws ||
+          ws.readyState === WebSocket.CLOSED ||
+          ws.readyState === WebSocket.CLOSING)
+      ) {
+        if (reconnectTimer !== null) {
+          window.clearTimeout(reconnectTimer);
+          reconnectTimer = null;
+        }
+        backoffMs = 2000;
+        connectWs();
+      }
       syncLocalState();
       sendHeartbeat(true);
     };
     document.addEventListener('visibilitychange', onVisibilityOrOnline);
+    window.addEventListener('pageshow', onVisibilityOrOnline);
     window.addEventListener('online', onVisibilityOrOnline);
     window.addEventListener('offline', syncLocalState);
 
@@ -517,7 +546,7 @@ export function useScooterTelemetryReporter(
         navigator.geolocation.clearWatch(watchIdRef.current);
         watchIdRef.current = null;
       }
-      if (permissionStatus) {
+      if (permissionStatus && typeof permissionStatus.removeEventListener === 'function') {
         permissionStatus.removeEventListener('change', onPermissionChange);
       }
       if (batteryObj) {
@@ -525,6 +554,7 @@ export function useScooterTelemetryReporter(
         batteryObj.removeEventListener('chargingchange', onBatteryChange);
       }
       document.removeEventListener('visibilitychange', onVisibilityOrOnline);
+      window.removeEventListener('pageshow', onVisibilityOrOnline);
       window.removeEventListener('online', onVisibilityOrOnline);
       window.removeEventListener('offline', syncLocalState);
       if (wsRef.current) {

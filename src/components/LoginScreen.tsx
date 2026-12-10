@@ -74,11 +74,11 @@ export const LoginScreen: React.FC = () => {
   });
 
   const inputClass =
-    'w-full min-h-11 rounded-[var(--radius-control)] border border-line bg-surface px-3.5 py-2 text-sm text-ink placeholder:text-muted/70 focus:border-primary-bright focus:outline-none focus:ring-2 focus:ring-primary-bright/20';
+    'w-full min-h-11 rounded-[var(--radius-control)] border border-line bg-surface px-3.5 py-2 text-base sm:text-sm text-ink placeholder:text-muted/70 focus:border-primary-bright focus:outline-none focus:ring-2 focus:ring-primary-bright/20';
 
   return (
-    <div className="flex min-h-screen flex-col bg-canvas text-ink">
-      <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-5 sm:px-6">
+    <div className="flex min-h-dvh flex-col bg-canvas pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-ink">
+      <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-4 sm:px-6 sm:py-5">
         <div className="flex items-center gap-2.5 text-xs font-bold uppercase tracking-[0.14em] text-primary">
           <WilayaLogo size="sm" />
           <span>Env Réseaux · Wilaya d&apos;Alger (16)</span>

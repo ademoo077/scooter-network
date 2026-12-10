@@ -102,7 +102,22 @@ export function useVoiceDictation(
   }, [lang, stop]);
 
   useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') {
+        try {
+          recognitionRef.current?.abort();
+        } catch {
+          // ignore abort errors
+        }
+        recognitionRef.current = null;
+        setListening(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onHide);
     return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', onHide);
       try {
         recognitionRef.current?.abort();
       } catch {

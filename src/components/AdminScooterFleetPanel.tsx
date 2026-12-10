@@ -31,6 +31,7 @@ import {
   UserRole,
 } from '../types/anomaly';
 import { api, ApiError, ScooterLeaderboardItem } from '../utils/api';
+import { buildMapPinUrl } from '../utils/platform';
 import { ScooterLogo } from './ScooterLogo';
 
 interface AdminScooterFleetPanelProps {
@@ -579,7 +580,11 @@ export const AdminScooterFleetPanel: React.FC<AdminScooterFleetPanelProps> = ({
                   </p>
                   {tel?.coordinates ? (
                     <a
-                      href={`https://www.google.com/maps?q=${tel.coordinates.lat},${tel.coordinates.lng}`}
+                      href={buildMapPinUrl(
+                        tel.coordinates.lat,
+                        tel.coordinates.lng,
+                        u.fullName
+                      )}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex shrink-0 items-center gap-1 font-semibold text-emerald hover:underline"

@@ -30,6 +30,7 @@ import {
   searchOsmPlaces,
 } from '../../utils/osm';
 import type { AnomalyModalPrefill } from '../NewAnomalyModal';
+import { buildDirectionsUrl } from '../../utils/platform';
 import { OsMap, OsMapHandle, OsMapMarker, OsmTileLayer } from '../OsMap';
 import { SCOOTER_LOGO_SRC } from '../ScooterLogo';
 
@@ -655,17 +656,11 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
     ];
 
     const last = ordered[ordered.length - 1];
-    const waypoints = ordered
-      .slice(0, -1)
-      .map((s) => `${s.lat.toFixed(6)},${s.lng.toFixed(6)}`)
-      .join('|');
-    const originParam = userGps
-      ? `&origin=${userGps.lat.toFixed(6)},${userGps.lng.toFixed(6)}`
-      : '';
-    const waypointsParam = waypoints
-      ? `&waypoints=${encodeURIComponent(waypoints)}`
-      : '';
-    const googleMapsUrl = `https://www.google.com/maps/dir/?api=1${originParam}&destination=${last.lat.toFixed(6)},${last.lng.toFixed(6)}${waypointsParam}&travelmode=driving`;
+    const googleMapsUrl = buildDirectionsUrl({
+      destination: { lat: last.lat, lng: last.lng },
+      origin: userGps,
+      waypoints: ordered.slice(0, -1).map((s) => ({ lat: s.lat, lng: s.lng })),
+    });
 
     return {
       ordered,
@@ -682,7 +677,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
   }, [tourActive, tourPlan]);
 
   return (
-    <div className="relative h-[calc(100dvh-158px)] min-h-[470px] w-full overflow-hidden rounded-2xl border border-line bg-canvas-soft shadow-2 sm:h-[calc(100dvh-172px)] lg:h-[660px]">
+    <div className="relative h-[calc(100dvh-146px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] min-h-[410px] w-full overflow-hidden rounded-2xl border border-line bg-canvas-soft shadow-2 sm:h-[calc(100dvh-164px)] lg:h-[660px]">
       {/* Full-Canvas Interactive Leaflet Map */}
       <OsMap
         ref={mapRef}
@@ -721,7 +716,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
 
       {/* Top Compact Floating Overlay (Filters + Search/Commune) */}
       <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-10 flex flex-col gap-2">
-        <div className="pointer-events-auto flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <div className="pointer-events-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {filterChips.map((chip) => {
             const active = filterMode === chip.id;
             return (
@@ -996,7 +991,11 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
       {/* Right-Edge One-Handed Thumb Action Rail (44x44px+ targets) */}
       <div
         className={`pointer-events-auto absolute end-2.5 z-[15] flex flex-col items-end gap-2 transition-all ${
-          selectedSpot || showNoGpsDrawer ? 'top-28' : 'bottom-44 sm:bottom-48'
+          selectedSpot || showNoGpsDrawer
+            ? 'hidden sm:flex sm:top-28'
+            : carouselCollapsed
+              ? 'bottom-16'
+              : 'bottom-44 sm:bottom-48'
         }`}
       >
         {/* Center on Scooter GPS */}
@@ -1125,7 +1124,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
 
       {/* Un-geolocated Points Quick Pinning Drawer */}
       {showNoGpsDrawer && (
-        <div className="absolute inset-x-0 bottom-0 z-[25] flex max-h-[62%] flex-col rounded-t-3xl border-t border-line bg-surface/98 shadow-4 backdrop-blur-md">
+        <div className="absolute inset-x-0 bottom-0 z-[25] flex max-h-[68%] flex-col rounded-t-3xl border-t border-line bg-surface/98 pb-[env(safe-area-inset-bottom)] shadow-4 backdrop-blur-md">
           <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
             <div>
               <h3 className="font-display text-sm font-extrabold text-ink">
@@ -1219,12 +1218,12 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
 
       {/* Selected Spot Action Bottom Sheet */}
       {selectedSpot && activeSpotAnomaly && !showNoGpsDrawer && (
-        <div className="absolute inset-x-0 bottom-0 z-20 max-h-[60%] overflow-y-auto rounded-t-3xl border-t border-line bg-surface/98 p-4 shadow-4 backdrop-blur-md">
+        <div className="absolute inset-x-0 bottom-0 z-20 max-h-[66%] overflow-y-auto rounded-t-3xl border-t border-line bg-surface/98 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-4 backdrop-blur-md">
           <div className="mx-auto mb-2.5 h-1.5 w-10 rounded-full bg-line" />
 
           {/* Multi-anomaly cluster selector */}
           {selectedSpot.items.length > 1 && (
-            <div className="mb-2.5 flex items-center gap-1.5 overflow-x-auto pb-1">
+            <div className="mb-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
               {selectedSpot.items.map((spotItem, idx) => (
                 <button
                   key={spotItem.id}
@@ -1334,7 +1333,10 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
                 {/* Big 1-Tap Field Action Row */}
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <a
-                    href={`https://www.google.com/maps/dir/?api=1&destination=${selectedSpot.lat},${selectedSpot.lng}`}
+                    href={buildDirectionsUrl({
+                      destination: { lat: selectedSpot.lat, lng: selectedSpot.lng },
+                      origin: userGps,
+                    })}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-line bg-canvas-soft px-4 text-sm font-extrabold text-ink hover:bg-surface"
@@ -1463,7 +1465,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
           </div>
 
           {!carouselCollapsed && spots.length > 0 && (
-            <div className="pointer-events-auto flex w-full snap-x snap-mandatory gap-2.5 overflow-x-auto pb-0.5">
+            <div className="pointer-events-auto flex w-full snap-x snap-mandatory gap-2.5 overflow-x-auto no-scrollbar pb-0.5">
               {spots.slice(0, 20).map((spot) => {
                 const lead = spot.items[0];
                 const isInterception =
