@@ -4,6 +4,7 @@ import { WilayaLogo } from './WilayaLogo';
 
 interface ErrorBoundaryState {
   hasError: boolean;
+  message?: string;
 }
 
 export class ErrorBoundary extends React.Component<
@@ -12,8 +13,8 @@ export class ErrorBoundary extends React.Component<
 > {
   state: ErrorBoundaryState = { hasError: false };
 
-  static getDerivedStateFromError(): ErrorBoundaryState {
-    return { hasError: true };
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return { hasError: true, message: error?.message || String(error) };
   }
 
   componentDidCatch(error: Error) {
@@ -35,6 +36,9 @@ export class ErrorBoundary extends React.Component<
               La plateforme Wilaya d&apos;Alger a rencontré un comportement inattendu.
               Rechargez la page pour reprendre votre session en toute sécurité.
             </p>
+            {this.state.message && (
+              <pre className="mt-3 max-h-32 overflow-auto rounded bg-canvas-soft p-2 text-left text-[10px] text-ruby whitespace-pre-wrap">{this.state.message}</pre>
+            )}
             <button
               type="button"
               onClick={() => window.location.reload()}

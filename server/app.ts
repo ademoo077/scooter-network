@@ -413,11 +413,15 @@ export async function createApp(options: CreateAppOptions = {}) {
         } catch (err) {
           lastGenerationError = err;
           const message = err instanceof Error ? err.message : String(err);
-          if (
-            !/UNAVAILABLE|NOT_FOUND|404|503|high demand|no longer available/i.test(
+          const status = (err as { status?: number })?.status;
+          const retryable =
+            status === 429 ||
+            status === 503 ||
+            status === 404 ||
+            /UNAVAILABLE|NOT_FOUND|404|503|429|RESOURCE_EXHAUSTED|quota|rate limit|too many requests|high demand|no longer available/i.test(
               message
-            )
-          ) {
+            );
+          if (!retryable) {
             throw err;
           }
         }
@@ -520,6 +524,7 @@ export async function startServer() {
   const httpServer = http.createServer(app);
   httpServer.keepAliveTimeout = 65_000;
   httpServer.headersTimeout = 66_000;
+  httpServer.requestTimeout = 60_000;
   telemetryHub.attachWebSocketServer(httpServer);
 
   const isProd = process.env.NODE_ENV === 'production';

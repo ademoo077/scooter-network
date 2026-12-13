@@ -102,8 +102,13 @@ export function createPgDatabase(connectionString?: string): AppDatabase {
   const pool = new Pool({
     connectionString: targetUrl,
     max: poolMax,
+    min: 0,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10_000,
+    allowExitOnIdle: false,
+    maxUses: 7500,
   });
   const base = makeQueryable(pool);
 
@@ -244,20 +249,26 @@ export async function openDatabase(connectionString?: string): Promise<AppDataba
   return db;
 }
 
+let settingsCache: { value: AppSettings; expiresAt: number } | null = null;
+const SETTINGS_CACHE_TTL_MS = 30_000;
+
 export async function getAppSettings(db: QueryableDb): Promise<AppSettings> {
+  const now = Date.now();
+  if (settingsCache && settingsCache.expiresAt > now) return settingsCache.value;
   const row = await db.get<{ value_json: string }>(
     'SELECT value_json FROM app_settings WHERE key = $1',
     ['global']
   );
-  if (!row) return { ...DEFAULT_APP_SETTINGS };
-  try {
-    return {
-      ...DEFAULT_APP_SETTINGS,
-      ...(JSON.parse(row.value_json) as Partial<AppSettings>),
-    };
-  } catch {
-    return { ...DEFAULT_APP_SETTINGS };
+  let value = { ...DEFAULT_APP_SETTINGS };
+  if (row) {
+    try {
+      value = { ...DEFAULT_APP_SETTINGS, ...(JSON.parse(row.value_json) as Partial<AppSettings>) };
+    } catch {
+      value = { ...DEFAULT_APP_SETTINGS };
+    }
   }
+  settingsCache = { value, expiresAt: now + SETTINGS_CACHE_TTL_MS };
+  return value;
 }
 
 export async function saveAppSettings(
@@ -271,5 +282,6 @@ export async function saveAppSettings(
      ON CONFLICT(key) DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = now()`,
     [JSON.stringify(merged)]
   );
+  settingsCache = { value: merged, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS };
   return merged;
 }

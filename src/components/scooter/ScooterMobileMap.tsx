@@ -6,7 +6,6 @@ import {
   ChevronUp,
   Crosshair,
   ExternalLink,
-  Layers,
   Loader2,
   LocateFixed,
   MapPin,
@@ -119,7 +118,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
   const initialFitDoneRef = useRef(false);
   const noticeTimerRef = useRef<number | null>(null);
 
-  const [tileLayer, setTileLayer] = useState<OsmTileLayer>('hybrid');
+  const tileLayer: OsmTileLayer = 'satellite';
   const [tourActive, setTourActive] = useState(false);
   const [filterMode, setFilterMode] = useState<MapFilterMode>('todo');
   const [communeFilter, setCommuneFilter] = useState<string>('all');
@@ -1018,23 +1017,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
           )}
         </button>
 
-        {/* Plan / Hybride / Satellite Layer Cycle */}
-        <button
-          type="button"
-          onClick={() =>
-            setTileLayer((prev) =>
-              prev === 'plan' ? 'hybrid' : prev === 'hybrid' ? 'satellite' : 'plan'
-            )
-          }
-          title="Basculer Plan / Hybride / Satellite"
-          aria-label="Basculer Plan / Hybride / Satellite"
-          className="inline-flex h-12 w-12 flex-col items-center justify-center rounded-2xl border border-line bg-surface/95 text-[10px] font-extrabold text-ink shadow-2 backdrop-blur-md hover:bg-surface cursor-pointer"
-        >
-          <Layers className="h-4 w-4 text-primary" />
-          <span>
-            {tileLayer === 'plan' ? 'PLAN' : tileLayer === 'hybrid' ? 'HYB' : 'SAT'}
-          </span>
-        </button>
+
 
         {/* Fit All Visible Points */}
         <button

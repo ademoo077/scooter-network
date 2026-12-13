@@ -1262,7 +1262,7 @@ export default function App() {
     setActiveTab('registry');
   };
 
-
+  // (removed)
 
   // Gate 1: Auth hydrating
   if (authLoading) {
@@ -1716,8 +1716,6 @@ export default function App() {
               <span>{lang === 'fr' ? 'AR' : 'FR'}</span>
             </button>
 
-
-
             <button
               type="button"
               onClick={() => {
@@ -1747,7 +1745,6 @@ export default function App() {
             </button>
           </div>
         </div>
-
 
 
       </header>
