@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   Archive,
   ArrowRightLeft,
-  BarChart3,
   CheckCircle2,
   ClipboardList,
   Compass,
@@ -54,7 +53,6 @@ import {
   getFallbackSessionToken,
   ScooterLeaderboardItem,
 } from '../utils/api';
-import { AdminAnalyticsCompliancePanel } from './AdminAnalyticsCompliancePanel';
 import { AdminBroadcastsPanel } from './AdminBroadcastsPanel';
 import { AdminDuplicatesPanel } from './AdminDuplicatesPanel';
 import { AdminOptionsPanel } from './AdminOptionsPanel';
@@ -72,7 +70,6 @@ export type AdminSubTab =
   | 'sections'
   | 'options'
   | 'taxonomy'
-  | 'audience'
   | 'audit';
 
 interface AdminConsoleViewProps {
@@ -834,11 +831,6 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             icon: Database,
           },
           {
-            id: 'audience' as const,
-            label: 'Audience & Conformité',
-            icon: BarChart3,
-          },
-          {
             id: 'audit' as const,
             label: 'Audit, Import & Sauvegarde',
             icon: Settings,
@@ -1123,9 +1115,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                         {thumb && (
                           <img
                             src={thumb}
-                            alt={`Aperçu ${item.reference}`}
-                            loading="lazy"
-                            decoding="async"
+                            alt={item.reference}
                             className="h-12 w-12 shrink-0 rounded-lg border border-line object-cover"
                           />
                         )}
@@ -2178,9 +2168,6 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
           onClusterCountChange={setDuplicateClusterCount}
         />
       )}
-
-      {/* TAB 9: INTERNAL ANALYTICS & 20-POINT COMPLIANCE */}
-      {subTab === 'audience' && <AdminAnalyticsCompliancePanel />}
 
       {/* Assignment History Modal */}
       {showHistoryModal && (

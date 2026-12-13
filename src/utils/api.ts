@@ -368,8 +368,6 @@ export const api = {
     fullName: string;
     password: string;
     seedDemoTeam: boolean;
-    website?: string;
-    formStartedAt?: number;
   }) => {
     const res = await apiFetch<{
       user: UserRecord;
@@ -379,19 +377,12 @@ export const api = {
     if (res.sessionToken) setFallbackSessionToken(res.sessionToken);
     return res;
   },
-  login: async (
-    username: string,
-    password: string,
-    antiSpam?: { website?: string; formStartedAt?: number }
-  ) => {
+  login: async (username: string, password: string) => {
     const res = await apiFetch<{
       user: UserRecord;
       scope: EffectiveScopePayload;
       sessionToken?: string;
-    }>('/api/auth/login', {
-      method: 'POST',
-      json: { username, password, ...antiSpam },
-    });
+    }>('/api/auth/login', { method: 'POST', json: { username, password } });
     if (res.sessionToken) setFallbackSessionToken(res.sessionToken);
     return res;
   },
@@ -1031,29 +1022,5 @@ export const api = {
       }
     );
   },
-
-  // Internal privacy-first audience analytics
-  getAdminAnalytics: (days: 7 | 30 | 90 = 30) =>
-    apiFetch<{
-      days: number;
-      totalPageViews: number;
-      uniqueVisitors: number;
-      ctaClicks: number;
-      featureUses: number;
-      mobileViews: number;
-      desktopViews: number;
-      topPaths: { path: string; views: number }[];
-      topCtas: { label: string; clicks: number }[];
-      byRole: { role: string; views: number }[];
-      dailySeries: { date: string; pageViews: number; ctaClicks: number }[];
-      serverChecks: {
-        httpsRedirectReady: boolean;
-        secretsServerOnly: boolean;
-        photoCompressionActive: boolean;
-        sitemapAndRobotsActive: boolean;
-        antiSpamActive: boolean;
-        privacyFirstAnalytics: boolean;
-      };
-    }>(`/api/admin/analytics?days=${days}`),
 };
 

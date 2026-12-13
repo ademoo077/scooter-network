@@ -20,7 +20,6 @@ import {
 } from '../types/anomaly';
 import { useI18n } from '../i18n';
 import { api } from '../utils/api';
-import { isSafeExternalUrl } from '../utils/consentAndAnalytics';
 import { readImageAsCompressedDataUrl } from '../utils/imageUpload';
 import {
   formatTreatmentDateTime,
@@ -252,13 +251,12 @@ export const AnomalyEvidenceModal: React.FC<AnomalyEvidenceModalProps> = ({
                     className="w-full pl-8 pr-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]"
                   />
                 </div>
-                {sourceUrl && isSafeExternalUrl(sourceUrl) && (
+                {sourceUrl && (
                   <a
                     href={sourceUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     title="Ouvrir le lien du signalement"
-                    aria-label="Ouvrir le lien du signalement"
                     className="p-2 text-[#1d4ed8] bg-white border border-slate-300 hover:bg-blue-50 rounded-lg shrink-0"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />

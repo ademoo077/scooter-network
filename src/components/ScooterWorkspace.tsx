@@ -72,7 +72,6 @@ import {
   WeekId,
 } from '../types/anomaly';
 import { api, ApiError, isOfflineNetworkError } from '../utils/api';
-import { isSafeExternalUrl } from '../utils/consentAndAnalytics';
 import {
   extractExifGps,
   readImageAsCompressedDataUrl,
@@ -146,8 +145,6 @@ interface ScooterWorkspaceProps {
     tab?: ScooterTab;
     seq: number;
   } | null;
-  onOpenLegal?: (kind: 'privacy' | 'terms') => void;
-  onOpenCookieSettings?: () => void;
 }
 
 function haversineMeters(
@@ -193,8 +190,6 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
   guideOpen,
   onGuideOpenChange,
   focusRequest = null,
-  onOpenLegal,
-  onOpenCookieSettings,
 }) => {
   const { user, scope, settings } = useAuth();
   const { groups, domains, epics } = useTaxonomy();
@@ -1467,8 +1462,6 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
           onExitPreview={onExitPreview}
           anomalies={anomalies}
           deviceTelemetry={deviceTelemetry}
-          onOpenLegal={onOpenLegal}
-          onOpenCookieSettings={onOpenCookieSettings}
         />
       ) : tab === 'map' ? (
         <ScooterMobileMap
@@ -2564,7 +2557,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                           </button>
                         )}
 
-                        {isInterception && item.sourceUrl && isSafeExternalUrl(item.sourceUrl) && (
+                        {isInterception && item.sourceUrl && (
                           <a
                             href={item.sourceUrl}
                             target="_blank"
@@ -3439,7 +3432,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 </div>
               )}
 
-              {selectedAnomaly.sourceUrl && isSafeExternalUrl(selectedAnomaly.sourceUrl) && (
+              {selectedAnomaly.sourceUrl && (
                 <a
                   href={selectedAnomaly.sourceUrl}
                   target="_blank"

@@ -5,11 +5,9 @@ import {
   BatteryLow,
   BookOpen,
   CheckCircle2,
-  Cookie,
   Download,
   ExternalLink,
   Eye,
-  FileText,
   Gauge,
   Globe,
   LogOut,
@@ -47,8 +45,6 @@ interface ScooterProfileTabProps {
   onExitPreview?: () => void;
   anomalies?: AnomalyRecord[];
   deviceTelemetry?: LocalScooterDeviceTelemetry;
-  onOpenLegal?: (kind: 'privacy' | 'terms') => void;
-  onOpenCookieSettings?: () => void;
 }
 
 export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
@@ -62,8 +58,6 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
   onExitPreview,
   anomalies = [],
   deviceTelemetry,
-  onOpenLegal,
-  onOpenCookieSettings,
 }) => {
   const { user, scope, settings, logout } = useAuth();
   const { lang, toggleLang, t } = useI18n();
@@ -680,43 +674,6 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
           </div>
         </div>
       </section>
-
-      {(onOpenLegal || onOpenCookieSettings) && (
-        <section className="ui-card px-4 py-3 text-xs text-muted">
-          <div className="flex flex-wrap items-center justify-center gap-4">
-            {onOpenLegal && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => onOpenLegal('privacy')}
-                  className="inline-flex items-center gap-1.5 font-semibold hover:text-primary cursor-pointer"
-                >
-                  <ShieldCheck className="h-3.5 w-3.5 text-emerald" />
-                  <span>{isAr ? 'سياسة الخصوصية' : 'Confidentialité'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenLegal('terms')}
-                  className="inline-flex items-center gap-1.5 font-semibold hover:text-primary cursor-pointer"
-                >
-                  <FileText className="h-3.5 w-3.5 text-primary" />
-                  <span>{isAr ? 'الشروط العامة' : 'Conditions générales'}</span>
-                </button>
-              </>
-            )}
-            {onOpenCookieSettings && (
-              <button
-                type="button"
-                onClick={onOpenCookieSettings}
-                className="inline-flex items-center gap-1.5 font-semibold hover:text-primary cursor-pointer"
-              >
-                <Cookie className="h-3.5 w-3.5 text-amber" />
-                <span>{isAr ? 'ملفات الارتباط' : 'Gérer les cookies'}</span>
-              </button>
-            )}
-          </div>
-        </section>
-      )}
 
       <PWAInstallGuideModal
         open={installGuideOpen}

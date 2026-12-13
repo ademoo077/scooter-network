@@ -40,7 +40,6 @@ import {
   UserRole,
 } from '../types/anomaly';
 import { api } from '../utils/api';
-import { isSafeExternalUrl } from '../utils/consentAndAnalytics';
 import { readImageAsCompressedDataUrl } from '../utils/imageUpload';
 import { buildDirectionsUrl, buildMapPinUrl } from '../utils/platform';
 import {
@@ -772,7 +771,7 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
                     </dd>
                   </div>
 
-                  {record.sourceUrl && isSafeExternalUrl(record.sourceUrl) && (
+                  {record.sourceUrl && (
                     <div className="flex items-center justify-between gap-2">
                       <dt className="text-muted">Lien publication</dt>
                       <dd>
@@ -1028,13 +1027,12 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
                       className="w-full rounded-lg border border-line bg-surface py-2 pe-3 ps-8 text-xs text-ink focus:border-primary focus:outline-none"
                     />
                   </div>
-                  {sourceUrl && isSafeExternalUrl(sourceUrl) && (
+                  {sourceUrl && (
                     <a
                       href={sourceUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       title="Ouvrir le lien du signalement"
-                      aria-label="Ouvrir le lien du signalement"
                       className="shrink-0 rounded-lg border border-line bg-surface p-2 text-primary hover:bg-canvas-soft"
                     >
                       <ExternalLink className="h-3.5 w-3.5" />

@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import exifr from 'exifr';
-import fs from 'fs';
+import fs from 'fs/promises';
+import fsSync from 'fs';
 import path from 'path';
 import sharp from 'sharp';
 
@@ -91,7 +92,7 @@ export async function processAndSavePhoto(
     // EXIF optional; ignore malformed EXIF blocks safely
   }
 
-  fs.mkdirSync(uploadBaseDir, { recursive: true });
+  await fs.mkdir(uploadBaseDir, { recursive: true });
   const filename = `${crypto.randomUUID()}.jpg`;
   const targetAbsPath = path.resolve(uploadBaseDir, filename);
   const resolvedBase = path.resolve(uploadBaseDir);
@@ -110,7 +111,7 @@ export async function processAndSavePhoto(
     .jpeg({ quality: 82, mozjpeg: true })
     .toBuffer();
 
-  fs.writeFileSync(targetAbsPath, processed);
+  await fs.writeFile(targetAbsPath, processed);
 
   return {
     relativeFilePath: filename,
@@ -145,4 +146,13 @@ export function resolveSafeUploadPath(
     return null;
   }
   return resolved;
+}
+
+export function uploadPathExists(absPath: string): boolean {
+  try {
+    fsSync.accessSync(absPath);
+    return true;
+  } catch {
+    return false;
+  }
 }

@@ -34,7 +34,6 @@ import {
   WeekId,
 } from '../types/anomaly';
 import { formatIsoToFr } from '../utils/aggregateReport';
-import { isSafeExternalUrl } from '../utils/consentAndAnalytics';
 import {
   extractExifGps,
   readImageAsCompressedDataUrl,
@@ -118,6 +117,14 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
   const [commune, setCommune] = useState<string>(
     availableCircs[0]?.communes[0] ?? CIRCONSCRIPTIONS[0].communes[0]
   );
+
+  const filteredSocialPages = useMemo(() => {
+    return (socialPages || []).filter((p) => {
+      if (p.circonscription !== circonscription) return false;
+      if (!p.commune) return true;
+      return p.commune === commune;
+    });
+  }, [socialPages, circonscription, commune]);
   const [groupeOrdre, setGroupeOrdre] = useState<number>(1);
   const [domaineOrdre, setDomaineOrdre] = useState<number>(1);
   const [subTypeOrdre, setSubTypeOrdre] = useState<number>(1);
@@ -129,6 +136,12 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
   const [sourcePageId, setSourcePageId] = useState<string>('');
   const [sourceUrl, setSourceUrl] = useState<string>('');
   const [origin, setOrigin] = useState<AnomalyOrigin>('reseaux_sociaux');
+
+  useEffect(() => {
+    if (!isOpen || !sourcePageId) return;
+    const stillVisible = filteredSocialPages.some((p) => p.id === sourcePageId);
+    if (!stillVisible) setSourcePageId('');
+  }, [isOpen, filteredSocialPages, sourcePageId]);
   const [photoBefore, setPhotoBefore] = useState<string>('');
   const [photoAfter, setPhotoAfter] = useState<string>('');
   const [photoError, setPhotoError] = useState<string | null>(null);
@@ -309,8 +322,8 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
 
   const selectedSubType = useMemo(
     () =>
-      selectedDomain.types.find((t) => t.ordre === subTypeOrdre) ??
-      selectedDomain.types[0],
+      selectedDomain?.types?.find((t) => t.ordre === subTypeOrdre) ??
+      selectedDomain?.types?.[0],
     [selectedDomain, subTypeOrdre]
   );
 
@@ -340,16 +353,28 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
   }, [isOpen, domains, groupeOrdre, domaineOrdre]);
 
   useEffect(() => {
-    if (!isOpen || selectedDomain.types.length === 0) return;
+    if (!isOpen || !selectedDomain?.types?.length) return;
     if (selectedDomain.types.some((type) => type.ordre === subTypeOrdre)) return;
     setSubTypeOrdre(selectedDomain.types[0].ordre);
   }, [isOpen, selectedDomain, subTypeOrdre]);
 
   if (!isOpen) return null;
 
-  const activeCirc = CIRCONSCRIPTIONS.find((c) => c.id === circonscription)!;
+  const activeCirc =
+    CIRCONSCRIPTIONS.find((c) => c.id === circonscription) ||
+    availableCircs[0] ||
+    CIRCONSCRIPTIONS[0];
   const weekMeta = getWeekMeta(week);
-  const selectedEpicMeta = epics.find((ep) => ep.code === epic) ?? epics[0];
+  const selectedEpicMeta = epics.find((ep) => ep.code === epic) ?? epics[0] ?? {
+    code: 'NETCOM' as EpicCode,
+    displayCode: 'NETCOM',
+    label: 'NETCOM',
+    scopeFr: '',
+    scopeAr: '',
+    missionsFr: [],
+    missionsAr: [],
+    allowedCirconscriptions: 'all' as const,
+  };
 
   const isOutOfScope =
     selectedEpicMeta.allowedCirconscriptions !== 'all' &&
@@ -645,17 +670,14 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmitting) return;
-
+    if (!selectedDomain) {
+      setError('Veuillez sélectionner un domaine valide.');
+      return;
+    }
     const trimmedLoc = location.trim();
     if (!trimmedLoc && !coordinates) {
       setError(
         'Veuillez saisir une adresse, coller un lien GPS ou placer la position du signalement sur la carte.'
-      );
-      return;
-    }
-    if (sourceUrl.trim() && !isSafeExternalUrl(sourceUrl.trim())) {
-      setError(
-        'Le lien de publication sociale doit être une URL http:// ou https:// valide.'
       );
       return;
     }
@@ -905,7 +927,7 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
               </label>
               <select
                 dir="rtl"
-                value={selectedDomain.ordre}
+                value={selectedDomain?.ordre ?? 0}
                 onChange={(e) => handleDomainChange(Number(e.target.value))}
                 className="w-full px-2.5 py-2 text-xs font-arabic bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]"
               >
@@ -919,7 +941,7 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
 
             <div>
               <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                Type d&apos;anomalie ({selectedDomain.types.length})
+                Type d&apos;anomalie ({selectedDomain?.types?.length ?? 0})
               </label>
               <select
                 dir="rtl"
@@ -927,7 +949,7 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
                 onChange={(e) => setSubTypeOrdre(Number(e.target.value))}
                 className="w-full px-2.5 py-2 text-xs font-arabic bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]"
               >
-                {selectedDomain.types.map((t) => (
+                {(selectedDomain?.types ?? []).map((t) => (
                   <option key={t.ordre} value={t.ordre}>
                     {t.labelAr}
                   </option>
@@ -1353,13 +1375,16 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
                   className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]"
                 >
                   <option value="">Signalement direct (sans page)</option>
-                  {socialPages.map((p) => (
+                  {filteredSocialPages.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name} ({getSocialPlatformLabel(p.platform)}
                       {p.commune ? ` · ${p.commune}` : ''})
                     </option>
                   ))}
                 </select>
+                <p className="mt-1 text-[10px] text-slate-500">
+                  Pages filtrées selon la circonscription/commune sélectionnée.
+                </p>
               </div>
 
               <div>

@@ -1,29 +1,54 @@
 {
 	email {$ADMIN_EMAIL}
-	# Pour tester sans risquer le quota Let's Encrypt, décommentez la ligne suivante :
-	# acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+	auto_https off
 }
 
-{$DOMAIN} {
+# Domaine public / tunnel - HTTP derrière reverse proxy amont
+http://{$DOMAIN} {
 	encode zstd gzip
-
 	header {
-		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
 	}
-
-	# API + WebSocket (télémétrie) directement vers le backend
 	handle /api/* {
 		reverse_proxy backend:3000
 	}
-
-	# Anciennes photos servies statiquement par le backend
 	handle /uploads/* {
 		reverse_proxy backend:3000
 	}
+	handle {
+		reverse_proxy frontend:80
+	}
+}
 
-	# Application React (fichiers statiques servis par Nginx)
+# Accès LAN direct HTTPS (cert auto-signé)
+:443 {
+	tls /certs/cert.pem /certs/key.pem
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+	handle /api/* {
+		reverse_proxy backend:3000
+	}
+	handle /uploads/* {
+		reverse_proxy backend:3000
+	}
+	handle {
+		reverse_proxy frontend:80
+	}
+}
+
+# HTTP: sert l'app (pour tunnels/reverse proxy) - LAN peut utiliser :8443 en HTTPS
+:80 {
+	handle /api/* {
+		reverse_proxy backend:3000
+	}
+	handle /uploads/* {
+		reverse_proxy backend:3000
+	}
 	handle {
 		reverse_proxy frontend:80
 	}
