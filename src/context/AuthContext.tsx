@@ -30,12 +30,18 @@ interface AuthContextValue {
   bootstrapAccounts: SeededAccountInfo[];
   clearBootstrapAccounts: () => void;
   refreshMe: () => Promise<boolean>;
-  login: (username: string, password: string) => Promise<void>;
+  login: (
+    username: string,
+    password: string,
+    antiSpam?: { website?: string; formStartedAt?: number }
+  ) => Promise<void>;
   bootstrapAdmin: (payload: {
     username: string;
     fullName: string;
     password: string;
     seedDemoTeam: boolean;
+    website?: string;
+    formStartedAt?: number;
   }) => Promise<SeededAccountInfo[]>;
   logout: () => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
@@ -109,9 +115,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     void refreshMe();
   }, [refreshMe]);
 
-  const login = async (username: string, password: string) => {
+  const login = async (
+    username: string,
+    password: string,
+    antiSpam?: { website?: string; formStartedAt?: number }
+  ) => {
     try {
-      await api.login(username, password);
+      await api.login(username, password, antiSpam);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         try {
@@ -144,6 +154,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     fullName: string;
     password: string;
     seedDemoTeam: boolean;
+    website?: string;
+    formStartedAt?: number;
   }) => {
     const res = await api.bootstrapAdmin(payload);
     setBootstrapAccounts(res.seededAccounts || []);

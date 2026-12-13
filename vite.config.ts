@@ -123,8 +123,29 @@ function projectSourceArchivePlugin(rootDir: string): Plugin {
 }
 
 export default defineConfig(() => {
+  const disableHmr =
+    process.env.DISABLE_HMR === 'true' ||
+    Boolean(process.env.K_SERVICE) ||
+    Boolean(process.env.APP_URL?.includes('.run.app'));
   return {
     plugins: [
+      ...(disableHmr
+        ? [
+            {
+              name: 'disable-vite-client-ws-when-hmr-off',
+              apply: 'serve' as const,
+              transform(code: string, id: string) {
+                if (id.replace(/\\/g, '/').endsWith('vite/dist/client/client.mjs')) {
+                  return code.replace(
+                    'transport.connect(createHMRHandler(handleMessage));',
+                    '/* HMR WebSocket disabled in preview */'
+                  );
+                }
+                return null;
+              },
+            },
+          ]
+        : []),
       react(),
       tailwindcss(),
       VitePWA({
@@ -249,7 +270,13 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,svg,webmanifest}'],
           maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
-          navigateFallbackDenylist: [/^\/api\//, /^\/uploads\//, /^\/\.well-known\//],
+          navigateFallbackDenylist: [
+            /^\/api\//,
+            /^\/uploads\//,
+            /^\/\.well-known\//,
+            /^\/robots\.txt$/,
+            /^\/sitemap\.xml$/,
+          ],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.(?:googleapis|gstatic)\.com\/.*/i,
@@ -318,9 +345,10 @@ export default defineConfig(() => {
       host: '0.0.0.0',
       port: 3000,
       allowedHosts: true as const,
-      // Optional HMR & file-watching toggle via DISABLE_HMR env var.
-      hmr: process.env.DISABLE_HMR !== 'true',
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      // Optional HMR & file-watching toggle via DISABLE_HMR or Cloud Run preview.
+      hmr: !disableHmr,
+      ws: disableHmr ? (false as const) : { clientPort: 3000 },
+      watch: disableHmr ? null : {},
     },
   };
 });

@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   ClipboardList,
+  Plus,
   TrendingUp,
 } from 'lucide-react';
 import { AnomalyRecord, WeekId } from '../types/anomaly';
@@ -18,6 +19,7 @@ interface CommandHeroProps {
   weekId: WeekId;
   onInspectStatus?: (status: 'all' | 'treated' | 'untreated') => void;
   onOpenPerformance?: () => void;
+  onOpenNewAnomaly?: () => void;
 }
 
 function Sparkline({ values }: { values: number[] }) {
@@ -72,6 +74,7 @@ export const CommandHero: React.FC<CommandHeroProps> = ({
   weekId,
   onInspectStatus,
   onOpenPerformance,
+  onOpenNewAnomaly,
 }) => {
   const reduce = useReducedMotion();
   const trio = useMemo(() => {
@@ -123,19 +126,29 @@ export const CommandHero: React.FC<CommandHeroProps> = ({
 
         <div className="relative flex flex-wrap items-center justify-between gap-5">
           <div className="min-w-0">
-            <div className="mb-2.5 flex items-center gap-2.5 text-[10px] font-bold uppercase tracking-[0.18em] text-white/75">
+            <div className="mb-2.5 flex items-center gap-2.5 text-[10px] font-bold uppercase tracking-[0.18em] text-white/90">
               <WilayaLogo size="xs" className="ring-white/30" />
               <span>Direction de l&apos;Environnement · Wilaya d&apos;Alger (16)</span>
             </div>
-            <h1 className="font-display text-xl font-extrabold leading-tight tracking-tight sm:text-2xl">
+            <h1 className="font-display text-xl font-extrabold leading-tight tracking-tight text-white sm:text-2xl">
               Synthèse hebdomadaire environnementale
             </h1>
-            <p className="mt-1.5 max-w-xl text-xs text-white/75">
+            <p className="mt-1.5 max-w-xl text-xs text-white/90">
               {metrics.weekMeta.label} · {metrics.weekMeta.periodLabel} — pilotage des
               anomalies par circonscription, typologie et EPIC.
             </p>
-            <div className="mt-3 flex items-center gap-3">
-              <span className="font-mono-tabular rounded-[var(--radius-control)] bg-white/15 px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-white">
+            <div className="mt-3.5 flex flex-wrap items-center gap-3">
+              {onOpenNewAnomaly && (
+                <button
+                  type="button"
+                  onClick={onOpenNewAnomaly}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--radius-control)] bg-white px-3.5 py-2 text-xs font-extrabold text-primary shadow-sm transition-transform hover:scale-[1.01] hover:bg-white/95 cursor-pointer"
+                >
+                  <Plus className="h-4 w-4 shrink-0" strokeWidth={2.25} />
+                  <span>Signaler une anomalie</span>
+                </button>
+              )}
+              <span className="font-mono-tabular rounded-[var(--radius-control)] bg-white/15 px-2.5 py-1 text-[11px] font-bold tabular-nums text-white">
                 {metrics.weekMeta.label}
                 {metrics.weekMeta.isCurrent ? ' · En cours' : ''}
               </span>
@@ -151,7 +164,7 @@ export const CommandHero: React.FC<CommandHeroProps> = ({
                   cy="36"
                   r={radius}
                   fill="none"
-                  stroke="rgba(255,255,255,0.18)"
+                  stroke="rgba(255,255,255,0.22)"
                   strokeWidth="7"
                 />
                 <motion.circle
@@ -169,22 +182,22 @@ export const CommandHero: React.FC<CommandHeroProps> = ({
                 />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="font-mono-tabular text-lg font-extrabold leading-none tabular-nums">
+                <span className="font-mono-tabular text-lg font-extrabold leading-none tabular-nums text-white">
                   {Math.round(rate)}%
                 </span>
-                <span className="text-[8px] font-bold uppercase tracking-wider text-white/65">
+                <span className="text-[8px] font-bold uppercase tracking-wider text-white/85">
                   traité
                 </span>
               </div>
             </div>
             <div className="hidden sm:block">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-white/60">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-white/85">
                 Traitées / déclarées
               </p>
-              <p className="font-mono-tabular mt-0.5 text-sm font-bold tabular-nums">
+              <p className="font-mono-tabular mt-0.5 text-sm font-bold tabular-nums text-white">
                 {metrics.treated} / {metrics.total}
               </p>
-              <p className="mt-1 text-[10px] text-white/65">Objectif : 100 %</p>
+              <p className="mt-1 text-[10px] text-white/85">Objectif : 100 %</p>
             </div>
           </div>
         </div>

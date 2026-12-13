@@ -44,6 +44,7 @@ import {
   SocialPageRecord,
 } from '../types/anomaly';
 import { parseFrDateToIso } from '../utils/aggregateReport';
+import { isSafeExternalUrl } from '../utils/consentAndAnalytics';
 import {
   formatTreatmentDateTime,
   formatTreatmentRole,
@@ -1198,27 +1199,31 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
                                 {beforeThumb && (
                                   <img
                                     src={beforeThumb}
-                                    alt="Avant"
+                                    alt={`Photo avant ${item.reference}`}
+                                    loading="lazy"
+                                    decoding="async"
                                     className="h-7 w-7 rounded-md object-cover ring-2 ring-surface"
                                   />
                                 )}
                                 {afterThumb && (
                                   <img
                                     src={afterThumb}
-                                    alt="Après"
+                                    alt={`Photo après ${item.reference}`}
+                                    loading="lazy"
+                                    decoding="async"
                                     className="h-7 w-7 rounded-md object-cover ring-2 ring-surface"
                                   />
                                 )}
                               </div>
                             )}
                             <div className="space-y-0.5">
-                              {sourcePage || item.sourceUrl ? (
+                              {sourcePage || (item.sourceUrl && isSafeExternalUrl(item.sourceUrl)) ? (
                                 <div className="flex items-center gap-1.5 text-[11px]">
                                   <Share2 className="w-3 h-3 text-primary shrink-0" />
                                   <span className="font-medium text-ink max-w-[130px] truncate">
                                     {sourcePage?.name ?? 'Lien social'}
                                   </span>
-                                  {item.sourceUrl && (
+                                  {item.sourceUrl && isSafeExternalUrl(item.sourceUrl) && (
                                     <a
                                       href={item.sourceUrl}
                                       target="_blank"

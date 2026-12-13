@@ -14,6 +14,7 @@ import { createAuthMiddleware, hashPassword } from './auth';
 import { getServerConfig } from './config';
 import { openDatabase, type AppDatabase } from './db';
 import { createAdminRouter } from './routes/adminRoutes';
+import { createAnalyticsRouter } from './routes/analyticsRoutes';
 import { createAnomalyRouter } from './routes/anomalyRoutes';
 import { createAuthRouter } from './routes/authRoutes';
 import { createGeoRouter } from './routes/geoRoutes';
@@ -198,6 +199,35 @@ export async function createApp(options: CreateAppOptions = {}) {
   const app = express();
   app.set('trust proxy', 1);
 
+  app.use((req, res, next) => {
+    const liveForceHttps = getServerConfig().forceHttps;
+    const shouldForceHttps =
+      liveForceHttps === true ||
+      (liveForceHttps !== false && process.env.NODE_ENV === 'production');
+    if (shouldForceHttps && req.path !== '/api/health') {
+      const fwdProto = req.headers['x-forwarded-proto'];
+      const proto = (Array.isArray(fwdProto) ? fwdProto[0] : fwdProto || '')
+        .split(',')[0]
+        .trim()
+        .toLowerCase();
+      const rawHost = req.headers['x-forwarded-host'] || req.headers.host || '';
+      const host = (Array.isArray(rawHost) ? rawHost[0] : rawHost)
+        .split(',')[0]
+        .trim();
+      const hostname = host.split(':')[0].toLowerCase();
+      const isLocal =
+        hostname === 'localhost' ||
+        hostname === '127.0.0.1' ||
+        hostname.startsWith('192.168.') ||
+        hostname.startsWith('10.');
+      if (proto === 'http' && host && !isLocal) {
+        res.redirect(301, `https://${host}${req.originalUrl}`);
+        return;
+      }
+    }
+    next();
+  });
+
   app.use(
     helmet({
       xFrameOptions: false,
@@ -284,12 +314,68 @@ export async function createApp(options: CreateAppOptions = {}) {
   });
 
   app.use('/api/auth', createAuthRouter(db));
+  app.use('/api', createAnalyticsRouter(db));
   app.use('/api', createReferentielRouter(db));
   app.use('/api/admin', createTaxonomyRouter(db));
   app.use('/api', createAnomalyRouter(db, telemetryHub));
   app.use('/api', createAdminRouter(db, telemetryHub));
   app.use('/api', createTelemetryRouter(db, telemetryHub));
   app.use('/api', createNotificationRouter(db, telemetryHub));
+
+  const resolvePublicOrigin = (req: Request): string => {
+    const liveAppUrl = getServerConfig().appUrl;
+    if (liveAppUrl) return liveAppUrl.replace(/\/+$/, '');
+    const fwdProto = req.headers['x-forwarded-proto'];
+    const proto =
+      (Array.isArray(fwdProto) ? fwdProto[0] : fwdProto || '')
+        .split(',')[0]
+        .trim()
+        .toLowerCase() || (req.secure ? 'https' : 'http');
+    const rawHost = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000';
+    const host = (Array.isArray(rawHost) ? rawHost[0] : rawHost)
+      .split(',')[0]
+      .trim();
+    return `${proto}://${host}`;
+  };
+
+  app.get('/robots.txt', (req, res) => {
+    const origin = resolvePublicOrigin(req);
+    res.type('text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(
+      [
+        'User-agent: *',
+        'Allow: /',
+        'Allow: /confidentialite',
+        'Allow: /conditions',
+        'Disallow: /api/',
+        'Disallow: /uploads/',
+        `Sitemap: ${origin}/sitemap.xml`,
+      ].join('\n')
+    );
+  });
+
+  app.get('/sitemap.xml', (req, res) => {
+    const origin = resolvePublicOrigin(req);
+    const today = new Date().toISOString().slice(0, 10);
+    const urls = [
+      { loc: `${origin}/`, changefreq: 'weekly', priority: '1.0' },
+      { loc: `${origin}/confidentialite`, changefreq: 'monthly', priority: '0.5' },
+      { loc: `${origin}/conditions`, changefreq: 'monthly', priority: '0.5' },
+    ];
+    const xml = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+      ...urls.map(
+        (u) =>
+          `  <url>\n    <loc>${u.loc}</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`
+      ),
+      '</urlset>',
+    ].join('\n');
+    res.type('application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(xml);
+  });
 
   const requireAuth = createAuthMiddleware(db);
   // Geocoding is proxied server-side so Nominatim receives a valid User-Agent.
@@ -413,15 +499,11 @@ export async function createApp(options: CreateAppOptions = {}) {
         } catch (err) {
           lastGenerationError = err;
           const message = err instanceof Error ? err.message : String(err);
-          const status = (err as { status?: number })?.status;
-          const retryable =
-            status === 429 ||
-            status === 503 ||
-            status === 404 ||
-            /UNAVAILABLE|NOT_FOUND|404|503|429|RESOURCE_EXHAUSTED|quota|rate limit|too many requests|high demand|no longer available/i.test(
+          if (
+            !/UNAVAILABLE|NOT_FOUND|404|503|high demand|no longer available/i.test(
               message
-            );
-          if (!retryable) {
+            )
+          ) {
             throw err;
           }
         }
@@ -524,16 +606,20 @@ export async function startServer() {
   const httpServer = http.createServer(app);
   httpServer.keepAliveTimeout = 65_000;
   httpServer.headersTimeout = 66_000;
-  httpServer.requestTimeout = 60_000;
   telemetryHub.attachWebSocketServer(httpServer);
 
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
+    const disableHmr =
+      process.env.DISABLE_HMR === 'true' ||
+      Boolean(process.env.K_SERVICE) ||
+      Boolean(process.env.APP_URL?.includes('.run.app'));
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: { server: httpServer },
+        hmr: !disableHmr,
+        ws: disableHmr ? (false as const) : { server: httpServer, clientPort: port },
       },
       appType: 'spa',
     });

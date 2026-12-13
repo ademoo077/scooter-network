@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   AlertCircle,
@@ -33,24 +33,18 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { A4ReportView, StandardSectionId } from './components/A4ReportView';
-import { AdminConsoleView, type AdminSubTab } from './components/AdminConsoleView';
+import type { StandardSectionId } from './components/A4ReportView';
+import type { AdminSubTab } from './components/AdminConsoleView';
 import {
   AnomalyDetailModal,
   AnomalyModalTab,
 } from './components/AnomalyDetailModal';
-import {
-  AnomalyRegistryView,
-  RegistryFilters,
-} from './components/AnomalyRegistryView';
+import type { RegistryFilters } from './components/AnomalyRegistryView';
+import { CookieConsentBanner } from './components/CookieConsentBanner';
 import { ScooterLogo } from './components/ScooterLogo';
 import { WilayaLogo } from './components/WilayaLogo';
-import { ChefSectionView } from './components/ChefSectionView';
 import { CommandHero } from './components/CommandHero';
-import { CustomSynthesisView } from './components/CustomSynthesisView';
 import { DrilldownDrawer } from './components/DrilldownDrawer';
-import { EpicPerformanceView } from './components/EpicPerformanceView';
-import { ExpertWorkspace } from './components/ExpertWorkspace';
 import { ForcePasswordChangeModal } from './components/ForcePasswordChangeModal';
 import { LoginScreen } from './components/LoginScreen';
 import {
@@ -67,15 +61,75 @@ import {
   PlatformSidebar,
   SidebarNavGroup,
 } from './components/PlatformSidebar';
-import { SatellitePointsNoirsView } from './components/SatellitePointsNoirsView';
-import {
-  ScooterTab,
-  ScooterWorkspace,
-} from './components/ScooterWorkspace';
-import { SocialPagesView } from './components/SocialPagesView';
+import type { ScooterTab } from './components/ScooterWorkspace';
 import { StatsConfigPanel } from './components/StatsConfigPanel';
 import { SynthesisCustomizerPanel } from './components/SynthesisCustomizerPanel';
 import { WeeklySummaryCard } from './components/WeeklySummaryCard';
+import {
+  CookieConsentPreference,
+  loadConsentPreference,
+  trackAnalyticsEvent,
+  updatePageSeoMetadata,
+} from './utils/consentAndAnalytics';
+
+const A4ReportView = lazy(() =>
+  import('./components/A4ReportView').then((m) => ({ default: m.A4ReportView }))
+);
+const AdminConsoleView = lazy(() =>
+  import('./components/AdminConsoleView').then((m) => ({
+    default: m.AdminConsoleView,
+  }))
+);
+const AnomalyRegistryView = lazy(() =>
+  import('./components/AnomalyRegistryView').then((m) => ({
+    default: m.AnomalyRegistryView,
+  }))
+);
+const ChefSectionView = lazy(() =>
+  import('./components/ChefSectionView').then((m) => ({
+    default: m.ChefSectionView,
+  }))
+);
+const CustomSynthesisView = lazy(() =>
+  import('./components/CustomSynthesisView').then((m) => ({
+    default: m.CustomSynthesisView,
+  }))
+);
+const EpicPerformanceView = lazy(() =>
+  import('./components/EpicPerformanceView').then((m) => ({
+    default: m.EpicPerformanceView,
+  }))
+);
+const ExpertWorkspace = lazy(() =>
+  import('./components/ExpertWorkspace').then((m) => ({
+    default: m.ExpertWorkspace,
+  }))
+);
+const LegalDocumentView = lazy(() =>
+  import('./components/LegalDocumentView').then((m) => ({
+    default: m.LegalDocumentView,
+  }))
+);
+const NotFoundView = lazy(() =>
+  import('./components/NotFoundView').then((m) => ({
+    default: m.NotFoundView,
+  }))
+);
+const SatellitePointsNoirsView = lazy(() =>
+  import('./components/SatellitePointsNoirsView').then((m) => ({
+    default: m.SatellitePointsNoirsView,
+  }))
+);
+const ScooterWorkspace = lazy(() =>
+  import('./components/ScooterWorkspace').then((m) => ({
+    default: m.ScooterWorkspace,
+  }))
+);
+const SocialPagesView = lazy(() =>
+  import('./components/SocialPagesView').then((m) => ({
+    default: m.SocialPagesView,
+  }))
+);
 import { useAuth } from './context/AuthContext';
 import { useRealtimeNotifications } from './hooks/useRealtimeNotifications';
 import { useI18n } from './i18n';
@@ -235,6 +289,79 @@ export default function App() {
     }
   }, [darkMode]);
 
+  const normalizeRoutePath = (raw: string): string => {
+    const cleaned = raw.replace(/\/+$/, '') || '/';
+    return cleaned === '/index.html' ? '/' : cleaned;
+  };
+
+  const [pathname, setPathname] = useState<string>(() =>
+    typeof window !== 'undefined'
+      ? normalizeRoutePath(window.location.pathname)
+      : '/'
+  );
+
+  useEffect(() => {
+    const onPopState = () => {
+      setPathname(normalizeRoutePath(window.location.pathname));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const navigatePath = useCallback((targetPath: string) => {
+    const next = normalizeRoutePath(targetPath);
+    if (window.location.pathname !== next) {
+      window.history.pushState({}, '', next);
+    }
+    setPathname(next);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const [consentPref, setConsentPref] = useState<CookieConsentPreference | null>(
+    () => (typeof window !== 'undefined' ? loadConsentPreference() : null)
+  );
+  const [consentBannerOpen, setConsentBannerOpen] = useState<boolean>(
+    () => typeof window !== 'undefined' && loadConsentPreference() === null
+  );
+
+  const isPrivacyRoute = pathname === '/confidentialite';
+  const isTermsRoute = pathname === '/conditions';
+  const isKnownPublicRoute =
+    pathname === '/' || isPrivacyRoute || isTermsRoute;
+
+  useEffect(() => {
+    if (isPrivacyRoute) {
+      updatePageSeoMetadata({
+        title: "Politique de confidentialité · Env Réseaux Wilaya d'Alger (16)",
+        description:
+          "Protection des données, cookies de session sécurisés et mesure d'audience interne sans traceur tiers sur la plateforme Env Réseaux Wilaya d'Alger (16).",
+        robots: 'index, follow',
+      });
+    } else if (isTermsRoute) {
+      updatePageSeoMetadata({
+        title: "Conditions générales · Env Réseaux Wilaya d'Alger (16)",
+        description:
+          "Conditions générales d'accès, périmètres de responsabilité et authenticité des signalements environnementaux de la Wilaya d'Alger (16).",
+        robots: 'index, follow',
+      });
+    } else if (!isKnownPublicRoute) {
+      updatePageSeoMetadata({
+        title: "Page introuvable (404) · Env Réseaux Wilaya d'Alger (16)",
+        description:
+          "La page demandée n'existe pas sur la plateforme de suivi environnemental de la Wilaya d'Alger (16).",
+        robots: 'noindex, nofollow',
+      });
+    } else {
+      updatePageSeoMetadata({
+        title:
+          "Env Réseaux · Wilaya d'Alger (16) — Pilotage environnemental & terrain",
+        description:
+          "Plateforme officielle de suivi, géolocalisation et synthèse hebdomadaire des anomalies environnementales des 57 communes de la Wilaya d'Alger (16).",
+        robots: 'index, follow',
+      });
+    }
+  }, [isPrivacyRoute, isTermsRoute, isKnownPublicRoute]);
+
   const [serverAnomalies, setServerAnomalies] = useState<AnomalyRecord[]>([]);
   const [socialPages, setSocialPages] = useState<SocialPageRecord[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
@@ -258,6 +385,15 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('report');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  useEffect(() => {
+    const trackedPath =
+      pathname === '/' && user ? `/?tab=${activeTab}` : pathname;
+    trackAnalyticsEvent({
+      eventType: 'page_view',
+      path: trackedPath,
+    });
+  }, [pathname, activeTab, user, consentPref?.analytics]);
   const [fieldTab, setFieldTab] = useState<ScooterTab>(() => {
     if (typeof window === 'undefined') return 'todo';
     const param = new URLSearchParams(window.location.search).get('tab');
@@ -1262,23 +1398,99 @@ export default function App() {
     setActiveTab('registry');
   };
 
-  // (removed)
+
+
+  const routeFallback = (
+    <div className="min-h-dvh bg-canvas flex items-center justify-center p-6">
+      <div className="flex items-center gap-3 rounded-2xl border border-line bg-surface px-6 py-4 shadow-sm text-sm font-semibold text-ink">
+        <Loader2 className="h-5 w-5 animate-spin text-emerald" />
+        <span>{t('loading')}</span>
+      </div>
+    </div>
+  );
+
+  const cookieBannerNode = (
+    <CookieConsentBanner
+      open={consentBannerOpen}
+      initialAnalytics={consentPref?.analytics ?? true}
+      onSave={(nextPref) => {
+        setConsentPref(nextPref);
+        setConsentBannerOpen(false);
+        if (nextPref.analytics) {
+          trackAnalyticsEvent({
+            eventType: 'page_view',
+            path: pathname,
+            label: 'consent_granted',
+          });
+        }
+      }}
+      onDismiss={() => setConsentBannerOpen(false)}
+      onOpenPrivacy={() => {
+        setConsentBannerOpen(false);
+        navigatePath('/confidentialite');
+      }}
+    />
+  );
+
+  // Public Legal & Custom 404 routes (accessible authenticated or unauthenticated)
+  if (isPrivacyRoute || isTermsRoute) {
+    return (
+      <>
+        <Suspense fallback={routeFallback}>
+          <LegalDocumentView
+            kind={isPrivacyRoute ? 'privacy' : 'terms'}
+            onNavigateHome={() => navigatePath('/')}
+            onSwitchDoc={(next) =>
+              navigatePath(next === 'privacy' ? '/confidentialite' : '/conditions')
+            }
+            onOpenCookieSettings={() => setConsentBannerOpen(true)}
+          />
+        </Suspense>
+        {cookieBannerNode}
+      </>
+    );
+  }
+
+  if (!isKnownPublicRoute) {
+    return (
+      <>
+        <Suspense fallback={routeFallback}>
+          <NotFoundView
+            requestedPath={pathname}
+            onNavigateHome={() => navigatePath('/')}
+            onNavigateLegal={(kind) =>
+              navigatePath(kind === 'privacy' ? '/confidentialite' : '/conditions')
+            }
+          />
+        </Suspense>
+        {cookieBannerNode}
+      </>
+    );
+  }
 
   // Gate 1: Auth hydrating
   if (authLoading) {
     return (
-      <div className="min-h-dvh bg-canvas flex items-center justify-center p-6">
-        <div className="flex items-center gap-3 rounded-2xl border border-line bg-surface px-6 py-4 shadow-sm text-sm font-semibold text-ink">
-          <Loader2 className="h-5 w-5 animate-spin text-emerald" />
-          <span>{t('loading')}</span>
-        </div>
-      </div>
+      <>
+        {routeFallback}
+        {cookieBannerNode}
+      </>
     );
   }
 
   // Gate 2: Unauthenticated -> Login or First-Run Admin Setup
   if (!user) {
-    return <LoginScreen />;
+    return (
+      <>
+        <LoginScreen
+          onOpenLegal={(kind) =>
+            navigatePath(kind === 'privacy' ? '/confidentialite' : '/conditions')
+          }
+          onOpenCookieSettings={() => setConsentBannerOpen(true)}
+        />
+        {cookieBannerNode}
+      </>
+    );
   }
 
   // Gate 3: Forced password change on first login / admin reset
@@ -1286,6 +1498,7 @@ export default function App() {
     return (
       <div className="min-h-dvh bg-canvas">
         <ForcePasswordChangeModal />
+        {cookieBannerNode}
       </div>
     );
   }
@@ -1499,31 +1712,40 @@ export default function App() {
         {bootstrapCredentialsBanner}
 
         <main className="mx-auto max-w-6xl px-2.5 py-3 sm:px-5 sm:py-5">
-          {canSwitchChefValidation && chefViewMode === 'validation' ? (
-            <ChefSectionView
-              anomalies={anomalies}
-              onRefresh={refreshData}
-              focusRequest={chefFocusRequest}
-            />
-          ) : (
-            <ScooterWorkspace
-              anomalies={anomalies}
-              socialPages={socialPages}
-              selectedWeek={selectedWeek}
-              onRefresh={refreshData}
-              activeTab={fieldTab}
-              onTabChange={setFieldTab}
-              darkMode={darkMode}
-              onToggleDarkMode={() => setDarkMode((v) => !v)}
-              initialOpenCreate={shortcutNewReport}
-              canExitPreview={isAdminPreview}
-              onExitPreview={() => setScooterMobileMode(false)}
-              guideOpen={scooterGuideOpen}
-              onGuideOpenChange={setScooterGuideOpen}
-              focusRequest={scooterFocusRequest}
-            />
-          )}
+          <Suspense fallback={routeFallback}>
+            {canSwitchChefValidation && chefViewMode === 'validation' ? (
+              <ChefSectionView
+                anomalies={anomalies}
+                onRefresh={refreshData}
+                focusRequest={chefFocusRequest}
+              />
+            ) : (
+              <ScooterWorkspace
+                anomalies={anomalies}
+                socialPages={socialPages}
+                selectedWeek={selectedWeek}
+                onRefresh={refreshData}
+                activeTab={fieldTab}
+                onTabChange={setFieldTab}
+                darkMode={darkMode}
+                onToggleDarkMode={() => setDarkMode((v) => !v)}
+                initialOpenCreate={shortcutNewReport}
+                canExitPreview={isAdminPreview}
+                onExitPreview={() => setScooterMobileMode(false)}
+                guideOpen={scooterGuideOpen}
+                onGuideOpenChange={setScooterGuideOpen}
+                focusRequest={scooterFocusRequest}
+                onOpenLegal={(kind) =>
+                  navigatePath(
+                    kind === 'privacy' ? '/confidentialite' : '/conditions'
+                  )
+                }
+                onOpenCookieSettings={() => setConsentBannerOpen(true)}
+              />
+            )}
+          </Suspense>
         </main>
+        {cookieBannerNode}
       </div>
     );
   }
@@ -1608,10 +1830,37 @@ export default function App() {
           },
         }}
         footer={
-          <div className="flex flex-wrap items-center gap-1.5">
-            <ShieldCheck className="h-3.5 w-3.5 text-primary" />
-            <span className="font-semibold uppercase">{user.role}</span>
-            <span className="text-muted">· Alger (16)</span>
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+              <span className="font-semibold uppercase">{user.role}</span>
+              <span className="text-muted">· Alger (16)</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px]">
+              <button
+                type="button"
+                onClick={() => navigatePath('/confidentialite')}
+                className="font-semibold text-muted hover:text-primary cursor-pointer"
+              >
+                Confidentialité
+              </button>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => navigatePath('/conditions')}
+                className="font-semibold text-muted hover:text-primary cursor-pointer"
+              >
+                Conditions
+              </button>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => setConsentBannerOpen(true)}
+                className="font-semibold text-muted hover:text-primary cursor-pointer"
+              >
+                Cookies
+              </button>
+            </div>
           </div>
         }
       />
@@ -1716,6 +1965,8 @@ export default function App() {
               <span>{lang === 'fr' ? 'AR' : 'FR'}</span>
             </button>
 
+
+
             <button
               type="button"
               onClick={() => {
@@ -1745,6 +1996,7 @@ export default function App() {
             </button>
           </div>
         </div>
+
 
 
       </header>
@@ -2238,6 +2490,16 @@ export default function App() {
             </div>
           </div>
         ) : (
+          <Suspense
+            fallback={
+              <div className="max-w-[1280px] mx-auto py-16 flex items-center justify-center">
+                <div className="flex items-center gap-2.5 text-xs font-semibold text-muted">
+                  <Loader2 className="h-4 w-4 animate-spin text-emerald" />
+                  <span>{t('loading')}</span>
+                </div>
+              </div>
+            }
+          >
           <motion.div
             key={activeTab}
             initial={reduceMotion ? false : { opacity: 0, y: 8 }}
@@ -2260,6 +2522,15 @@ export default function App() {
                       setActiveTab('registry');
                     }}
                     onOpenPerformance={() => setActiveTab('epic')}
+                    onOpenNewAnomaly={() => {
+                      trackAnalyticsEvent({
+                        eventType: 'cta_click',
+                        path: '/?tab=report',
+                        label: 'hero_new_anomaly',
+                      });
+                      setModalPrefill(null);
+                      setIsNewModalOpen(true);
+                    }}
                   />
                 )}
                 {customSynthesisConfig.appearance.showNarrativeSummary !== false && (
@@ -2565,6 +2836,7 @@ export default function App() {
               </div>
             )}
           </motion.div>
+          </Suspense>
         )}
       </div>
 
@@ -2615,6 +2887,8 @@ export default function App() {
         }}
         onCreate={handleCreateAnomaly}
       />
+
+      {cookieBannerNode}
     </div>
   );
 }

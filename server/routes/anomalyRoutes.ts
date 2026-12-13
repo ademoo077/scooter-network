@@ -25,7 +25,6 @@ import {
   processAndSavePhoto,
   resolveSafeUploadPath,
   saveDataUrlAsPhotoFile,
-  uploadPathExists,
 } from '../photos';
 import type { TelemetryHub } from '../telemetry';
 import {
@@ -423,28 +422,19 @@ export function createAnomalyRouter(
     limits: { fileSize: 12 * 1024 * 1024 },
   });
 
-  function scopeWhere(scope: AuthenticatedRequest['authScope']) {
-    if (!scope || scope.all) return { sql: '', params: [] as unknown[] };
-    const circs = Array.from(scope.circonscriptions);
-    if (circs.length === 0) return { sql: ' AND FALSE', params: [] as unknown[] };
-    return { sql: ' AND a.circonscription = ANY($1::text[])', params: [circs] };
-  }
-
   // List anomalies strictly filtered by user's current effective perimeter
   router.get(
     '/anomalies',
     requireAuth,
     asyncHandler(async (req: AuthenticatedRequest, res) => {
       const scope = req.authScope!;
-      const sw = scopeWhere(scope);
       const rows = await db.all<RawAnomalyRow>(
-        `${ANOMALY_SELECT} WHERE a.deleted_at IS NULL${sw.sql} ORDER BY a.updated_at DESC, a.reference DESC`,
-        sw.params
+        `${ANOMALY_SELECT} WHERE a.deleted_at IS NULL ORDER BY a.updated_at DESC, a.reference DESC`
       );
 
-      const scopedRows = scope?.all
-        ? rows
-        : rows.filter((r) => isLocationInScope(r.circonscription, r.commune, scope!));
+      const scopedRows = rows.filter((r) =>
+        isLocationInScope(r.circonscription, r.commune, scope)
+      );
 
       res.json({ anomalies: await hydrateAnomalies(db, scopedRows) });
     })
@@ -1608,7 +1598,7 @@ export function createAnomalyRouter(
         getServerConfig().uploadDir,
         row.file_path
       );
-      if (!absPath || !uploadPathExists(absPath)) {
+      if (!absPath || !fs.existsSync(absPath)) {
         res.status(404).json({ code: 'NOT_FOUND', error: 'Fichier photo introuvable.' });
         return;
       }
@@ -1826,15 +1816,13 @@ export function createAnomalyRouter(
       const rawPeriod = typeof req.query.period === 'string' ? req.query.period.trim() : 'all';
       const period: 'week' | 'all' = rawPeriod === 'week' ? 'week' : 'all';
 
-      const sw = scopeWhere(scope);
       const rows = await db.all<RawAnomalyRow>(
-        `${ANOMALY_SELECT} WHERE a.deleted_at IS NULL${sw.sql}`,
-        sw.params
+        `${ANOMALY_SELECT} WHERE a.deleted_at IS NULL`
       );
 
-      const scopedRows = scope.all
-        ? rows
-        : rows.filter((r) => isLocationInScope(r.circonscription, r.commune, scope));
+      const scopedRows = rows.filter((r) =>
+        isLocationInScope(r.circonscription, r.commune, scope)
+      );
       const hydrated = await hydrateAnomalies(db, scopedRows);
       const weeklyReport = computeWeeklyReport(hydrated, week);
 
