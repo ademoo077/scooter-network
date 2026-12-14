@@ -31,6 +31,8 @@ import { seedDemoDataset } from '../seedData';
 const loginSchema = z.object({
   username: z.string().trim().min(2).max(64),
   password: z.string().min(1).max(200),
+  website: z.string().max(200).optional(),
+  formStartedAt: z.number().finite().optional(),
 });
 
 const changePasswordSchema = z.object({
@@ -43,7 +45,22 @@ const bootstrapSchema = z.object({
   fullName: z.string().trim().min(2).max(80),
   password: z.string().min(8).max(200),
   seedDemoTeam: z.boolean().optional(),
+  website: z.string().max(200).optional(),
+  formStartedAt: z.number().finite().optional(),
 });
+
+function isSpamSubmission(website?: string, formStartedAt?: number): boolean {
+  if (typeof website === 'string' && website.trim().length > 0) {
+    return true;
+  }
+  if (typeof formStartedAt === 'number' && Number.isFinite(formStartedAt)) {
+    const elapsed = Date.now() - formStartedAt;
+    if (elapsed >= 0 && elapsed < 350) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export function createAuthRouter(db: AppDatabase): Router {
   const router = Router();
@@ -58,6 +75,17 @@ export function createAuthRouter(db: AppDatabase): Router {
     message: {
       code: 'RATE_LIMITED',
       error: 'Trop de requêtes de connexion. Réessayez plus tard.',
+    },
+  });
+
+  const bootstrapIpLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 25,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+      code: 'RATE_LIMITED',
+      error: 'Trop de tentatives d’initialisation. Réessayez plus tard.',
     },
   });
 
@@ -80,6 +108,7 @@ export function createAuthRouter(db: AppDatabase): Router {
   // One-time first-run admin setup when no admin exists and ADMIN_INITIAL_PASSWORD is unset
   router.post(
     '/bootstrap',
+    bootstrapIpLimiter,
     asyncHandler(async (req, res) => {
       if (!verifyCsrfOrigin(req)) {
         res.status(403).json({ code: 'CSRF_ORIGIN_MISMATCH', error: 'Origine refusée.' });
@@ -105,6 +134,13 @@ export function createAuthRouter(db: AppDatabase): Router {
         res.status(400).json({
           code: 'VALIDATION_ERROR',
           error: 'Identifiant ou mot de passe invalide (min. 8 caractères).',
+        });
+        return;
+      }
+      if (isSpamSubmission(parsed.data.website, parsed.data.formStartedAt)) {
+        res.status(400).json({
+          code: 'SPAM_DETECTED',
+          error: 'Soumission automatisée bloquée par la protection anti-spam.',
         });
         return;
       }
@@ -180,6 +216,13 @@ export function createAuthRouter(db: AppDatabase): Router {
         res.status(400).json({
           code: 'INVALID_INPUT',
           error: 'Identifiant et mot de passe requis.',
+        });
+        return;
+      }
+      if (isSpamSubmission(parsed.data.website, parsed.data.formStartedAt)) {
+        res.status(400).json({
+          code: 'SPAM_DETECTED',
+          error: 'Soumission automatisée bloquée par la protection anti-spam.',
         });
         return;
       }

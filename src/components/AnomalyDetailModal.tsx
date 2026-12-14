@@ -42,6 +42,7 @@ import {
 import { api } from '../utils/api';
 import { readImageAsCompressedDataUrl } from '../utils/imageUpload';
 import { buildDirectionsUrl, buildMapPinUrl } from '../utils/platform';
+import { isSafeExternalUrl } from '../utils/consentAndAnalytics';
 import {
   formatTreatmentDateTime,
   formatTreatmentRole,
@@ -774,7 +775,7 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
                     </dd>
                   </div>
 
-                  {record.sourceUrl && (
+                  {record.sourceUrl && isSafeExternalUrl(record.sourceUrl) && (
                     <div className="flex items-center justify-between gap-2">
                       <dt className="text-muted">Lien publication</dt>
                       <dd>
@@ -1030,7 +1031,7 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
                       className="w-full rounded-lg border border-line bg-surface py-2 pe-3 ps-8 text-xs text-ink focus:border-primary focus:outline-none"
                     />
                   </div>
-                  {sourceUrl && (
+                  {sourceUrl && isSafeExternalUrl(sourceUrl) && (
                     <a
                       href={sourceUrl}
                       target="_blank"

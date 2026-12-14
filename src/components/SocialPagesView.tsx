@@ -22,6 +22,7 @@ import {
   SocialPlatform,
 } from '../types/anomaly';
 import { AnomalyModalPrefill } from './NewAnomalyModal';
+import { isSafeExternalUrl } from '../utils/consentAndAnalytics';
 
 interface SocialPagesViewProps {
   weekLabel: string;
@@ -191,8 +192,8 @@ export const SocialPagesView: React.FC<SocialPagesViewProps> = ({
       setFormError('Veuillez saisir le nom de la page ou du compte.');
       return;
     }
-    if (!cleanUrl) {
-      setFormError('Veuillez renseigner le lien URL de la page.');
+    if (!cleanUrl || !isSafeExternalUrl(cleanUrl)) {
+      setFormError('Veuillez renseigner une URL http:// ou https:// valide.');
       return;
     }
 
@@ -588,15 +589,17 @@ export const SocialPagesView: React.FC<SocialPagesViewProps> = ({
                       {platformMeta.label}
                     </span>
                     <div className="flex items-center gap-1">
-                      <a
-                        href={page.pageUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title="Ouvrir la page"
-                        className="p-1.5 text-slate-500 hover:text-[#1d4ed8] hover:bg-blue-50 rounded transition-colors"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
+                      {isSafeExternalUrl(page.pageUrl) && (
+                        <a
+                          href={page.pageUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Ouvrir la page"
+                          className="p-1.5 text-slate-500 hover:text-[#1d4ed8] hover:bg-blue-50 rounded transition-colors"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
                       <button
                         type="button"
                         onClick={() => openEditForm(page)}

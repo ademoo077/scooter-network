@@ -562,5 +562,26 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 9,
+    name: '009_analytics_events',
+    up: async (db) => {
+      await db.exec(`
+        CREATE TABLE IF NOT EXISTS analytics_events (
+          id SERIAL PRIMARY KEY,
+          event_type TEXT NOT NULL CHECK (event_type IN ('page_view', 'cta_click', 'feature_use')),
+          path TEXT NOT NULL,
+          label TEXT,
+          role TEXT DEFAULT 'public',
+          device_type TEXT DEFAULT 'desktop',
+          visitor_hash TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_analytics_events_created_at
+          ON analytics_events(created_at DESC);
+      `);
+    },
+  },
 ];
 

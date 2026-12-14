@@ -146,6 +146,8 @@ interface ScooterWorkspaceProps {
     tab?: ScooterTab;
     seq: number;
   } | null;
+  onOpenLegal?: (kind: 'privacy' | 'terms') => void;
+  onOpenCookieSettings?: () => void;
 }
 
 function haversineMeters(
@@ -191,6 +193,8 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
   guideOpen,
   onGuideOpenChange,
   focusRequest = null,
+  onOpenLegal,
+  onOpenCookieSettings,
 }) => {
   const { user, scope, settings } = useAuth();
   const { groups, domains, epics } = useTaxonomy();
@@ -1463,6 +1467,8 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
           onExitPreview={onExitPreview}
           anomalies={anomalies}
           deviceTelemetry={deviceTelemetry}
+          onOpenLegal={onOpenLegal}
+          onOpenCookieSettings={onOpenCookieSettings}
         />
       ) : tab === 'map' ? (
         <ScooterMobileMap

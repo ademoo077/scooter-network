@@ -21,6 +21,7 @@ import {
 import { useI18n } from '../i18n';
 import { api } from '../utils/api';
 import { readImageAsCompressedDataUrl } from '../utils/imageUpload';
+import { isSafeExternalUrl } from '../utils/consentAndAnalytics';
 import {
   formatTreatmentDateTime,
   formatTreatmentRole,
@@ -252,7 +253,7 @@ export const AnomalyEvidenceModal: React.FC<AnomalyEvidenceModalProps> = ({
                     className="w-full pl-8 pr-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]"
                   />
                 </div>
-                {sourceUrl && (
+                {sourceUrl && isSafeExternalUrl(sourceUrl) && (
                   <a
                     href={sourceUrl}
                     target="_blank"

@@ -161,6 +161,15 @@ const TABLE_SCHEMAS: Record<string, TableSchema> = {
       created_at: () => new Date(),
     },
   },
+  analytics_events: {
+    serialCol: 'id',
+    defaults: {
+      label: () => null,
+      role: () => 'public',
+      device_type: () => 'desktop',
+      created_at: () => new Date(),
+    },
+  },
 };
 
 function splitTopLevel(input: string, separator = ','): string[] {

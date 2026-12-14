@@ -25,6 +25,7 @@ import {
   formatTreatmentRole,
 } from '../utils/treatmentFormat';
 import { resolveRecordDomainMeta } from '../utils/aggregateReport';
+import { isSafeExternalUrl } from '../utils/consentAndAnalytics';
 
 interface DrilldownDrawerProps {
   filter: FilterDimension | null;
@@ -272,7 +273,7 @@ export const DrilldownDrawer: React.FC<DrilldownDrawerProps> = ({
                   </div>
 
                   <div className="shrink-0 flex items-center gap-1.5">
-                    {item.sourceUrl && (
+                    {item.sourceUrl && isSafeExternalUrl(item.sourceUrl) && (
                       <a
                         href={item.sourceUrl}
                         target="_blank"

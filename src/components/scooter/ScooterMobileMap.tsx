@@ -30,6 +30,7 @@ import {
 } from '../../utils/osm';
 import type { AnomalyModalPrefill } from '../NewAnomalyModal';
 import { buildDirectionsUrl } from '../../utils/platform';
+import { isSafeExternalUrl } from '../../utils/consentAndAnalytics';
 import { OsMap, OsMapHandle, OsMapMarker, OsmTileLayer } from '../OsMap';
 import { SCOOTER_LOGO_SRC } from '../ScooterLogo';
 import { AuthImg } from '../ui';
@@ -1404,7 +1405,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
                         </button>
                       </>
                     )}
-                    {item.sourceUrl && (
+                    {item.sourceUrl && isSafeExternalUrl(item.sourceUrl) && (
                       <a
                         href={item.sourceUrl}
                         target="_blank"
