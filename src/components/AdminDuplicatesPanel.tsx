@@ -13,6 +13,8 @@ import {
 import { ANOMALY_TYPES, CIRCONSCRIPTIONS } from '../data/anomaliesData';
 import { AnomalyRecord, DuplicateClusterRecord } from '../types/anomaly';
 import { api, ApiError } from '../utils/api';
+import { isSafeExternalUrl } from '../utils/consentAndAnalytics';
+import { AuthImg } from './ui';
 
 interface AdminDuplicatesPanelProps {
   onMerged: () => Promise<void>;
@@ -325,9 +327,12 @@ export const AdminDuplicatesPanel: React.FC<AdminDuplicatesPanelProps> = ({
                       >
                         <div className="flex items-start gap-2.5">
                           {thumb ? (
-                            <img
+                            <AuthImg
                               src={thumb}
-                              alt={item.reference}
+                              alt={`Aperçu ${item.reference}`}
+                              loading="lazy"
+                              decoding="async"
+                              fallbackIconClassName="h-4 w-4 opacity-60"
                               className="h-12 w-12 shrink-0 rounded-lg border border-slate-200 object-cover"
                             />
                           ) : (
@@ -388,7 +393,7 @@ export const AdminDuplicatesPanel: React.FC<AdminDuplicatesPanelProps> = ({
                                   </span>
                                 </>
                               )}
-                              {item.sourceUrl && (
+                              {item.sourceUrl && isSafeExternalUrl(item.sourceUrl) && (
                                 <>
                                   <span>·</span>
                                   <a

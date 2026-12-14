@@ -102,7 +102,7 @@ export const PlatformSidebar: React.FC<PlatformSidebarProps> = ({
         <nav className="flex-1 space-y-4 overflow-y-auto px-2.5 py-4">
           {groups.map((group) => (
             <div key={group.title}>
-              <div className="mb-1.5 px-2 text-[10px] font-extrabold uppercase tracking-[.12em] text-muted/70">
+              <div className="mb-1.5 px-2 text-[10px] font-extrabold uppercase tracking-[.12em] text-muted">
                 {group.title}
               </div>
               <div className="space-y-0.5">

@@ -32,6 +32,7 @@ import type { AnomalyModalPrefill } from '../NewAnomalyModal';
 import { buildDirectionsUrl } from '../../utils/platform';
 import { OsMap, OsMapHandle, OsMapMarker, OsmTileLayer } from '../OsMap';
 import { SCOOTER_LOGO_SRC } from '../ScooterLogo';
+import { AuthImg } from '../ui';
 
 type MapFilterMode = 'todo' | 'interception' | 'signalement' | 'treated' | 'all';
 type PickMode = 'none' | 'create' | 'reposition';
@@ -1238,9 +1239,10 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
               <div className="space-y-3">
                 <div className="flex items-start gap-3">
                   {previewUrl ? (
-                    <img
+                    <AuthImg
                       src={previewUrl}
                       alt={item.reference}
+                      fallbackIconClassName="h-5 w-5 opacity-60"
                       className="h-16 w-16 shrink-0 rounded-2xl bg-canvas-soft object-cover"
                     />
                   ) : (

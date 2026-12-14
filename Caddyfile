@@ -16,6 +16,12 @@ http://{$DOMAIN} {
 	handle /uploads/* {
 		reverse_proxy backend:3000
 	}
+	handle /robots.txt {
+		reverse_proxy backend:3000
+	}
+	handle /sitemap.xml {
+		reverse_proxy backend:3000
+	}
 	handle {
 		reverse_proxy frontend:80
 	}
@@ -36,6 +42,12 @@ http://{$DOMAIN} {
 	handle /uploads/* {
 		reverse_proxy backend:3000
 	}
+	handle /robots.txt {
+		reverse_proxy backend:3000
+	}
+	handle /sitemap.xml {
+		reverse_proxy backend:3000
+	}
 	handle {
 		reverse_proxy frontend:80
 	}
@@ -43,10 +55,17 @@ http://{$DOMAIN} {
 
 # HTTP: sert l'app (pour tunnels/reverse proxy) - LAN peut utiliser :8443 en HTTPS
 :80 {
+	encode zstd gzip
 	handle /api/* {
 		reverse_proxy backend:3000
 	}
 	handle /uploads/* {
+		reverse_proxy backend:3000
+	}
+	handle /robots.txt {
+		reverse_proxy backend:3000
+	}
+	handle /sitemap.xml {
 		reverse_proxy backend:3000
 	}
 	handle {

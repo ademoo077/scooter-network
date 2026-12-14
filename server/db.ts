@@ -249,12 +249,18 @@ export async function openDatabase(connectionString?: string): Promise<AppDataba
   return db;
 }
 
-let settingsCache: { value: AppSettings; expiresAt: number } | null = null;
+const settingsCache = new WeakMap<
+  QueryableDb,
+  { value: AppSettings; expiresAt: number }
+>();
 const SETTINGS_CACHE_TTL_MS = 30_000;
 
 export async function getAppSettings(db: QueryableDb): Promise<AppSettings> {
   const now = Date.now();
-  if (settingsCache && settingsCache.expiresAt > now) return settingsCache.value;
+  const cached = settingsCache.get(db);
+  if (cached && cached.expiresAt > now) {
+    return cached.value;
+  }
   const row = await db.get<{ value_json: string }>(
     'SELECT value_json FROM app_settings WHERE key = $1',
     ['global']
@@ -262,12 +268,15 @@ export async function getAppSettings(db: QueryableDb): Promise<AppSettings> {
   let value = { ...DEFAULT_APP_SETTINGS };
   if (row) {
     try {
-      value = { ...DEFAULT_APP_SETTINGS, ...(JSON.parse(row.value_json) as Partial<AppSettings>) };
+      value = {
+        ...DEFAULT_APP_SETTINGS,
+        ...(JSON.parse(row.value_json) as Partial<AppSettings>),
+      };
     } catch {
       value = { ...DEFAULT_APP_SETTINGS };
     }
   }
-  settingsCache = { value, expiresAt: now + SETTINGS_CACHE_TTL_MS };
+  settingsCache.set(db, { value, expiresAt: now + SETTINGS_CACHE_TTL_MS });
   return value;
 }
 
@@ -282,6 +291,9 @@ export async function saveAppSettings(
      ON CONFLICT(key) DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = now()`,
     [JSON.stringify(merged)]
   );
-  settingsCache = { value: merged, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS };
+  settingsCache.set(db, {
+    value: merged,
+    expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS,
+  });
   return merged;
 }

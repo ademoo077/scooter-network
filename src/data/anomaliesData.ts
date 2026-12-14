@@ -1,5 +1,4 @@
 import {
-  AnomalyRecord,
   AnomalyTypeMeta,
   CirconscriptionId,
   CirconscriptionMeta,
@@ -7,7 +6,6 @@ import {
   EpicMeta,
   WeekMeta,
 } from '../types/anomaly';
-import { REAL_ANOMALIES } from './realData';
 import { getCalendarWeeks } from '../utils/weekCalendar';
 
 function makeCirconscription(
@@ -464,13 +462,6 @@ export function getEpicDisplayCode(code: EpicCode): string {
 }
 
 export const WEEKS: WeekMeta[] = getCalendarWeeks();
-
-export function buildInitialAnomalies(): AnomalyRecord[] {
-  return REAL_ANOMALIES.map((record) => ({
-    ...record,
-    coordinates: record.coordinates ? { ...record.coordinates } : undefined,
-  }));
-}
 
 export function formatFrDecimal(value: number, decimals = 1): string {
   return value.toFixed(decimals).replace('.', ',');

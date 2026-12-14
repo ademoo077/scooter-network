@@ -1,5 +1,3 @@
-import { toPng } from 'html-to-image';
-import { jsPDF } from 'jspdf';
 import { PrintPaperFormat } from './printFormat';
 
 export interface ExportPdfOptions {
@@ -26,6 +24,10 @@ export async function exportElementToPdf(
   element: HTMLElement,
   options: ExportPdfOptions
 ): Promise<void> {
+  const [{ toPng }, { jsPDF }] = await Promise.all([
+    import('html-to-image'),
+    import('jspdf'),
+  ]);
   const { filename, paperFormat, backgroundColor = '#ffffff' } = options;
 
   const dataUrl = await toPng(element, {

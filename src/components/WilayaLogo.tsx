@@ -41,6 +41,9 @@ export const WilayaLogo: React.FC<WilayaLogoProps> = ({
         <img
           src={WILAYA_LOGO_SRC}
           alt={alt}
+          width={160}
+          height={160}
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
           className="h-full w-full object-contain drop-shadow-[0_1px_2px_rgba(11,27,51,0.18)]"

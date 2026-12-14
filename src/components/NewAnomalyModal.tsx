@@ -57,6 +57,7 @@ import {
   getWeekMeta,
 } from '../utils/weekCalendar';
 import { OsMap, OsMapHandle, OsmTileLayer, OsMapMarker } from './OsMap';
+import { AuthImg } from './ui';
 
 export interface AnomalyModalPrefill {
   location?: string;
@@ -1428,9 +1429,10 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
                   )}
                 </div>
                 {photoBefore && (
-                  <img
+                  <AuthImg
                     src={photoBefore}
                     alt="Aperçu avant traitement"
+                    fallbackIconClassName="h-6 w-6 opacity-60"
                     className="w-full h-24 object-cover rounded border border-slate-200"
                   />
                 )}
@@ -1476,9 +1478,10 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
                   )}
                 </div>
                 {photoAfter && (
-                  <img
+                  <AuthImg
                     src={photoAfter}
                     alt="Aperçu après traitement"
+                    fallbackIconClassName="h-6 w-6 opacity-60"
                     className="w-full h-24 object-cover rounded border border-slate-200"
                   />
                 )}

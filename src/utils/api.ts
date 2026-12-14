@@ -113,9 +113,9 @@ export async function apiFetch<T>(
 ): Promise<T> {
   const headers = new Headers(options.headers || {});
   headers.set('X-Requested-With', 'XMLHttpRequest');
-  const token = getFallbackSessionToken();
-  if (token && !headers.has('Authorization')) {
-    headers.set('Authorization', `Bearer ${token}`);
+  const tokenUsed = getFallbackSessionToken();
+  if (tokenUsed && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${tokenUsed}`);
   }
 
   let body = options.body;
@@ -131,8 +131,14 @@ export async function apiFetch<T>(
     credentials: 'include',
   });
 
-  if (res.status === 401 && url !== '/api/auth/login') {
-    setFallbackSessionToken(null);
+  if (
+    res.status === 401 &&
+    url !== '/api/auth/login' &&
+    url !== '/api/auth/bootstrap'
+  ) {
+    if (getFallbackSessionToken() === tokenUsed) {
+      setFallbackSessionToken(null);
+    }
   }
 
   const contentType = res.headers.get('content-type') || '';

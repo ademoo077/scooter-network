@@ -1,5 +1,4 @@
-import { SocialPageRecord, SocialPlatform } from '../types/anomaly';
-import { REAL_SOCIAL_PAGES } from './realData';
+import { SocialPlatform } from '../types/anomaly';
 
 export const SOCIAL_PLATFORMS: {
   id: SocialPlatform;
@@ -12,10 +11,6 @@ export const SOCIAL_PLATFORMS: {
   { id: 'x', label: 'X / Twitter', color: '#334155' },
   { id: 'autre', label: 'Autre source', color: '#64748b' },
 ];
-
-export const INITIAL_SOCIAL_PAGES: SocialPageRecord[] = REAL_SOCIAL_PAGES.map(
-  (page) => ({ ...page })
-);
 
 export function getSocialPlatformLabel(platform: SocialPlatform): string {
   return (

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildInitialAnomalies } from '../data/anomaliesData';
+import { buildInitialAnomalies } from '../data/initialSeedData';
 import {
   computeReportForDateRange,
   filterRecordsByDateRange,

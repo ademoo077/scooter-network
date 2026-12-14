@@ -1,6 +1,5 @@
 import {
   ANOMALY_TYPES,
-  buildInitialAnomalies,
   CIRCONSCRIPTIONS,
   EPICS,
   WEEKS,
@@ -13,7 +12,11 @@ import {
   resolveAnomalyPriority,
   resolveEpicForDomainAndCirc,
 } from '../src/data/anomalyTaxonomy';
-import { INITIAL_SOCIAL_PAGES, SOCIAL_PLATFORMS } from '../src/data/socialPagesData';
+import {
+  buildInitialAnomalies,
+  INITIAL_SOCIAL_PAGES,
+} from '../src/data/initialSeedData';
+import { SOCIAL_PLATFORMS } from '../src/data/socialPagesData';
 import { CirconscriptionId, EpicCode } from '../src/types/anomaly';
 import {
   formatTodayFr,

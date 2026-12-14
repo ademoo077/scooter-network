@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildInitialAnomalies } from './anomaliesData';
+import { buildInitialAnomalies } from './initialSeedData';
 import {
   ANOMALY_DOMAINS,
   getSuggestedPriorityForDomain,

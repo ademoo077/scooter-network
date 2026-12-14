@@ -186,9 +186,13 @@ export async function issueSessionCookie(
 
 export function clearSessionCookie(req: Request, res: Response): void {
   if (isHttpsRequest(req)) {
-    res.setHeader(
+    res.append(
       'Set-Cookie',
       `${COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`
+    );
+    res.append(
+      'Set-Cookie',
+      `${COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None`
     );
   } else {
     res.clearCookie(COOKIE_NAME, {
@@ -242,6 +246,44 @@ export function verifyCsrfOrigin(req: Request): boolean {
   }
 }
 
+function collectCandidateTokens(req: Request): string[] {
+  const candidates: string[] = [];
+  const seen = new Set<string>();
+  const addCandidate = (value: unknown) => {
+    if (typeof value !== 'string') return;
+    const trimmed = value.trim();
+    if (!trimmed || seen.has(trimmed)) return;
+    seen.add(trimmed);
+    candidates.push(trimmed);
+  };
+
+  // Prefer explicit Authorization: Bearer sent by client JS over potentially stale cookies
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+    addCandidate(authHeader.slice(7));
+  }
+
+  // Also check all cookie occurrences (handles duplicate Partitioned + legacy cookies)
+  const rawCookieHeader = req.headers.cookie;
+  if (typeof rawCookieHeader === 'string' && rawCookieHeader) {
+    for (const part of rawCookieHeader.split(';')) {
+      const eqIdx = part.indexOf('=');
+      if (eqIdx <= 0) continue;
+      const name = part.slice(0, eqIdx).trim();
+      if (name !== COOKIE_NAME) continue;
+      const rawVal = part.slice(eqIdx + 1).trim();
+      try {
+        addCandidate(decodeURIComponent(rawVal));
+      } catch {
+        addCandidate(rawVal);
+      }
+    }
+  }
+
+  addCandidate(req.cookies?.[COOKIE_NAME]);
+  return candidates;
+}
+
 export function createAuthMiddleware(db: QueryableDb) {
   return async (
     req: AuthenticatedRequest,
@@ -256,14 +298,8 @@ export function createAuthMiddleware(db: QueryableDb) {
       return;
     }
 
-    let rawToken = req.cookies?.[COOKIE_NAME];
-    if (!rawToken || typeof rawToken !== 'string') {
-      const authHeader = req.headers.authorization;
-      if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
-        rawToken = authHeader.slice(7).trim();
-      }
-    }
-    if (!rawToken || typeof rawToken !== 'string') {
+    const candidates = collectCandidateTokens(req);
+    if (candidates.length === 0) {
       res.status(401).json({
         code: 'UNAUTHENTICATED',
         error: 'Authentification requise.',
@@ -271,95 +307,111 @@ export function createAuthMiddleware(db: QueryableDb) {
       return;
     }
 
-    try {
-      const { jwtSecret } = getServerConfig();
-      const decoded = jwt.verify(rawToken, jwtSecret) as {
-        sub?: string;
-        jti?: string;
-      };
-      const userId = Number(decoded.sub);
-      const jti = decoded.jti;
-      if (!Number.isInteger(userId) || !jti) {
-        res.status(401).json({ code: 'INVALID_TOKEN', error: 'Session invalide.' });
+    const { jwtSecret } = getServerConfig();
+    let sawExpiredSession = false;
+    let sawDisabledAccount = false;
+
+    for (const rawToken of candidates) {
+      try {
+        const decoded = jwt.verify(rawToken, jwtSecret) as {
+          sub?: string;
+          jti?: string;
+        };
+        const userId = Number(decoded.sub);
+        const jti = decoded.jti;
+        if (!Number.isInteger(userId) || !jti) {
+          continue;
+        }
+
+        const sessionRow = await db.get<{
+          jti: string;
+          expires_at: Date | string;
+          revoked_at: Date | string | null;
+        }>(
+          'SELECT jti, expires_at, revoked_at FROM sessions WHERE jti = $1 AND user_id = $2',
+          [jti, userId]
+        );
+
+        const expiresMs = sessionRow
+          ? sessionRow.expires_at instanceof Date
+            ? sessionRow.expires_at.getTime()
+            : Date.parse(sessionRow.expires_at)
+          : 0;
+
+        if (!sessionRow || sessionRow.revoked_at !== null || expiresMs <= Date.now()) {
+          sawExpiredSession = true;
+          continue;
+        }
+
+        const userRow = await db.get<{
+          id: number;
+          username: string;
+          full_name: string;
+          role: 'admin' | 'chef_section' | 'scooter';
+          section_id: number | null;
+          phone: string | null;
+          must_change_password: number;
+          active: number;
+        }>(
+          `SELECT id, username, full_name, role, section_id, phone, must_change_password, active
+           FROM users WHERE id = $1`,
+          [userId]
+        );
+
+        if (!userRow) {
+          continue;
+        }
+        if (userRow.active !== 1) {
+          sawDisabledAccount = true;
+          continue;
+        }
+
+        const authUser: AuthUser = {
+          id: userRow.id,
+          username: userRow.username,
+          fullName: userRow.full_name,
+          role: userRow.role,
+          sectionId: userRow.section_id,
+          phone: userRow.phone,
+          mustChangePassword: userRow.must_change_password === 1,
+          active: userRow.active === 1,
+        };
+
+        req.authUser = authUser;
+        req.authJti = jti;
+        req.authScope = await getEffectiveScope(db, authUser);
+
+        const remainingMs = expiresMs - Date.now();
+        if (remainingMs < 4 * 60 * 60 * 1000) {
+          await issueSessionCookie(db, req, res, userRow.id, jti);
+        }
+
+        next();
         return;
+      } catch {
+        // Try next candidate token (e.g. valid Bearer after stale cookie)
       }
-
-      const sessionRow = await db.get<{
-        jti: string;
-        expires_at: Date | string;
-        revoked_at: Date | string | null;
-      }>(
-        'SELECT jti, expires_at, revoked_at FROM sessions WHERE jti = $1 AND user_id = $2',
-        [jti, userId]
-      );
-
-      const expiresMs = sessionRow
-        ? sessionRow.expires_at instanceof Date
-          ? sessionRow.expires_at.getTime()
-          : Date.parse(sessionRow.expires_at)
-        : 0;
-
-      if (!sessionRow || sessionRow.revoked_at !== null || expiresMs <= Date.now()) {
-        clearSessionCookie(req, res);
-        res.status(401).json({
-          code: 'SESSION_EXPIRED',
-          error: 'Session expirée ou révoquée.',
-        });
-        return;
-      }
-
-      const userRow = await db.get<{
-        id: number;
-        username: string;
-        full_name: string;
-        role: 'admin' | 'chef_section' | 'scooter';
-        section_id: number | null;
-        phone: string | null;
-        must_change_password: number;
-        active: number;
-      }>(
-        `SELECT id, username, full_name, role, section_id, phone, must_change_password, active
-         FROM users WHERE id = $1`,
-        [userId]
-      );
-
-      if (!userRow || userRow.active !== 1) {
-        clearSessionCookie(req, res);
-        res.status(401).json({
-          code: 'ACCOUNT_DISABLED',
-          error: 'Compte désactivé ou introuvable.',
-        });
-        return;
-      }
-
-      const authUser: AuthUser = {
-        id: userRow.id,
-        username: userRow.username,
-        fullName: userRow.full_name,
-        role: userRow.role,
-        sectionId: userRow.section_id,
-        phone: userRow.phone,
-        mustChangePassword: userRow.must_change_password === 1,
-        active: userRow.active === 1,
-      };
-
-      req.authUser = authUser;
-      req.authJti = jti;
-      req.authScope = await getEffectiveScope(db, authUser);
-
-      const remainingMs = expiresMs - Date.now();
-      if (remainingMs < 4 * 60 * 60 * 1000) {
-        await issueSessionCookie(db, req, res, userRow.id, jti);
-      }
-
-      next();
-    } catch {
-      clearSessionCookie(req, res);
-      res.status(401).json({
-        code: 'INVALID_TOKEN',
-        error: 'Session expirée ou invalide.',
-      });
     }
+
+    clearSessionCookie(req, res);
+    if (sawDisabledAccount) {
+      res.status(401).json({
+        code: 'ACCOUNT_DISABLED',
+        error: 'Compte désactivé ou introuvable.',
+      });
+      return;
+    }
+    if (sawExpiredSession) {
+      res.status(401).json({
+        code: 'SESSION_EXPIRED',
+        error: 'Session expirée ou révoquée.',
+      });
+      return;
+    }
+    res.status(401).json({
+      code: 'INVALID_TOKEN',
+      error: 'Session expirée ou invalide.',
+    });
   };
 }
 

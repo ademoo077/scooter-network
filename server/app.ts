@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { GoogleGenAI, Type } from '@google/genai';
+import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -14,6 +15,7 @@ import { createAuthMiddleware, hashPassword } from './auth';
 import { getServerConfig } from './config';
 import { openDatabase, type AppDatabase } from './db';
 import { createAdminRouter } from './routes/adminRoutes';
+import { createAnalyticsRouter } from './routes/analyticsRoutes';
 import { createAnomalyRouter } from './routes/anomalyRoutes';
 import { createAuthRouter } from './routes/authRoutes';
 import { createGeoRouter } from './routes/geoRoutes';
@@ -179,6 +181,22 @@ async function ensureEnvAdminIfConfigured(
   });
 }
 
+function resolvePublicOrigin(req: Request): string {
+  const liveAppUrl = getServerConfig().appUrl;
+  if (liveAppUrl) return liveAppUrl.replace(/\/+$/, '');
+  const fwdProto = req.headers['x-forwarded-proto'];
+  const proto =
+    (Array.isArray(fwdProto) ? fwdProto[0] : fwdProto || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase() || (req.secure ? 'https' : 'http');
+  const rawHost = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000';
+  const host = (Array.isArray(rawHost) ? rawHost[0] : rawHost)
+    .split(',')[0]
+    .trim();
+  return `${proto}://${host}`;
+}
+
 export interface CreateAppOptions {
   databaseUrl?: string;
   uploadDir?: string;
@@ -197,6 +215,36 @@ export async function createApp(options: CreateAppOptions = {}) {
 
   const app = express();
   app.set('trust proxy', 1);
+  app.use(compression({ threshold: 1024 }));
+
+  app.use((req, res, next) => {
+    const liveForceHttps = getServerConfig().forceHttps;
+    const shouldForceHttps =
+      liveForceHttps === true ||
+      (liveForceHttps !== false && process.env.NODE_ENV === 'production');
+    if (shouldForceHttps && req.path !== '/api/health') {
+      const fwdProto = req.headers['x-forwarded-proto'];
+      const proto = (Array.isArray(fwdProto) ? fwdProto[0] : fwdProto || '')
+        .split(',')[0]
+        .trim()
+        .toLowerCase();
+      const rawHost = req.headers['x-forwarded-host'] || req.headers.host || '';
+      const host = (Array.isArray(rawHost) ? rawHost[0] : rawHost)
+        .split(',')[0]
+        .trim();
+      const hostname = host.split(':')[0].toLowerCase();
+      const isLocal =
+        hostname === 'localhost' ||
+        hostname === '127.0.0.1' ||
+        hostname.startsWith('192.168.') ||
+        hostname.startsWith('10.');
+      if (proto === 'http' && host && !isLocal) {
+        res.redirect(301, `https://${host}${req.originalUrl}`);
+        return;
+      }
+    }
+    next();
+  });
 
   app.use(
     helmet({
@@ -284,12 +332,52 @@ export async function createApp(options: CreateAppOptions = {}) {
   });
 
   app.use('/api/auth', createAuthRouter(db));
+  app.use('/api', createAnalyticsRouter(db));
   app.use('/api', createReferentielRouter(db));
   app.use('/api/admin', createTaxonomyRouter(db));
   app.use('/api', createAnomalyRouter(db, telemetryHub));
   app.use('/api', createAdminRouter(db, telemetryHub));
   app.use('/api', createTelemetryRouter(db, telemetryHub));
   app.use('/api', createNotificationRouter(db, telemetryHub));
+
+  app.get('/robots.txt', (req, res) => {
+    const origin = resolvePublicOrigin(req);
+    res.type('text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(
+      [
+        'User-agent: *',
+        'Allow: /',
+        'Allow: /confidentialite',
+        'Allow: /conditions',
+        'Disallow: /api/',
+        'Disallow: /uploads/',
+        `Sitemap: ${origin}/sitemap.xml`,
+      ].join('\n')
+    );
+  });
+
+  app.get('/sitemap.xml', (req, res) => {
+    const origin = resolvePublicOrigin(req);
+    const today = new Date().toISOString().slice(0, 10);
+    const urls = [
+      { loc: `${origin}/`, changefreq: 'weekly', priority: '1.0' },
+      { loc: `${origin}/confidentialite`, changefreq: 'monthly', priority: '0.5' },
+      { loc: `${origin}/conditions`, changefreq: 'monthly', priority: '0.5' },
+    ];
+    const xml = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+      ...urls.map(
+        (u) =>
+          `  <url>\n    <loc>${u.loc}</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`
+      ),
+      '</urlset>',
+    ].join('\n');
+    res.type('application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(xml);
+  });
 
   const requireAuth = createAuthMiddleware(db);
   // Geocoding is proxied server-side so Nominatim receives a valid User-Agent.
@@ -529,19 +617,30 @@ export async function startServer() {
 
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
+    const disableHmr =
+      process.env.DISABLE_HMR === 'true' ||
+      Boolean(process.env.K_SERVICE) ||
+      Boolean(process.env.APP_URL?.includes('.run.app'));
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: { server: httpServer },
+        hmr: !disableHmr,
+        ws: disableHmr ? (false as const) : { server: httpServer, clientPort: port },
       },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(ROOT_DIR, 'dist');
+    const indexHtmlPath = path.join(distPath, 'index.html');
+    const cachedIndexHtml = fs.existsSync(indexHtmlPath)
+      ? fs.readFileSync(indexHtmlPath, 'utf-8')
+      : null;
+
     app.use(
       express.static(distPath, {
+        index: false,
         dotfiles: 'allow',
         setHeaders: (res, filePath) => {
           const base = path.basename(filePath);
@@ -554,13 +653,24 @@ export async function startServer() {
             res.setHeader('Cache-Control', 'no-cache');
           } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (/\.(?:png|jpe?g|svg|webp|ico)$/i.test(base)) {
+            res.setHeader('Cache-Control', 'public, max-age=86400');
           }
         },
       })
     );
-    app.get('*', (_req, res) => {
+    app.get('*', (req, res) => {
       res.setHeader('Cache-Control', 'no-cache');
-      res.sendFile(path.join(distPath, 'index.html'));
+      if (cachedIndexHtml) {
+        const origin = resolvePublicOrigin(req);
+        const absoluteOgImage = `${origin}/og-preview.png`;
+        const html = cachedIndexHtml
+          .replace(/content="\/og-preview\.png"/g, `content="${absoluteOgImage}"`)
+          .replace(/"image": "\/og-preview\.png"/g, `"image": "${absoluteOgImage}"`);
+        res.type('text/html; charset=utf-8').send(html);
+        return;
+      }
+      res.sendFile(indexHtmlPath);
     });
   }
 

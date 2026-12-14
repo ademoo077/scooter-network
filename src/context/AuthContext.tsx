@@ -20,6 +20,7 @@ import {
   loadOfflineAuthSnapshot,
   saveOfflineAuthSnapshot,
 } from '../utils/offlineCache';
+import { clearAuthorizedImageCache } from '../components/ui/AuthImg';
 
 interface AuthContextValue {
   user: UserRecord | null;
@@ -163,6 +164,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       // allow clean local logout even when offline
     } finally {
       setFallbackSessionToken(null);
+      clearAuthorizedImageCache();
       clearOfflineAuthSnapshot();
       void clearOfflineDataCache();
       setUser(null);

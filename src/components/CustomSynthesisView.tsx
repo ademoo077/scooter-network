@@ -41,6 +41,7 @@ import {
   getCrossDimensionLabel,
 } from '../utils/crossStats';
 import { exportElementToPdf } from '../utils/pdfExport';
+import { isSafeExternalUrl } from '../utils/consentAndAnalytics';
 import {
   PAPER_DIMENSIONS,
   PrintPaperFormat,
@@ -52,6 +53,7 @@ import {
   VerticalStackedChart,
 } from './charts/ReportCharts';
 import { WilayaLogo } from './WilayaLogo';
+import { AuthImg } from './ui';
 
 interface CustomSynthesisViewProps {
   metrics: CustomSynthesisMetrics;
@@ -1693,7 +1695,7 @@ export const CustomSynthesisView: React.FC<CustomSynthesisViewProps> = ({
                       {rec.reference} · {rec.commune}
                     </span>
                     <div className="flex items-center gap-1.5">
-                      {rec.sourceUrl && (
+                      {rec.sourceUrl && isSafeExternalUrl(rec.sourceUrl) && (
                         <a
                           href={rec.sourceUrl}
                           target="_blank"
@@ -1708,6 +1710,7 @@ export const CustomSynthesisView: React.FC<CustomSynthesisViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onOpenEvidence(rec.id)}
+                          aria-label={`Preuves photo ${rec.reference}`}
                           className="no-print text-slate-600 hover:text-slate-900 inline-flex items-center gap-0.5 cursor-pointer"
                         >
                           <Camera className="w-3 h-3" />
@@ -1725,9 +1728,12 @@ export const CustomSynthesisView: React.FC<CustomSynthesisViewProps> = ({
                       </div>
                       <div className="aspect-[16/10] bg-white border border-rose-200 rounded overflow-hidden flex items-center justify-center">
                         {rec.photoBefore ? (
-                          <img
+                          <AuthImg
                             src={rec.photoBefore}
                             alt={`Avant ${rec.reference}`}
+                            loading="lazy"
+                            decoding="async"
+                            fallbackIconClassName="h-5 w-5 opacity-60"
                             className="w-full h-full object-cover"
                           />
                         ) : (
@@ -1747,9 +1753,12 @@ export const CustomSynthesisView: React.FC<CustomSynthesisViewProps> = ({
                       </div>
                       <div className="aspect-[16/10] bg-white border border-teal-200 rounded overflow-hidden flex items-center justify-center">
                         {rec.photoAfter ? (
-                          <img
+                          <AuthImg
                             src={rec.photoAfter}
                             alt={`Après ${rec.reference}`}
+                            loading="lazy"
+                            decoding="async"
+                            fallbackIconClassName="h-5 w-5 opacity-60"
                             className="w-full h-full object-cover"
                           />
                         ) : (

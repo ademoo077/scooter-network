@@ -20,6 +20,14 @@
 		reverse_proxy backend:3000
 	}
 
+	handle /robots.txt {
+		reverse_proxy backend:3000
+	}
+
+	handle /sitemap.xml {
+		reverse_proxy backend:3000
+	}
+
 	handle {
 		reverse_proxy frontend:80
 	}

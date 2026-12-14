@@ -92,6 +92,7 @@ import { ScooterGuideModal } from './scooter/ScooterGuideModal';
 import { ScooterHistorySection } from './scooter/ScooterHistorySection';
 import { ScooterMobileMap } from './scooter/ScooterMobileMap';
 import { ScooterProfileTab } from './scooter/ScooterProfileTab';
+import { AuthImg } from './ui';
 import {
   matchQuickCategoryDomain,
   QUICK_TREATMENT_PRESETS,
@@ -2420,21 +2421,24 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     <div className="flex items-start gap-2.5 sm:gap-3">
                       {item.status === 'treated' && beforeThumb && afterThumb ? (
                         <div className="flex shrink-0 gap-1">
-                          <img
+                          <AuthImg
                             src={beforeThumb}
                             alt={`${item.reference} avant`}
+                            fallbackIconClassName="h-4 w-4 opacity-60"
                             className="h-16 w-10 sm:h-20 sm:w-12 rounded-xl bg-canvas-soft object-cover"
                           />
-                          <img
+                          <AuthImg
                             src={afterThumb}
                             alt={`${item.reference} après`}
+                            fallbackIconClassName="h-4 w-4 opacity-60"
                             className="h-16 w-10 sm:h-20 sm:w-12 rounded-xl bg-canvas-soft object-cover"
                           />
                         </div>
                       ) : afterThumb || beforeThumb ? (
-                        <img
+                        <AuthImg
                           src={(afterThumb || beforeThumb)!}
                           alt={item.reference}
+                          fallbackIconClassName="h-5 w-5 opacity-60"
                           className="h-16 w-16 sm:h-20 sm:w-20 shrink-0 rounded-2xl bg-canvas-soft object-cover"
                         />
                       ) : (
@@ -2792,9 +2796,10 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     </label>
                     {beforePreview && (
                       <div className="relative mt-2">
-                        <img
+                        <AuthImg
                           src={beforePreview}
                           alt="Aperçu avant"
+                          fallbackIconClassName="h-7 w-7 opacity-60"
                           className="h-40 w-full rounded-xl object-cover"
                         />
                         <button
@@ -3473,9 +3478,10 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                         {t('photoBefore')}
                       </div>
                       {qualifyBeforePreview || selectedBeforeUrl ? (
-                        <img
+                        <AuthImg
                           src={(qualifyBeforePreview || selectedBeforeUrl)!}
                           alt="Avant"
+                          fallbackIconClassName="h-7 w-7 opacity-60"
                           className="h-40 w-full rounded-lg object-cover"
                         />
                       ) : (
@@ -3489,9 +3495,10 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                         {t('photoAfter')}
                       </div>
                       {selectedAfterUrl ? (
-                        <img
+                        <AuthImg
                           src={selectedAfterUrl}
                           alt="Après"
+                          fallbackIconClassName="h-7 w-7 opacity-60"
                           className="h-40 w-full rounded-lg object-cover"
                         />
                       ) : (

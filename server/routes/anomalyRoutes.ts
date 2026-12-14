@@ -442,9 +442,9 @@ export function createAnomalyRouter(
         sw.params
       );
 
-      const scopedRows = scope?.all
+      const scopedRows = scope.all
         ? rows
-        : rows.filter((r) => isLocationInScope(r.circonscription, r.commune, scope!));
+        : rows.filter((r) => isLocationInScope(r.circonscription, r.commune, scope));
 
       res.json({ anomalies: await hydrateAnomalies(db, scopedRows) });
     })
@@ -1604,10 +1604,14 @@ export function createAnomalyRouter(
         return;
       }
 
-      const absPath = resolveSafeUploadPath(
-        getServerConfig().uploadDir,
-        row.file_path
-      );
+      const cfg = getServerConfig();
+      let absPath = resolveSafeUploadPath(cfg.uploadDir, row.file_path);
+      if ((!absPath || !uploadPathExists(absPath)) && cfg.legacyUploadDir) {
+        const legacyPath = resolveSafeUploadPath(cfg.legacyUploadDir, row.file_path);
+        if (legacyPath && uploadPathExists(legacyPath)) {
+          absPath = legacyPath;
+        }
+      }
       if (!absPath || !uploadPathExists(absPath)) {
         res.status(404).json({ code: 'NOT_FOUND', error: 'Fichier photo introuvable.' });
         return;

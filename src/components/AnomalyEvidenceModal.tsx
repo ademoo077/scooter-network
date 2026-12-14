@@ -26,6 +26,7 @@ import {
   formatTreatmentRole,
 } from '../utils/treatmentFormat';
 import { BeforeAfterSlider } from './BeforeAfterSlider';
+import { AuthImg } from './ui';
 
 interface AnomalyEvidenceModalProps {
   record: AnomalyRecord | null;
@@ -304,9 +305,10 @@ export const AnomalyEvidenceModal: React.FC<AnomalyEvidenceModalProps> = ({
 
               <div className="aspect-[16/10] w-full rounded-lg border border-dashed border-rose-200 bg-white overflow-hidden flex items-center justify-center">
                 {photoBefore ? (
-                  <img
+                  <AuthImg
                     src={photoBefore}
                     alt="Anomalie avant traitement"
+                    fallbackIconClassName="h-7 w-7 opacity-60"
                     className="w-full h-full object-cover"
                   />
                 ) : (
@@ -361,9 +363,10 @@ export const AnomalyEvidenceModal: React.FC<AnomalyEvidenceModalProps> = ({
 
               <div className="aspect-[16/10] w-full rounded-lg border border-dashed border-teal-200 bg-white overflow-hidden flex items-center justify-center">
                 {photoAfter ? (
-                  <img
+                  <AuthImg
                     src={photoAfter}
                     alt="Résultat après traitement"
+                    fallbackIconClassName="h-7 w-7 opacity-60"
                     className="w-full h-full object-cover"
                   />
                 ) : (

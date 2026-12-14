@@ -28,6 +28,7 @@ import { getCurrentWeekId } from '../utils/weekCalendar';
 import { BeforeAfterSlider } from './BeforeAfterSlider';
 import { FieldTreatmentModal } from './FieldTreatmentModal';
 import { ScooterLeaderboardPanel } from './ScooterLeaderboardPanel';
+import { AuthImg } from './ui';
 
 interface ChefSectionViewProps {
   anomalies: AnomalyRecord[];
@@ -499,9 +500,10 @@ export const ChefSectionView: React.FC<ChefSectionViewProps> = ({
                       {t('photoBefore')}
                     </div>
                     {beforeUrl ? (
-                      <img
+                      <AuthImg
                         src={beforeUrl}
                         alt="Avant"
+                        fallbackIconClassName="h-7 w-7 opacity-60"
                         className="h-44 w-full rounded-lg object-cover"
                       />
                     ) : (
@@ -515,9 +517,10 @@ export const ChefSectionView: React.FC<ChefSectionViewProps> = ({
                       {t('photoAfter')}
                     </div>
                     {afterUrl ? (
-                      <img
+                      <AuthImg
                         src={afterUrl}
                         alt="Après"
+                        fallbackIconClassName="h-7 w-7 opacity-60"
                         className="h-44 w-full rounded-lg object-cover"
                       />
                     ) : (

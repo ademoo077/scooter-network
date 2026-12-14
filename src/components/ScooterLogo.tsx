@@ -53,6 +53,9 @@ export const ScooterLogo: React.FC<ScooterLogoProps> = ({
         <img
           src={SCOOTER_LOGO_SRC}
           alt={alt}
+          width={160}
+          height={160}
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
           className="h-full w-full object-cover object-top"

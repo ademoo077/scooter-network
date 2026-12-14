@@ -1,5 +1,6 @@
 import type { QueryableDb } from '../db';
-import { buildInitialAnomalies, EPICS } from '../../src/data/anomaliesData';
+import { EPICS } from '../../src/data/anomaliesData';
+import { buildInitialAnomalies } from '../../src/data/initialSeedData';
 
 export interface Migration {
   version: number;

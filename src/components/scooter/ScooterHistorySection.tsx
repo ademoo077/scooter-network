@@ -12,6 +12,7 @@ import {
 import { useI18n } from '../../i18n';
 import { AnomalyRecord, TreatmentHistoryItem } from '../../types/anomaly';
 import { api } from '../../utils/api';
+import { AuthImg } from '../ui';
 
 interface ScooterHistorySectionProps {
   anomalies: AnomalyRecord[];
@@ -357,9 +358,10 @@ export const ScooterHistorySection: React.FC<ScooterHistorySectionProps> = ({
                 </div>
 
                 {thumb && (
-                  <img
+                  <AuthImg
                     src={thumb}
                     alt={item.reference}
+                    fallbackIconClassName="h-5 w-5 opacity-60"
                     className="h-14 w-14 shrink-0 rounded-xl bg-canvas-soft object-cover"
                   />
                 )}

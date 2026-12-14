@@ -48,6 +48,7 @@ import {
 } from '../utils/treatmentFormat';
 import { BeforeAfterSlider } from './BeforeAfterSlider';
 import { OsMap, OsMapMarker, OsmTileLayer } from './OsMap';
+import { AuthImg } from './ui';
 
 export type AnomalyModalTab = 'details' | 'edit';
 
@@ -462,9 +463,10 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
                         }
                         className="h-full w-full cursor-zoom-in"
                       >
-                        <img
+                        <AuthImg
                           src={displayBefore}
                           alt="Anomalie avant traitement"
+                          fallbackIconClassName="h-7 w-7 opacity-60"
                           className="h-full w-full object-cover transition-transform duration-200 hover:scale-[1.02]"
                         />
                       </button>
@@ -509,9 +511,10 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
                         }
                         className="h-full w-full cursor-zoom-in"
                       >
-                        <img
+                        <AuthImg
                           src={displayAfter}
                           alt="Résultat après traitement"
+                          fallbackIconClassName="h-7 w-7 opacity-60"
                           className="h-full w-full object-cover transition-transform duration-200 hover:scale-[1.02]"
                         />
                       </button>
@@ -1070,9 +1073,10 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
 
                 <div className="flex aspect-[16/10] w-full items-center justify-center overflow-hidden rounded-lg border border-dashed border-ruby/30 bg-surface">
                   {photoBefore ? (
-                    <img
+                    <AuthImg
                       src={photoBefore}
                       alt="Anomalie avant traitement"
+                      fallbackIconClassName="h-7 w-7 opacity-60"
                       className="h-full w-full object-cover"
                     />
                   ) : (
@@ -1127,9 +1131,10 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
 
                 <div className="flex aspect-[16/10] w-full items-center justify-center overflow-hidden rounded-lg border border-dashed border-emerald/30 bg-surface">
                   {photoAfter ? (
-                    <img
+                    <AuthImg
                       src={photoAfter}
                       alt="Résultat après traitement"
+                      fallbackIconClassName="h-7 w-7 opacity-60"
                       className="h-full w-full object-cover"
                     />
                   ) : (
@@ -1265,10 +1270,11 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
               <X className="h-5 w-5" />
             </button>
           </div>
-          <img
+          <AuthImg
             src={zoomedPhoto.url}
             alt={zoomedPhoto.title}
             onClick={(e) => e.stopPropagation()}
+            fallbackIconClassName="h-10 w-10 opacity-70"
             className="max-h-[82dvh] max-w-full rounded-xl object-contain shadow-2xl"
           />
         </div>

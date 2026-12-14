@@ -143,6 +143,7 @@ export default defineConfig(() => {
           'pwa-maskable-512x512.png',
           'screenshots/mobile-tournee.png',
           'screenshots/desktop-synthese.png',
+          'og-preview.png',
           '.well-known/assetlinks.json',
         ],
         manifest: {
@@ -248,6 +249,7 @@ export default defineConfig(() => {
           skipWaiting: true,
           cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,svg,webmanifest}'],
+          globIgnores: ['assets/aistudio/**'],
           maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
           navigateFallbackDenylist: [/^\/api\//, /^\/uploads\//, /^\/\.well-known\//],
           runtimeCaching: [

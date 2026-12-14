@@ -1,6 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { X } from 'lucide-react';
+export { AuthImg, clearAuthorizedImageCache } from './AuthImg';
+export type { AuthImgProps } from './AuthImg';
 
 export function cx(...values: (string | false | null | undefined)[]): string {
   return values.filter(Boolean).join(' ');

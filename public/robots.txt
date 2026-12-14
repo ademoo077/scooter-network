@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Allow: /confidentialite
+Allow: /conditions
+Disallow: /api/
+Disallow: /uploads/

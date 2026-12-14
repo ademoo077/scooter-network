@@ -51,6 +51,7 @@ import {
   OsMapMarker,
   OsmTileLayer,
 } from './OsMap';
+import { AuthImg } from './ui';
 
 interface MarkerClusterSpot {
   key: string;
@@ -1012,9 +1013,10 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
 
                 <div className="flex items-start gap-2.5">
                   {thumb ? (
-                    <img
+                    <AuthImg
                       src={thumb}
                       alt={item.reference}
+                      fallbackIconClassName="h-5 w-5 opacity-60"
                       className="h-14 w-14 shrink-0 rounded-xl border border-line object-cover"
                     />
                   ) : (

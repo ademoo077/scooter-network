@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { MoveHorizontal } from 'lucide-react';
+import { AuthImg } from './ui';
 
 interface BeforeAfterSliderProps {
   beforeUrl: string;
@@ -19,9 +20,10 @@ export const BeforeAfterSlider: React.FC<BeforeAfterSliderProps> = ({
   return (
     <div className="space-y-2">
       <div className="relative h-64 w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-900 select-none sm:h-72">
-        <img
+        <AuthImg
           src={afterUrl}
           alt={afterLabel}
+          fallbackIconClassName="h-8 w-8 opacity-60"
           className="absolute inset-0 h-full w-full object-cover"
         />
 
@@ -29,9 +31,10 @@ export const BeforeAfterSlider: React.FC<BeforeAfterSliderProps> = ({
           className="absolute inset-0 overflow-hidden"
           style={{ clipPath: `inset(0 ${100 - percent}% 0 0)` }}
         >
-          <img
+          <AuthImg
             src={beforeUrl}
             alt={beforeLabel}
+            fallbackIconClassName="h-8 w-8 opacity-60"
             className="h-full w-full object-cover"
           />
         </div>

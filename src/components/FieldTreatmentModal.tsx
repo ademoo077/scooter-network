@@ -29,7 +29,7 @@ import {
 } from '../utils/osm';
 import { QUICK_TREATMENT_PRESETS } from './scooter/scooterQuickHelpers';
 import { OsMap, OsMapHandle, OsMapMarker, OsmTileLayer } from './OsMap';
-import { Badge, Button, Modal } from './ui';
+import { AuthImg, Badge, Button, Modal } from './ui';
 
 interface FieldTreatmentModalProps {
   record: AnomalyRecord | null;
@@ -422,9 +422,10 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
 
               {photoAfter && (
                 <div className="relative mb-2.5 overflow-hidden rounded-xl border border-line bg-surface">
-                  <img
+                  <AuthImg
                     src={photoAfter}
                     alt="Résultat du traitement"
+                    fallbackIconClassName="h-7 w-7 opacity-60"
                     className="h-44 w-full object-cover"
                   />
                   <button

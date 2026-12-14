@@ -145,7 +145,7 @@ export const CommandHero: React.FC<CommandHeroProps> = ({
 
           <div className="relative flex items-center gap-4">
             <div className="relative h-20 w-20 shrink-0">
-              <svg viewBox="0 0 72 72" className="h-20 w-20 -rotate-90">
+              <svg viewBox="0 0 72 72" aria-hidden="true" className="h-20 w-20 -rotate-90">
                 <circle
                   cx="36"
                   cy="36"
