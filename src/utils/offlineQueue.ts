@@ -4,6 +4,7 @@ import {
   AnomalyStatus,
   UserRecord,
 } from '../types/anomaly';
+import { getCurrentWeekId } from './weekCalendar';
 import { AnomalyPayload, api, ApiError } from './api';
 
 const DB_NAME = 'wilaya_offline_queue_v1';
@@ -279,23 +280,26 @@ export function applyPendingOpsToAnomalies(
     if (op.kind === 'create_anomaly') {
       if (byId.has(op.id)) continue;
       const p = op.payload;
-      const origin =
-        p.origin ??
-        (p.sourcePageId || p.sourceUrl ? 'reseaux_sociaux' : 'terrain');
+      const isSocialOrigin =
+        p.origin === 'reseaux_sociaux' ||
+        Boolean(p.sourcePageId) ||
+        Boolean(p.sourceUrl?.trim());
+      const origin = isSocialOrigin ? 'reseaux_sociaux' : 'terrain';
       const hasGps = Boolean(p.coordinates);
       const hasBefore = Boolean(p.photoBefore);
       const reportNature =
-        p.reportNature ??
-        (p.status === 'treated'
+        p.status === 'treated'
           ? 'signalement'
-          : origin === 'reseaux_sociaux' && (!hasGps || !hasBefore)
-            ? 'interception'
-            : 'signalement');
+          : origin === 'reseaux_sociaux'
+            ? hasGps && hasBefore
+              ? 'signalement'
+              : 'interception'
+            : 'signalement';
 
       const optimistic: AnomalyRecord = {
         id: op.id,
         reference: 'HORS-LIGNE',
-        week: p.week,
+        week: p.week || getCurrentWeekId(),
         reportedAt: p.reportedAt || new Date().toLocaleDateString('fr-FR'),
         circonscription: p.circonscription,
         commune: p.commune,
@@ -334,6 +338,8 @@ export function applyPendingOpsToAnomalies(
       const prev = list[idx];
       list[idx] = {
         ...prev,
+        week: getCurrentWeekId(),
+        reportedAt: new Date(op.createdAt).toLocaleDateString('fr-FR'),
         reportNature: 'signalement',
         coordinates: op.coordinates,
         placeId: op.placeId ?? prev.placeId,

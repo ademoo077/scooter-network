@@ -594,7 +594,12 @@ export default function App() {
       void saveOfflineAnomalies(user.id, anomRes.anomalies);
       void saveOfflineSocialPages(user.id, pagesRes.pages);
 
-      if (!hasAutoSelectedWeekRef.current && anomRes.anomalies.length > 0) {
+      if (
+        !hasAutoSelectedWeekRef.current &&
+        anomRes.anomalies.length > 0 &&
+        user.role !== 'scooter' &&
+        !scooterMobileMode
+      ) {
         hasAutoSelectedWeekRef.current = true;
         const weeksWithData = getCalendarWeeks(
           new Date(),
@@ -637,6 +642,7 @@ export default function App() {
     }
   }, [
     user,
+    scooterMobileMode,
     customSynthesisConfig.dateRangeMode,
     customSynthesisConfig.weeks,
   ]);

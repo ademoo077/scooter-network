@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { createApp } from '../app';
+import { getCurrentWeekId } from '../referentiel';
 
 async function createSampleJpegBuffer(label: string): Promise<Buffer> {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200">
@@ -321,11 +322,74 @@ describe('Public Launch Readiness: CORS, Proxy CSRF, Validation, Scope & Interce
     });
     expect(qualRes.status).toBe(200);
     const qualAno = ((await qualRes.json()) as {
-      anomaly: { reportNature: string; status: string; photosAvant: { id: number }[] };
+      anomaly: {
+        week: string;
+        reportNature: string;
+        status: string;
+        photosAvant: { id: number }[];
+      };
     }).anomaly;
+    expect(qualAno.week).toBe(getCurrentWeekId());
     expect(qualAno.reportNature).toBe('signalement');
     expect(qualAno.status).toBe('untreated');
     expect(qualAno.photosAvant.length).toBeGreaterThanOrEqual(1);
+
+    // 2b. Scooter social report without GPS/photo -> 'interception' in current week; terrain -> always 'signalement' in current week
+    const socialInterRes = await fetch(`${baseUrl}/api/anomalies`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${scooterCentreToken}`,
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({
+        week: 'S48',
+        circonscription: 'sidi_mhamed',
+        commune: 'Alger-Centre',
+        type: 'dechets_menagers',
+        priority: 'haute',
+        epic: 'NETCOM',
+        status: 'untreated',
+        location: 'Boulevard Zirout Youcef',
+        origin: 'reseaux_sociaux',
+      }),
+    });
+    expect(socialInterRes.status).toBe(201);
+    const socialInterAno = ((await socialInterRes.json()) as {
+      anomaly: { week: string; origin: string; reportNature: string };
+    }).anomaly;
+    expect(socialInterAno.week).toBe(getCurrentWeekId());
+    expect(socialInterAno.origin).toBe('reseaux_sociaux');
+    expect(socialInterAno.reportNature).toBe('interception');
+
+    const socialReadyRes = await fetch(`${baseUrl}/api/anomalies`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${scooterCentreToken}`,
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({
+        week: 'S50',
+        circonscription: 'sidi_mhamed',
+        commune: 'Alger-Centre',
+        type: 'dechets_menagers',
+        priority: 'haute',
+        epic: 'NETCOM',
+        status: 'untreated',
+        location: 'Rue Larbi Ben Mhidi',
+        origin: 'reseaux_sociaux',
+        coordinates: { lat: 36.772, lng: 3.058 },
+        photoBefore: `data:image/jpeg;base64,${beforeJpg.toString('base64')}`,
+      }),
+    });
+    expect(socialReadyRes.status).toBe(201);
+    const socialReadyAno = ((await socialReadyRes.json()) as {
+      anomaly: { week: string; origin: string; reportNature: string };
+    }).anomaly;
+    expect(socialReadyAno.week).toBe(getCurrentWeekId());
+    expect(socialReadyAno.origin).toBe('reseaux_sociaux');
+    expect(socialReadyAno.reportNature).toBe('signalement');
 
     // 3. Scooter uploads photoAfter and directly treats
     const afterJpg = await createSampleJpegBuffer('TRAITE-APRES');
@@ -434,9 +498,13 @@ describe('Public Launch Readiness: CORS, Proxy CSRF, Validation, Scope & Interce
     expect(wsMessage.type).toBe('telemetry:snapshot');
 
     // 6. Verify upgraded scooter ranking & period support in /api/stats/summary
-    const statsWeekRes = await fetch(`${baseUrl}/api/stats/summary?week=S48&period=week`, {
-      headers: { Authorization: `Bearer ${adminToken}` },
-    });
+    const activeWeek = getCurrentWeekId();
+    const statsWeekRes = await fetch(
+      `${baseUrl}/api/stats/summary?week=${encodeURIComponent(activeWeek)}&period=week`,
+      {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      }
+    );
     expect(statsWeekRes.status).toBe(200);
     const statsWeek = (await statsWeekRes.json()) as {
       period: string;
@@ -460,7 +528,7 @@ describe('Public Launch Readiness: CORS, Proxy CSRF, Validation, Scope & Interce
       }>;
     };
     expect(statsWeek.period).toBe('week');
-    expect(statsWeek.week).toBe('S48');
+    expect(statsWeek.week).toBe(activeWeek);
     expect(statsWeek.scooterLeaderboard.length).toBeGreaterThanOrEqual(2);
     expect(statsWeek.scooterLeaderboard[0].rank).toBe(1);
     const scCentreRank = statsWeek.scooterLeaderboard.find((s) => s.username === 'scooter.centre');

@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../app';
 import { openDatabase } from '../db';
 import { hashPassword } from '../auth';
-import { CIRCONSCRIPTIONS } from '../referentiel';
+import { CIRCONSCRIPTIONS, getCurrentWeekId } from '../referentiel';
 import { getEffectiveScope } from '../scope';
 import { seedDemoDataset } from '../seedData';
 
@@ -412,10 +412,17 @@ describe('RBAC, Perimeter Scope, Photos & Assignments', () => {
         status: 'untreated',
         location: 'Rue Didouche Mourad, Alger-Centre',
         origin: 'terrain',
+        reportNature: 'interception',
       },
     });
     expect(scCreateCenter.status).toBe(201);
-    const scAnoId = ((await scCreateCenter.json()) as { anomaly: { id: string } }).anomaly.id;
+    const scCreatedBody = (await scCreateCenter.json()) as {
+      anomaly: { id: string; week: string; origin: string; reportNature: string };
+    };
+    expect(scCreatedBody.anomaly.week).toBe(getCurrentWeekId());
+    expect(scCreatedBody.anomaly.origin).toBe('terrain');
+    expect(scCreatedBody.anomaly.reportNature).toBe('signalement');
+    const scAnoId = scCreatedBody.anomaly.id;
 
     // Attempt to mark treated without after photo -> rejected 400
     const missingAfterRes = await scooterClient.request(`/api/anomalies/${scAnoId}/status`, {

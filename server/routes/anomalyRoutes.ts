@@ -645,21 +645,26 @@ export function createAnomalyRouter(
         assignedTo = primaryAssign?.user_id ?? null;
       }
 
+      const effectiveWeek =
+        user.role === 'scooter' ? getCurrentWeekId() : d.week;
       const weekCountRow = await db.get<{ cnt: number }>(
         'SELECT COUNT(*)::int AS cnt FROM anomalies WHERE week = $1',
-        [d.week]
+        [effectiveWeek]
       );
       const weekCount = weekCountRow?.cnt ?? 0;
-      const reference = `ANO-${d.week}-${String(weekCount + 1).padStart(3, '0')}-${Math.random()
+      const reference = `ANO-${effectiveWeek}-${String(weekCount + 1).padStart(3, '0')}-${Math.random()
         .toString(36)
         .slice(2, 5)
         .toUpperCase()}`;
       const id = `CUSTOM-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const rawReported = d.reportedAt?.trim();
       const parsedReportedIso = rawReported ? parseAnyDateToIso(rawReported) : null;
-      const reportedAt = parsedReportedIso
-        ? isoToFrDate(parsedReportedIso)
-        : rawReported || formatTodayFr();
+      const reportedAt =
+        user.role === 'scooter'
+          ? formatTodayFr()
+          : parsedReportedIso
+            ? isoToFrDate(parsedReportedIso)
+            : rawReported || formatTodayFr();
       const settings = await getAppSettings(db);
 
       const isTreated = d.status === 'treated';
@@ -714,6 +719,7 @@ export function createAnomalyRouter(
         : 'terrain';
 
       // Règle métier :
+      // - Constat terrain => toujours 'signalement'
       // - Anomalie réseaux sociaux sans GPS ou sans photo AVANT (non clôturée) => 'interception' (statut 'untreated')
       // - Anomalie réseaux sociaux avec GPS + photo AVANT => 'signalement' prêt pour traitement direct
       const reportNature: ReportNature = isTreated
@@ -722,7 +728,9 @@ export function createAnomalyRouter(
           ? hasBeforePhoto && hasGps
             ? 'signalement'
             : 'interception'
-          : d.reportNature ?? 'signalement';
+          : user.role === 'scooter'
+            ? 'signalement'
+            : d.reportNature ?? 'signalement';
       const initialStatus =
         reportNature === 'interception' && !isTreated ? 'untreated' : d.status;
 
@@ -759,7 +767,7 @@ export function createAnomalyRouter(
         [
           id,
           reference,
-          d.week,
+          effectiveWeek,
           d.circonscription,
           d.commune,
           d.type,
@@ -1349,6 +1357,8 @@ export function createAnomalyRouter(
       }
 
       const nextStatus = row.status === 'treated' ? 'treated' : 'untreated';
+      const currentWeek = getCurrentWeekId();
+      const todayFr = formatTodayFr();
       const nextLocation = d.location?.trim() || row.location || '';
       const nextNotes = d.notes?.trim() ? d.notes.trim() : row.notes ?? '';
       const nextPlaceId =
@@ -1362,16 +1372,20 @@ export function createAnomalyRouter(
       await db.run(
         `UPDATE anomalies
          SET report_nature = 'signalement',
-             status = $1,
-             lat = $2,
-             lng = $3,
-             place_id = $4,
-             location = $5,
-             notes = $6,
-             assigned_to = $7,
+             week = $1,
+             reported_at = $2,
+             status = $3,
+             lat = $4,
+             lng = $5,
+             place_id = $6,
+             location = $7,
+             notes = $8,
+             assigned_to = $9,
              updated_at = now()
-         WHERE id = $8`,
+         WHERE id = $10`,
         [
+          currentWeek,
+          todayFr,
           nextStatus,
           d.coordinates.lat,
           d.coordinates.lng,
@@ -1390,7 +1404,9 @@ export function createAnomalyRouter(
         fromValue: row.report_nature ?? 'interception',
         toValue: 'signalement',
         comment:
-          'Interception captée sur le terrain (photo AVANT + GPS) → Signalement non traité',
+          row.week !== currentWeek
+            ? `Interception captée sur le terrain (photo AVANT + GPS) → Signalement non traité (${row.week} → ${currentWeek})`
+            : 'Interception captée sur le terrain (photo AVANT + GPS) → Signalement non traité',
       });
 
       await writeAuditLog(db, {
@@ -1402,6 +1418,8 @@ export function createAnomalyRouter(
           lat: d.coordinates.lat,
           lng: d.coordinates.lng,
           location: nextLocation,
+          previousWeek: row.week,
+          week: currentWeek,
         },
         ip: getClientIp(req),
       });

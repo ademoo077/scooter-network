@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   CheckCircle2,
@@ -125,21 +125,44 @@ export const ScooterHistorySection: React.FC<ScooterHistorySectionProps> = ({
   const [mineOnly, setMineOnly] = useState(initialMineOnly);
   const [typeFilter, setTypeFilter] = useState<HistoryTypeFilter>('all');
 
-  const fetchHistory = async () => {
+  const inFlightRef = useRef(false);
+  const lastFetchedFingerprintRef = useRef<string | null>(null);
+
+  const historyFingerprint = useMemo(() => {
+    let treatedCount = 0;
+    let latestUpdate = '';
+    for (const a of anomalies) {
+      if (a.status === 'treated') treatedCount += 1;
+      if (a.updatedAt && a.updatedAt > latestUpdate) {
+        latestUpdate = a.updatedAt;
+      }
+    }
+    return `${anomalies.length}:${treatedCount}:${latestUpdate}`;
+  }, [anomalies]);
+
+  const fetchHistory = useCallback(async (force = false) => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    if (inFlightRef.current) return;
+    if (!force && lastFetchedFingerprintRef.current === historyFingerprint) {
+      return;
+    }
+    inFlightRef.current = true;
     setLoading(true);
     try {
       const res = await api.getTreatmentHistory({ limit: 120 });
       setServerItems(res.history);
+      lastFetchedFingerprintRef.current = historyFingerprint;
     } catch {
       // Offline or unreachable: fallback builder below provides timeline seamlessly
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
-  };
+  }, [historyFingerprint]);
 
   useEffect(() => {
-    void fetchHistory();
-  }, [anomalies]);
+    void fetchHistory(false);
+  }, [fetchHistory]);
 
   const anomalyById = useMemo(() => {
     const map = new Map<string, AnomalyRecord>();
@@ -241,7 +264,7 @@ export const ScooterHistorySection: React.FC<ScooterHistorySectionProps> = ({
 
         <button
           type="button"
-          onClick={() => void fetchHistory()}
+          onClick={() => void fetchHistory(true)}
           disabled={loading}
           className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-bold text-ink hover:bg-canvas-soft cursor-pointer"
         >

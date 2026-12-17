@@ -16,9 +16,12 @@ import { useI18n } from '../i18n';
 import { useVoiceDictation } from '../hooks/useVoiceDictation';
 import { AnomalyRecord } from '../types/anomaly';
 import { api, ApiError, isOfflineNetworkError } from '../utils/api';
-import { dataUrlToBlob, readImageAsCompressedDataUrl } from '../utils/imageUpload';
+import {
+  dataUrlToBlob,
+  extractExifGps,
+  readImageAsCompressedDataUrl,
+} from '../utils/imageUpload';
 import { enqueueOfflineOp } from '../utils/offlineQueue';
-import { getDevicePlatform } from '../utils/platform';
 import {
   ALGIERS_CENTER,
   formatOsmStreet,
@@ -28,13 +31,32 @@ import {
   searchOsmPlaces,
 } from '../utils/osm';
 import { QUICK_TREATMENT_PRESETS } from './scooter/scooterQuickHelpers';
+import { DualPhotoPicker } from './scooter/DualPhotoPicker';
 import { OsMap, OsMapHandle, OsMapMarker, OsmTileLayer } from './OsMap';
 import { AuthImg, Badge, Button, Modal } from './ui';
 
 interface FieldTreatmentModalProps {
   record: AnomalyRecord | null;
+  liveGps?: { lat: number; lng: number } | null;
+  liveGpsAt?: string | null;
+  onRequestLiveGps?: () => Promise<{ lat: number; lng: number } | null>;
   onClose: () => void;
   onSaved?: () => void | Promise<void>;
+}
+
+function haversineMeters(
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number }
+): number {
+  const R = 6371000;
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+  const lat1 = (a.lat * Math.PI) / 180;
+  const lat2 = (b.lat * Math.PI) / 180;
+  const sin1 = Math.sin(dLat / 2);
+  const sin2 = Math.sin(dLng / 2);
+  const h = sin1 * sin1 + Math.cos(lat1) * Math.cos(lat2) * sin2 * sin2;
+  return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 }
 
 const inputClass =
@@ -42,11 +64,16 @@ const inputClass =
 
 export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
   record,
+  liveGps = null,
+  liveGpsAt = null,
+  onRequestLiveGps,
   onClose,
   onSaved,
 }) => {
   const { settings } = useAuth();
   const allowOfflineQueue = settings?.allowOfflineQueue ?? true;
+  const requireAfterPhoto = settings?.requireAfterPhoto ?? true;
+  const requireGpsOnTreatment = settings?.requireGpsOnTreatment ?? false;
   const { lang } = useI18n();
   const isAr = lang === 'ar';
   const mapRef = useRef<OsMapHandle | null>(null);
@@ -182,6 +209,26 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
   };
 
   const handleGeolocation = () => {
+    if (liveGps && isInAlgiers(liveGps)) {
+      mapRef.current?.panTo(liveGps.lat, liveGps.lng, 17);
+      void applyPosition(liveGps.lat, liveGps.lng);
+      const ts = liveGpsAt ? Date.parse(liveGpsAt) : NaN;
+      const ageMs = Number.isFinite(ts) ? Math.max(0, Date.now() - ts) : 60_000;
+      if (ageMs > 20_000 && onRequestLiveGps) {
+        void onRequestLiveGps().then((refined) => {
+          if (
+            refined &&
+            isInAlgiers(refined) &&
+            haversineMeters(liveGps, refined) > 20
+          ) {
+            mapRef.current?.panTo(refined.lat, refined.lng, 17);
+            void applyPosition(refined.lat, refined.lng);
+          }
+        });
+      }
+      return;
+    }
+
     if (!navigator.geolocation) {
       setMapStatus(
         isAr ? 'GPS غير متوفر في هذا الهاتف.' : 'GPS indisponible sur cet appareil.'
@@ -221,7 +268,15 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
     if (!file) return;
     setError(null);
     try {
-      setPhotoAfter(await readImageAsCompressedDataUrl(file));
+      const [compressed, exifGps] = await Promise.all([
+        readImageAsCompressedDataUrl(file),
+        extractExifGps(file),
+      ]);
+      setPhotoAfter(compressed);
+      if (!coordinates && exifGps && isInAlgiers(exifGps)) {
+        mapRef.current?.panTo(exifGps.lat, exifGps.lng, 17);
+        void applyPosition(exifGps.lat, exifGps.lng);
+      }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Impossible de lire la photo.'
@@ -232,7 +287,12 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
   const save = async (markTreated: boolean) => {
     setBusy(true);
     setError(null);
-    if (markTreated && !photoAfter) {
+    const hasExistingAfter = Boolean(
+      photoAfter ||
+        record.photoAfter ||
+        (record.photosApres && record.photosApres.length > 0)
+    );
+    if (markTreated && requireAfterPhoto && !hasExistingAfter) {
       setError(
         isAr
           ? 'يرجى التقاط صورة "بعد" قبل إنهاء المهمة.'
@@ -242,14 +302,28 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
       return;
     }
 
+    const fallbackLiveGps = liveGps && isInAlgiers(liveGps) ? liveGps : undefined;
+    const effectiveCoords = coordinates ?? record.coordinates ?? fallbackLiveGps;
+    if (markTreated && requireGpsOnTreatment && !effectiveCoords) {
+      setError(
+        isAr
+          ? 'تفرض الإدارة تفعيل موقع GPS لإتمام هذه المعالجة.'
+          : 'L’administration exige une position GPS active pour valider ce traitement.'
+      );
+      setBusy(false);
+      return;
+    }
+
     const patch: Parameters<typeof api.patchAnomaly>[1] = {};
     const trimmedStreet = street.trim().slice(0, 240);
-    if (coordinates) {
-      patch.coordinates = coordinates;
-      patch.placeId = placeId;
+    const patchCoords = coordinates ?? (!record.coordinates ? fallbackLiveGps : undefined);
+    if (patchCoords) {
+      patch.coordinates = patchCoords;
+      patch.placeId =
+        placeId ?? `osm:${patchCoords.lat.toFixed(6)},${patchCoords.lng.toFixed(6)}`;
       patch.location =
         trimmedStreet ||
-        `Position GPS (${coordinates.lat.toFixed(5)}, ${coordinates.lng.toFixed(5)})`;
+        `Position GPS (${patchCoords.lat.toFixed(5)}, ${patchCoords.lng.toFixed(5)})`;
     } else if (trimmedStreet && trimmedStreet !== record.location) {
       patch.location = trimmedStreet;
     }
@@ -411,7 +485,15 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
                   <span className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald text-xs font-extrabold text-white">
                     1
                   </span>
-                  <span>{isAr ? 'التقط صورة بعد التنظيف' : 'Photo APRÈS nettoyage'}</span>
+                  <span>
+                    {requireAfterPhoto
+                      ? isAr
+                        ? 'التقط صورة بعد التنظيف'
+                        : 'Photo APRÈS nettoyage'
+                      : isAr
+                        ? 'صورة بعد (اختياري)'
+                        : 'Photo APRÈS (facultative)'}
+                  </span>
                 </div>
                 {photoAfter && (
                   <span className="text-xs font-bold text-emerald">
@@ -439,28 +521,22 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
                 </div>
               )}
 
-              <label className="flex min-h-14 w-full cursor-pointer items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed border-emerald/50 bg-surface px-4 text-sm font-extrabold text-emerald hover:bg-emerald/10">
-                <Camera className="h-5 w-5" strokeWidth={2} />
-                <span>
-                  {photoAfter
-                    ? isAr
-                      ? 'تغيير الصورة'
-                      : 'Reprendre la photo APRÈS'
-                    : isAr
-                      ? 'افتح الكاميرا (صورة بعد)'
-                      : 'Prendre la photo APRÈS'}
-                </span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture={getDevicePlatform().isIOS ? undefined : 'environment'}
-                  className="hidden"
-                  onChange={(e) => {
-                    void handlePhotoChange(e.target.files?.[0]);
-                    e.target.value = '';
-                  }}
-                />
-              </label>
+              <DualPhotoPicker
+                hasPhoto={Boolean(photoAfter)}
+                variant="emerald"
+                readyText={
+                  isAr
+                    ? 'الصورة جاهزة ✓'
+                    : 'Photo APRÈS prête ✓ (appuyer pour remplacer)'
+                }
+                cameraLabel={
+                  isAr ? 'كاميرا مباشرة' : 'Prendre une photo'
+                }
+                galleryLabel={
+                  isAr ? 'من الهاتف' : 'Choisir dans le téléphone'
+                }
+                onFileSelected={(file) => handlePhotoChange(file)}
+              />
             </div>
 
             {/* Step 3: 1-Tap Quick Messages + Optional Voice */}
@@ -547,11 +623,15 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
                 </span>
                 <span>{isAr ? 'الموقع والشارع' : 'Position GPS & Rue'}</span>
               </div>
-              {coordinates && (
+              {coordinates || (liveGps && isInAlgiers(liveGps)) ? (
                 <span className="text-xs font-bold text-emerald">
                   {isAr ? 'GPS جاهز ✓' : 'GPS OK ✓'}
                 </span>
-              )}
+              ) : requireGpsOnTreatment ? (
+                <span className="text-xs font-bold text-amber">
+                  {isAr ? 'GPS إجباري' : 'GPS requis'}
+                </span>
+              ) : null}
             </div>
 
             <button

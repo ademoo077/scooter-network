@@ -77,7 +77,7 @@ import {
   readImageAsCompressedDataUrl,
 } from '../utils/imageUpload';
 import { enqueueOfflineOp, useOfflineQueue } from '../utils/offlineQueue';
-import { buildDirectionsUrl, getDevicePlatform } from '../utils/platform';
+import { buildDirectionsUrl } from '../utils/platform';
 import {
   formatOsmStreet,
   isInAlgiers,
@@ -88,6 +88,7 @@ import { AnomalyLocationPicker } from './AnomalyLocationPicker';
 import { BeforeAfterSlider } from './BeforeAfterSlider';
 import { FieldTreatmentModal } from './FieldTreatmentModal';
 import { ScooterLogo } from './ScooterLogo';
+import { DualPhotoPicker } from './scooter/DualPhotoPicker';
 import { ScooterGuideModal } from './scooter/ScooterGuideModal';
 import { ScooterHistorySection } from './scooter/ScooterHistorySection';
 import { ScooterMobileMap } from './scooter/ScooterMobileMap';
@@ -246,6 +247,8 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     onTabChange?.(next);
   };
 
+  const currentCalendarWeek = getCurrentWeekId();
+  const [weekScope, setWeekScope] = useState<'current' | 'all'>('current');
   const [search, setSearch] = useState('');
   const [communeFilter, setCommuneFilter] = useState<string>('all');
   const [natureFilter, setNatureFilter] = useState<'all' | ReportNature>('all');
@@ -444,6 +447,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
   const [createGpsBusy, setCreateGpsBusy] = useState(false);
   const [createGpsStatus, setCreateGpsStatus] = useState<string | null>(null);
   const [beforePreview, setBeforePreview] = useState<string | null>(null);
+  const [createOrigin, setCreateOrigin] = useState<AnomalyOrigin>('reseaux_sociaux');
   const [sourcePageId, setSourcePageId] = useState('');
   const [sourceUrl, setSourceUrl] = useState('');
   const [createBusy, setCreateBusy] = useState(false);
@@ -525,7 +529,10 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     );
   }, [circId]);
 
-  const handleDomainChange = (nextDomainOrder: number) => {
+  const handleDomainChange = (
+    nextDomainOrder: number,
+    overrideCircId?: CirconscriptionId
+  ) => {
     const next =
       domains.find((d) => d.ordre === nextDomainOrder) ?? selectedDomain;
     if (!next) return;
@@ -534,7 +541,9 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     setPriority(
       getSuggestedPriorityForDomain(next.groupeOrdre, next.macroType, next.ordre)
     );
-    setEpic(resolveEpicForDomainAndCirc(next.suggestedEpic, circId));
+    setEpic(
+      resolveEpicForDomainAndCirc(next.suggestedEpic, overrideCircId ?? circId)
+    );
   };
 
   const selectedAnomaly = useMemo(
@@ -615,9 +624,14 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'fr'));
   }, [scope, anomalies]);
 
+  const scopedAnomalies = useMemo(() => {
+    if (weekScope === 'all') return anomalies;
+    return anomalies.filter((a) => a.week === currentCalendarWeek);
+  }, [anomalies, weekScope, currentCalendarWeek]);
+
   const perimeterStats = useMemo(() => {
     return availableCommunes.map((com) => {
-      const items = anomalies.filter((a) => a.commune === com);
+      const items = scopedAnomalies.filter((a) => a.commune === com);
       const interceptions = items.filter(
         (a) =>
           (a.reportNature ?? 'signalement') === 'interception' &&
@@ -633,27 +647,27 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
       const rate = total > 0 ? Math.round((treated / total) * 100) : 100;
       return { commune: com, total, interceptions, ready, treated, rate };
     });
-  }, [availableCommunes, anomalies]);
+  }, [availableCommunes, scopedAnomalies]);
 
   const counts = useMemo(() => {
-    const total = anomalies.length;
-    const todoList = anomalies.filter((a) => a.status !== 'treated');
+    const total = scopedAnomalies.length;
+    const todoList = scopedAnomalies.filter((a) => a.status !== 'treated');
     const todo = todoList.length;
     const interceptions = todoList.filter(
       (a) => (a.reportNature ?? 'signalement') === 'interception'
     ).length;
     const readyTodo = todo - interceptions;
-    const treatedList = anomalies.filter((a) => a.status === 'treated');
+    const treatedList = scopedAnomalies.filter((a) => a.status === 'treated');
     const treated = treatedList.length;
     const myTreated = treatedList.filter(
       (a) => a.treatedBy === user?.id || a.createdBy === user?.id
     ).length;
     const rate = total > 0 ? Math.round((treated / total) * 100) : 0;
     return { total, todo, interceptions, readyTodo, treated, myTreated, rate };
-  }, [anomalies, user?.id]);
+  }, [scopedAnomalies, user?.id]);
 
   useEffect(() => {
-    if (stageAutoPickedRef.current || anomalies.length === 0) return;
+    if (stageAutoPickedRef.current || scopedAnomalies.length === 0) return;
     stageAutoPickedRef.current = true;
     if (counts.readyTodo > 0) {
       setStage('reported');
@@ -662,14 +676,19 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     } else if (counts.treated > 0) {
       setStage('treated');
     }
-  }, [anomalies.length, counts.readyTodo, counts.interceptions, counts.treated]);
+  }, [
+    scopedAnomalies.length,
+    counts.readyTodo,
+    counts.interceptions,
+    counts.treated,
+  ]);
 
   const effectiveStage: ScooterStage =
     tab === 'mine' && stage !== 'history' ? 'treated' : stage;
 
   const visibleAnomalies = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const filtered = anomalies.filter((a) => {
+    const filtered = scopedAnomalies.filter((a) => {
       if (communeFilter !== 'all' && a.commune !== communeFilter) return false;
 
       if (tab === 'todo' || tab === 'mine') {
@@ -734,7 +753,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     });
     return sorted;
   }, [
-    anomalies,
+    scopedAnomalies,
     communeFilter,
     tab,
     effectiveStage,
@@ -822,7 +841,35 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     }
   };
 
+  const getFreshLiveGps = (): { lat: number; lng: number; ageMs: number } | null => {
+    const lat = deviceTelemetry.lat ?? userGps?.lat ?? null;
+    const lng = deviceTelemetry.lng ?? userGps?.lng ?? null;
+    if (lat === null || lng === null) return null;
+    const ts = deviceTelemetry.lastGpsAt
+      ? Date.parse(deviceTelemetry.lastGpsAt)
+      : NaN;
+    const ageMs = Number.isFinite(ts) ? Math.max(0, Date.now() - ts) : 60_000;
+    return { lat, lng, ageMs };
+  };
+
   const locateForCreate = () => {
+    const live = getFreshLiveGps();
+    if (live && isInAlgiers(live)) {
+      void applyDetectedCoordinates(live.lat, live.lng);
+      if (live.ageMs > 20_000) {
+        void deviceTelemetry.requestGpsNow().then((refined) => {
+          if (
+            refined &&
+            isInAlgiers(refined) &&
+            haversineMeters(live, refined) > 20
+          ) {
+            void applyDetectedCoordinates(refined.lat, refined.lng);
+          }
+        });
+      }
+      return;
+    }
+
     if (!navigator.geolocation) {
       setCreateGpsStatus('Géolocalisation indisponible sur cet appareil.');
       return;
@@ -847,12 +894,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     );
   };
 
-  const handleBeforeFileChange = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const handleBeforeFileSelected = async (file: File) => {
     try {
       const [compressed, exifGps] = await Promise.all([
         readImageAsCompressedDataUrl(file, 1280, 0.82),
@@ -872,12 +914,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     }
   };
 
-  const handleAfterFileChange = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const handleAfterFileSelected = async (file: File) => {
     try {
       const compressed = await readImageAsCompressedDataUrl(file, 1280, 0.82);
       setActionMsg(null);
@@ -892,12 +929,26 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     }
   };
 
-  const resetCreateForm = () => {
+  const activeCalendarWeek = currentCalendarWeek;
+  const hasSocialMeta = Boolean(sourcePageId) || Boolean(sourceUrl.trim());
+  const effectiveCreateOrigin: AnomalyOrigin =
+    createOrigin === 'reseaux_sociaux' || hasSocialMeta
+      ? 'reseaux_sociaux'
+      : 'terrain';
+  const predictedReportNature: ReportNature =
+    effectiveCreateOrigin === 'terrain'
+      ? 'signalement'
+      : beforePreview && coords
+        ? 'signalement'
+        : 'interception';
+
+  const resetCreateForm = (targetCircId?: CirconscriptionId) => {
     setLocation('');
     setNotes('');
     setCoords(undefined);
     setPlaceId(undefined);
     setBeforePreview(null);
+    setCreateOrigin('reseaux_sociaux');
     setSourcePageId('');
     setSourceUrl('');
     setShowMapPicker(false);
@@ -907,7 +958,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     setCreateStep(1);
     setShowAllDomains(false);
     setShowSocialDetails(false);
-    handleDomainChange(1);
+    handleDomainChange(1, targetCircId);
   };
 
   const openCreateSheet = () => {
@@ -937,8 +988,9 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
       return;
     }
 
+    const currentWeekId = getCurrentWeekId();
     const payload = {
-      week: selectedWeek || getCurrentWeekId(),
+      week: currentWeekId,
       reportedAt: formatTodayFr(),
       circonscription: circId,
       commune,
@@ -952,12 +1004,23 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
       epic,
       status: 'untreated' as const,
       location: location.trim(),
-      notes: notes.trim() || 'Signalement réseaux sociaux scooter.',
+      notes:
+        notes.trim() ||
+        (effectiveCreateOrigin === 'reseaux_sociaux'
+          ? 'Signalement réseaux sociaux scooter.'
+          : 'Constat terrain scooter.'),
       coordinates: coords,
       placeId,
-      origin: 'reseaux_sociaux' as AnomalyOrigin,
-      sourcePageId: sourcePageId || undefined,
-      sourceUrl: sourceUrl.trim() || undefined,
+      origin: effectiveCreateOrigin,
+      reportNature: predictedReportNature,
+      sourcePageId:
+        effectiveCreateOrigin === 'reseaux_sociaux'
+          ? sourcePageId || undefined
+          : undefined,
+      sourceUrl:
+        effectiveCreateOrigin === 'reseaux_sociaux'
+          ? sourceUrl.trim() || undefined
+          : undefined,
       photoBefore: beforePreview || undefined,
       confirmDuplicate,
     };
@@ -975,7 +1038,9 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
         setShowCreate(false);
         resetCreateForm();
         setActionMsg(
-          'Signalement enregistré hors ligne. Synchronisation automatique dès le retour réseau.'
+          predictedReportNature === 'interception'
+            ? `Interception enregistrée hors ligne (${currentWeekId}). Synchronisation automatique dès le retour réseau.`
+            : `Signalement enregistré hors ligne (${currentWeekId}). Synchronisation automatique dès le retour réseau.`
         );
         return;
       }
@@ -984,7 +1049,11 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
       await onRefresh();
       setShowCreate(false);
       resetCreateForm();
-      setActionMsg('Signalement enregistré et transmis à votre secteur.');
+      setActionMsg(
+        predictedReportNature === 'interception'
+          ? `Interception enregistrée dans « À capter » (${currentWeekId}).`
+          : `Signalement enregistré dans « Signalés » (${currentWeekId}) et transmis à votre secteur.`
+      );
     } catch (err) {
       if (
         err instanceof ApiError &&
@@ -1032,6 +1101,23 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
   };
 
   const locateForQualify = () => {
+    const live = getFreshLiveGps();
+    if (live && isInAlgiers(live)) {
+      void applyQualifyCoordinates(live.lat, live.lng);
+      if (live.ageMs > 20_000) {
+        void deviceTelemetry.requestGpsNow().then((refined) => {
+          if (
+            refined &&
+            isInAlgiers(refined) &&
+            haversineMeters(live, refined) > 20
+          ) {
+            void applyQualifyCoordinates(refined.lat, refined.lng);
+          }
+        });
+      }
+      return;
+    }
+
     if (!navigator.geolocation) {
       setQualifyGpsStatus('Géolocalisation indisponible sur cet appareil.');
       return;
@@ -1056,12 +1142,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     );
   };
 
-  const handleQualifyBeforeFileChange = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const handleQualifyBeforeFileSelected = async (file: File) => {
     try {
       const [compressed, exifGps] = await Promise.all([
         readImageAsCompressedDataUrl(file, 1280, 0.82),
@@ -1145,7 +1226,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
       await onRefresh();
       setQualifyBeforePreview(null);
       setActionMsg(
-        'Interception captée et enregistrée comme Signalement non traité ! Vous pouvez maintenant ajouter la photo APRÈS pour traiter.'
+        `Interception captée et classée en Signalement (${getCurrentWeekId()}) ! Vous pouvez maintenant ajouter la photo APRÈS pour traiter.`
       );
     } catch (err) {
       if (isOfflineNetworkError(err) && allowOfflineQueue) {
@@ -1472,7 +1553,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
         />
       ) : tab === 'map' ? (
         <ScooterMobileMap
-          anomalies={anomalies}
+          anomalies={scopedAnomalies}
           availableCommunes={availableCommunes}
           userGps={
             deviceTelemetry.lat !== null && deviceTelemetry.lng !== null
@@ -1502,14 +1583,32 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
             await onRefresh();
           }}
           onOpenNewWithLocation={(prefill) => {
-            if (
+            const targetCirc =
               prefill.circonscription &&
               allowedCircs.some((c) => c.id === prefill.circonscription)
-            ) {
-              setCircId(prefill.circonscription);
+                ? prefill.circonscription
+                : undefined;
+            resetCreateForm(targetCirc);
+            if (targetCirc) {
+              setCircId(targetCirc);
             }
-            if (prefill.commune && allowedCommunes.includes(prefill.commune)) {
+            const targetCircObj = CIRCONSCRIPTIONS.find(
+              (c) => c.id === (targetCirc ?? circId)
+            );
+            const targetAllowedCommunes = targetCircObj
+              ? !scope || scope.all
+                ? targetCircObj.communes
+                : targetCircObj.communes.filter((com) =>
+                    scope.communes.includes(com)
+                  )
+              : allowedCommunes;
+            if (
+              prefill.commune &&
+              targetAllowedCommunes.includes(prefill.commune)
+            ) {
               setCommune(prefill.commune);
+            } else if (targetCirc && targetAllowedCommunes.length > 0) {
+              setCommune(targetAllowedCommunes[0]);
             }
             if (prefill.location) setLocation(prefill.location);
             if (prefill.coordinates) {
@@ -1523,7 +1622,6 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   : `GPS ${prefill.coordinates.lat.toFixed(5)}, ${prefill.coordinates.lng.toFixed(5)}`
               );
             }
-            setCreateStep(1);
             setShowCreate(true);
           }}
         />
@@ -1603,7 +1701,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
 
           {/* Organized 4-Stage Field Workflow Cards */}
           <section className="ui-card p-3.5 sm:p-4 space-y-3">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="relative flex h-11 w-11 shrink-0 items-center justify-center">
                   <svg className="h-11 w-11 -rotate-90" viewBox="0 0 44 44">
@@ -1645,6 +1743,41 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                       : `${counts.todo} à faire · ${counts.treated} traités · ${scope?.communes.length || 0} com.`}
                   </div>
                 </div>
+              </div>
+
+              <div
+                role="group"
+                aria-label={
+                  isAr ? 'تصفية حسب الأسبوع' : 'Filtrer par semaine'
+                }
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-line bg-canvas-soft p-1"
+              >
+                <button
+                  type="button"
+                  onClick={() => setWeekScope('current')}
+                  className={`min-h-9 rounded-lg px-2.5 text-xs font-extrabold transition cursor-pointer ${
+                    weekScope === 'current'
+                      ? 'bg-primary text-white shadow-2xs'
+                      : 'text-muted hover:text-ink'
+                  }`}
+                >
+                  {isAr
+                    ? `أسبوع ${currentCalendarWeek}`
+                    : `Semaine ${currentCalendarWeek}`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWeekScope('all')}
+                  className={`min-h-9 rounded-lg px-2.5 text-xs font-extrabold transition cursor-pointer ${
+                    weekScope === 'all'
+                      ? 'bg-primary text-white shadow-2xs'
+                      : 'text-muted hover:text-ink'
+                  }`}
+                >
+                  {isAr
+                    ? `الكل (${anomalies.length})`
+                    : `Tout (${anomalies.length})`}
+                </button>
               </div>
             </div>
 
@@ -2357,8 +2490,8 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
               onOpenAnomaly={(id) => setSelectedId(id)}
             />
           ) : visibleAnomalies.length === 0 ? (
-            <div className="ui-card p-8 text-center">
-              <CheckCircle2 className="mx-auto mb-2 h-10 w-10 text-emerald" />
+            <div className="ui-card p-8 text-center space-y-3">
+              <CheckCircle2 className="mx-auto h-10 w-10 text-emerald" />
               <p className="text-base font-bold text-ink">
                 {effectiveStage === 'captured'
                   ? isAr
@@ -2374,6 +2507,17 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                         : 'Aucun point traité pour ce filtre.'
                       : t('noAnomalies')}
               </p>
+              {weekScope === 'current' && anomalies.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setWeekScope('all')}
+                  className="inline-flex min-h-11 items-center justify-center rounded-xl border border-primary/30 bg-primary/8 px-4 text-xs font-extrabold text-primary hover:bg-primary/14 cursor-pointer"
+                >
+                  {isAr
+                    ? `عرض كل الأسابيع (${anomalies.length})`
+                    : `Voir toutes les semaines (${anomalies.length})`}
+                </button>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -2692,14 +2836,19 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
               <div className="mx-auto h-1.5 w-10 rounded-full bg-line sm:hidden" />
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <h3 className="font-display text-base font-extrabold text-ink">
-                    {isAr ? 'تبليغ جديد (دراجة)' : 'Nouveau signalement scooter'}
-                  </h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-display text-base font-extrabold text-ink">
+                      {isAr ? 'تبليغ جديد (دراجة)' : 'Nouveau signalement scooter'}
+                    </h3>
+                    <span className="font-mono-tabular rounded-lg border border-primary/25 bg-primary/10 px-2 py-0.5 text-[11px] font-extrabold text-primary">
+                      {activeCalendarWeek}
+                    </span>
+                  </div>
                   <p className="text-xs text-muted">
                     {createStep === 1
                       ? isAr
-                        ? 'الخطوة 1 من 2 · الصورة والموقع'
-                        : 'Étape 1 sur 2 · Photo & Lieu'
+                        ? 'الخطوة 1 من 2 · الأصل والصورة والموقع'
+                        : 'Étape 1 sur 2 · Origine, Photo & Lieu'
                       : isAr
                         ? 'الخطوة 2 من 2 · نوع المشكل والإرسال'
                         : 'Étape 2 sur 2 · Type de problème & Envoi'}
@@ -2768,38 +2917,177 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 </div>
               )}
 
-              {/* Origin (Réseaux sociaux uniquement) */}
-              <div className="flex min-h-10 items-center justify-center gap-2 rounded-xl bg-canvas-soft px-3 text-xs font-bold text-primary">
-                <Share2 className="h-4 w-4" />
-                <span>{t('socialCapture')}</span>
+              {/* Explicit Origin Switcher: Réseaux sociaux (défaut) vs Constat terrain */}
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCreateOrigin('reseaux_sociaux');
+                      setCreateStep(1);
+                    }}
+                    className={`flex min-h-13 items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-extrabold transition cursor-pointer ${
+                      effectiveCreateOrigin === 'reseaux_sociaux'
+                        ? 'border-amber bg-amber/12 text-amber ring-2 ring-amber/25'
+                        : 'border-line bg-canvas-soft text-muted hover:text-ink'
+                    }`}
+                  >
+                    <Share2 className="h-4 w-4 shrink-0" />
+                    <span>{t('socialCapture')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCreateOrigin('terrain');
+                      setSourcePageId('');
+                      setSourceUrl('');
+                    }}
+                    className={`flex min-h-13 items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-extrabold transition cursor-pointer ${
+                      effectiveCreateOrigin === 'terrain'
+                        ? 'border-emerald bg-emerald/12 text-emerald ring-2 ring-emerald/25'
+                        : 'border-line bg-canvas-soft text-muted hover:text-ink'
+                    }`}
+                  >
+                    <Compass className="h-4 w-4 shrink-0" />
+                    <span>{t('terrainCapture')}</span>
+                  </button>
+                </div>
+
+                {/* Live Categorization Preview */}
+                <div
+                  className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-[11px] font-semibold ${
+                    predictedReportNature === 'interception'
+                      ? 'border-amber/40 bg-amber/10 text-amber'
+                      : 'border-emerald/35 bg-emerald/10 text-emerald'
+                  }`}
+                >
+                  <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    {predictedReportNature === 'interception'
+                      ? isAr
+                        ? `سيتم التسجيل كـ «اعتراض» (${activeCalendarWeek}) — أضف صورة قبل + GPS لتحويله إلى بلاغ.`
+                        : `Classé en Interception (« À capter », ${activeCalendarWeek}) — ajoutez Photo AVANT + GPS pour enregistrer directement en Signalement.`
+                      : effectiveCreateOrigin === 'terrain'
+                        ? isAr
+                          ? `سيتم التسجيل كـ «بلاغ ميداني» مباشر (${activeCalendarWeek}).`
+                          : `Classé en Signalement terrain (${activeCalendarWeek}) — prêt pour suivi et clôture.`
+                        : isAr
+                          ? `سيتم التسجيل كـ «بلاغ شبكات التواصل» جاهز (${activeCalendarWeek}).`
+                          : `Classé en Signalement réseaux sociaux prêt (${activeCalendarWeek}) — Photo AVANT + GPS fournis.`}
+                  </span>
+                </div>
               </div>
 
               {createStep === 1 ? (
                 <>
-                  {/* Big Camera Photo AVANT + Auto EXIF GPS */}
+                  {effectiveCreateOrigin === 'reseaux_sociaux' && (
+                    <div className="space-y-2.5 rounded-2xl border border-amber/35 bg-amber/6 p-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="scooter-create-source-url"
+                          className="inline-flex items-center gap-1.5 text-xs font-extrabold text-ink"
+                        >
+                          <Share2 className="h-3.5 w-3.5 text-amber" />
+                          <span>
+                            1.{' '}
+                            {isAr
+                              ? 'رابط المنشور (شبكات التواصل)'
+                              : 'Lien de la publication'}
+                          </span>
+                        </label>
+                        <span className="text-[11px] font-semibold text-amber">
+                          {isAr ? 'أولاً' : 'En premier'}
+                        </span>
+                      </div>
+
+                      <input
+                        id="scooter-create-source-url"
+                        type="url"
+                        placeholder="https://facebook.com/... / https://..."
+                        value={sourceUrl}
+                        onChange={(e) => setSourceUrl(e.target.value)}
+                        className="w-full min-h-12 rounded-xl border border-line bg-surface px-3.5 text-sm text-ink placeholder:text-muted/70 focus:border-amber focus:outline-none"
+                      />
+
+                      <div>
+                        <label
+                          htmlFor="scooter-create-source-page"
+                          className="mb-1 block text-xs font-bold text-ink"
+                        >
+                          {isAr
+                            ? 'الصفحة المتابعة (اختياري)'
+                            : 'Page suivie (optionnel)'}
+                        </label>
+                        <select
+                          id="scooter-create-source-page"
+                          value={sourcePageId}
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            setSourcePageId(nextId);
+                            const chosen = socialPages.find(
+                              (p) => p.id === nextId
+                            );
+                            if (chosen) {
+                              if (
+                                chosen.circonscription &&
+                                allowedCircs.some(
+                                  (c) => c.id === chosen.circonscription
+                                )
+                              ) {
+                                setCircId(chosen.circonscription);
+                              }
+                              if (
+                                chosen.commune &&
+                                (!scope ||
+                                  scope.all ||
+                                  scope.communes.includes(chosen.commune))
+                              ) {
+                                setCommune(chosen.commune);
+                              }
+                              if (!sourceUrl.trim() && chosen.pageUrl) {
+                                setSourceUrl(chosen.pageUrl);
+                              }
+                            }
+                          }}
+                          className="w-full min-h-12 rounded-xl border border-line bg-surface px-3 text-sm text-ink"
+                        >
+                          <option value="">
+                            {isAr
+                              ? '-- اختيار صفحة (اختياري) --'
+                              : '-- Page source (optionnel) --'}
+                          </option>
+                          {socialPages.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} ({p.commune || 'Wilaya'})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Dual Photo AVANT (Caméra + Galerie téléphone) + Auto EXIF GPS */}
                   <div>
                     <label className="mb-1.5 block text-xs font-extrabold text-ink">
-                      1. {t('photoBefore')}
+                      {effectiveCreateOrigin === 'reseaux_sociaux' ? '2.' : '1.'}{' '}
+                      {t('photoBefore')}
                     </label>
-                    <label className="flex min-h-16 cursor-pointer items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed border-emerald/45 bg-emerald/8 px-4 py-3 text-sm font-extrabold text-emerald hover:bg-emerald/12">
-                      <Camera className="h-6 w-6" />
-                      <span>
-                        {beforePreview
-                          ? isAr
-                            ? 'تم التقاط الصورة (اضغط للتغيير)'
-                            : 'Photo prête ✓ (appuyer pour changer)'
-                          : isAr
-                            ? 'افتح الكاميرا لأخذ صورة'
-                            : 'Prendre une photo avec la caméra'}
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        capture={getDevicePlatform().isIOS ? undefined : 'environment'}
-                        onChange={(e) => void handleBeforeFileChange(e)}
-                        className="hidden"
-                      />
-                    </label>
+                    <DualPhotoPicker
+                      hasPhoto={Boolean(beforePreview)}
+                      variant="emerald"
+                      readyText={
+                        isAr
+                          ? 'تم تجهيز الصورة ✓ (اضغط لتغييرها)'
+                          : 'Photo prête ✓ (choisissez une source pour remplacer)'
+                      }
+                      cameraLabel={
+                        isAr ? 'التقاط بالكاميرا' : 'Prendre une photo'
+                      }
+                      galleryLabel={
+                        isAr ? 'اختيار من الهاتف' : 'Choisir dans le téléphone'
+                      }
+                      onFileSelected={(file) => handleBeforeFileSelected(file)}
+                    />
                     {beforePreview && (
                       <div className="relative mt-2">
                         <AuthImg
@@ -2824,7 +3112,8 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   <div className="space-y-2.5 rounded-2xl border border-line bg-canvas-soft p-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-extrabold text-ink">
-                        2. {isAr ? 'أين يوجد المشكل؟' : 'Où est le problème ?'}
+                        {effectiveCreateOrigin === 'reseaux_sociaux' ? '3.' : '2.'}{' '}
+                        {isAr ? 'أين يوجد المشكل؟' : 'Où est le problème ?'}
                       </span>
                       <button
                         type="button"
@@ -3132,7 +3421,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     )}
                   </div>
 
-                  {/* Optional Social Link & Voice Note */}
+                  {/* Optional Voice Note */}
                   <div className="rounded-2xl border border-line bg-canvas-soft overflow-hidden">
                     <button
                       type="button"
@@ -3141,8 +3430,8 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     >
                       <span>
                         {isAr
-                          ? 'إضافة رابط صفحة أو ملاحظة (اختياري)'
-                          : 'Lien réseau social & note (optionnel)'}
+                          ? 'إضافة ملاحظة قصيرة (اختياري)'
+                          : 'Note terrain (optionnel)'}
                       </span>
                       <ChevronDown
                         className={`h-4 w-4 text-muted transition-transform ${
@@ -3153,38 +3442,6 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
 
                     {showSocialDetails && (
                       <div className="space-y-2.5 border-t border-line p-3.5">
-                        <div className="grid gap-2.5 sm:grid-cols-2">
-                          <div>
-                            <label className="mb-1 block text-xs font-bold text-ink">
-                              Page suivie
-                            </label>
-                            <select
-                              value={sourcePageId}
-                              onChange={(e) => setSourcePageId(e.target.value)}
-                              className="w-full min-h-12 rounded-xl border border-line bg-surface px-3 text-sm text-ink"
-                            >
-                              <option value="">-- Page source --</option>
-                              {socialPages.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.name} ({p.commune || 'Wilaya'})
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <div>
-                            <label className="mb-1 block text-xs font-bold text-ink">
-                              Lien publication
-                            </label>
-                            <input
-                              type="url"
-                              placeholder="https://..."
-                              value={sourceUrl}
-                              onChange={(e) => setSourceUrl(e.target.value)}
-                              className="w-full min-h-12 rounded-xl border border-line bg-surface px-3 text-sm text-ink"
-                            />
-                          </div>
-                        </div>
-
                         <div>
                           <div className="mb-1 flex items-center justify-between gap-2">
                             <label className="text-xs font-bold text-ink">
@@ -3281,7 +3538,11 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     type="button"
                     disabled={createBusy}
                     onClick={() => void submitNewAnomaly(false)}
-                    className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald px-4 text-sm font-extrabold text-white shadow-sm hover:brightness-110 disabled:opacity-50 cursor-pointer"
+                    className={`flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold text-white shadow-sm hover:brightness-110 disabled:opacity-50 cursor-pointer ${
+                      predictedReportNature === 'interception'
+                        ? 'bg-amber'
+                        : 'bg-emerald'
+                    }`}
                   >
                     {createBusy ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -3291,9 +3552,13 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     <span>
                       {createBusy
                         ? t('loading')
-                        : isAr
-                          ? 'إرسال التبليغ ✓'
-                          : 'Envoyer le signalement ✓'}
+                        : predictedReportNature === 'interception'
+                          ? isAr
+                            ? 'تسجيل الاعتراض ✓'
+                            : 'Enregistrer l’interception ✓'
+                          : isAr
+                            ? 'إرسال البلاغ ✓'
+                            : 'Envoyer le signalement ✓'}
                     </span>
                   </button>
                 </div>
@@ -3547,22 +3812,25 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     </p>
                   </div>
 
-                  {/* Step 1A: Photo AVANT */}
-                  <label className="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-amber/50 bg-surface px-3 py-2.5 text-xs font-bold text-amber hover:bg-amber/10">
-                    <Camera className="h-4 w-4" />
-                    <span>
-                      {qualifyBeforePreview || selectedBeforeUrl
-                        ? 'Photo AVANT capturée (appuyer pour changer)'
-                        : '1. Prendre la photo AVANT (+ GPS EXIF auto)'}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      capture={getDevicePlatform().isIOS ? undefined : 'environment'}
-                      onChange={(e) => void handleQualifyBeforeFileChange(e)}
-                      className="hidden"
-                    />
-                  </label>
+                  {/* Step 1A: Photo AVANT (Caméra + Galerie téléphone) */}
+                  <DualPhotoPicker
+                    hasPhoto={Boolean(qualifyBeforePreview || selectedBeforeUrl)}
+                    variant="amber"
+                    readyText={
+                      isAr
+                        ? 'تم تجهيز صورة قبل ✓'
+                        : 'Photo AVANT capturée ✓ (appuyer pour remplacer)'
+                    }
+                    cameraLabel={
+                      isAr ? '1. التقط صورة قبل' : '1. Prendre photo AVANT'
+                    }
+                    galleryLabel={
+                      isAr ? 'اختيار من الهاتف' : 'Choisir dans le téléphone'
+                    }
+                    onFileSelected={(file) =>
+                      handleQualifyBeforeFileSelected(file)
+                    }
+                  />
 
                   {/* Step 1B: GPS + Adresse */}
                   <div className="space-y-2 rounded-xl border border-line bg-surface p-3">
@@ -3709,21 +3977,22 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     </p>
                   </div>
 
-                  <label className="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-emerald/45 bg-surface px-3 py-2 text-xs font-bold text-emerald hover:bg-emerald/10">
-                    <Camera className="h-4 w-4" />
-                    <span>
-                      {afterPreview
-                        ? 'Photo APRÈS sélectionnée (appuyer pour changer)'
-                        : 'Capturer / Joindre la photo APRÈS'}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      capture={getDevicePlatform().isIOS ? undefined : 'environment'}
-                      onChange={(e) => void handleAfterFileChange(e)}
-                      className="hidden"
-                    />
-                  </label>
+                  <DualPhotoPicker
+                    hasPhoto={Boolean(afterPreview)}
+                    variant="emerald"
+                    readyText={
+                      isAr
+                        ? 'تم اختيار صورة بعد ✓'
+                        : 'Photo APRÈS sélectionnée ✓ (appuyer pour changer)'
+                    }
+                    cameraLabel={
+                      isAr ? 'التقاط بالكاميرا' : 'Prendre photo APRÈS'
+                    }
+                    galleryLabel={
+                      isAr ? 'اختيار من الهاتف' : 'Choisir dans le téléphone'
+                    }
+                    onFileSelected={(file) => handleAfterFileSelected(file)}
+                  />
 
                   {afterPreview && (
                     <button
@@ -3892,6 +4161,13 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
 
       <FieldTreatmentModal
         record={expertTreatmentRecord}
+        liveGps={
+          deviceTelemetry.lat !== null && deviceTelemetry.lng !== null
+            ? { lat: deviceTelemetry.lat, lng: deviceTelemetry.lng }
+            : userGps
+        }
+        liveGpsAt={deviceTelemetry.lastGpsAt}
+        onRequestLiveGps={() => deviceTelemetry.requestGpsNow()}
         onClose={() => setExpertTreatmentId(null)}
         onSaved={async () => {
           await onRefresh();
