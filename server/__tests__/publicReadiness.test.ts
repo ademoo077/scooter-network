@@ -59,7 +59,7 @@ describe('Public Launch Readiness: CORS, Proxy CSRF, Validation, Scope & Interce
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Requested-With': 'XMLHttpRequest',
+        Origin: baseUrl,
       },
       body: JSON.stringify({
         username: 'admin.public',
@@ -79,28 +79,64 @@ describe('Public Launch Readiness: CORS, Proxy CSRF, Validation, Scope & Interce
     const scCentreSeed = bootJson.seededAccounts.find((a) => a.username === 'scooter.centre')!;
     const scOtherSectionSeed = bootJson.seededAccounts.find((a) => a.username === 'scooter.hussein')!;
 
-    // Login chef.centre & change password
+    // Login chef.centre & verify 403 PASSWORD_CHANGE_REQUIRED before changing password
     const chefLogin = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      headers: { 'Content-Type': 'application/json', Origin: baseUrl },
       body: JSON.stringify({ username: 'chef.centre', password: chefSeed.temporaryPassword }),
     });
     expect(chefLogin.status).toBe(200);
-    chefCentreToken = ((await chefLogin.json()) as { sessionToken: string }).sessionToken;
+    const chefInitialToken = ((await chefLogin.json()) as { sessionToken: string }).sessionToken;
 
-    // Login scooter.centre
+    const blockedBeforeChange = await fetch(`${baseUrl}/api/anomalies`, {
+      headers: { Authorization: `Bearer ${chefInitialToken}` },
+    });
+    expect(blockedBeforeChange.status).toBe(403);
+    expect(((await blockedBeforeChange.json()) as { code: string }).code).toBe('PASSWORD_CHANGE_REQUIRED');
+
+    const chefChangePwd = await fetch(`${baseUrl}/api/auth/change-password`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${chefInitialToken}`,
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({
+        currentPassword: chefSeed.temporaryPassword,
+        newPassword: 'ChefPublic16!',
+      }),
+    });
+    expect(chefChangePwd.status).toBe(200);
+    chefCentreToken = ((await chefChangePwd.json()) as { sessionToken: string }).sessionToken;
+
+    // Login scooter.centre & change temporary password
     const scLogin = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      headers: { 'Content-Type': 'application/json', Origin: baseUrl },
       body: JSON.stringify({ username: 'scooter.centre', password: scCentreSeed.temporaryPassword }),
     });
     expect(scLogin.status).toBe(200);
-    scooterCentreToken = ((await scLogin.json()) as { sessionToken: string }).sessionToken;
+    const scInitialToken = ((await scLogin.json()) as { sessionToken: string }).sessionToken;
+
+    const scChangePwd = await fetch(`${baseUrl}/api/auth/change-password`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${scInitialToken}`,
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({
+        currentPassword: scCentreSeed.temporaryPassword,
+        newPassword: 'ScooterPublic16!',
+      }),
+    });
+    expect(scChangePwd.status).toBe(200);
+    scooterCentreToken = ((await scChangePwd.json()) as { sessionToken: string }).sessionToken;
 
     // Login scooter.hussein (section 2) to capture its ID
     const scOtherLogin = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      headers: { 'Content-Type': 'application/json', Origin: baseUrl },
       body: JSON.stringify({ username: 'scooter.hussein', password: scOtherSectionSeed.temporaryPassword }),
     });
     expect(scOtherLogin.status).toBe(200);
@@ -475,11 +511,37 @@ describe('Public Launch Readiness: CORS, Proxy CSRF, Validation, Scope & Interce
     expect(hbJson.unit.gpsStatus).toBe('granted');
     expect(hbJson.unit.coordinates.lat).toBeCloseTo(36.7681, 3);
 
-    // Verify WebSocket telemetry stream for admin
-    const wsMessage = await new Promise<{ type: string }>((resolve, reject) => {
-      const ws = new WebSocket(
+    // Verify WebSocket telemetry stream rejects ?token= without cookie and accepts cookie auth
+    const wsTokenRejected = await new Promise<boolean>((resolve) => {
+      const badWs = new WebSocket(
         `${wsBaseUrl}/api/telemetry/ws?token=${encodeURIComponent(adminToken)}`
       );
+      const timer = setTimeout(() => {
+        badWs.terminate();
+        resolve(false);
+      }, 2000);
+      badWs.on('unexpected-response', (_req, res) => {
+        clearTimeout(timer);
+        resolve(res.statusCode === 401);
+      });
+      badWs.on('error', () => {
+        clearTimeout(timer);
+        resolve(true);
+      });
+      badWs.on('open', () => {
+        clearTimeout(timer);
+        badWs.close();
+        resolve(false);
+      });
+    });
+    expect(wsTokenRejected).toBe(true);
+
+    const wsMessage = await new Promise<{ type: string }>((resolve, reject) => {
+      const ws = new WebSocket(`${wsBaseUrl}/api/telemetry/ws`, {
+        headers: {
+          Cookie: `wilaya_session=${encodeURIComponent(adminToken)}`,
+        },
+      });
       const timer = setTimeout(() => {
         ws.close();
         reject(new Error('WS timeout'));

@@ -53,7 +53,7 @@ class CookieSessionClient {
     } = {}
   ): Promise<Response> {
     const headers: Record<string, string> = {
-      'X-Requested-With': 'XMLHttpRequest',
+      Origin: this.baseUrl,
       ...(init.headers || {}),
     };
     const cookieHeader = this.getCookieHeader();

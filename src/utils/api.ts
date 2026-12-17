@@ -42,8 +42,27 @@ export class ApiError extends Error {
   }
 }
 
-const SESSION_TOKEN_KEY = 'wilaya_session_token_v1';
+const LEGACY_SESSION_TOKEN_KEY = 'wilaya_session_token_v1';
 let memorySessionToken: string | null = null;
+
+function clearLegacyStoredSessionToken(): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(LEGACY_SESSION_TOKEN_KEY);
+    }
+  } catch {
+    // localStorage unavailable in restricted mode
+  }
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      window.sessionStorage.removeItem(LEGACY_SESSION_TOKEN_KEY);
+    }
+  } catch {
+    // sessionStorage unavailable in restricted mode
+  }
+}
+
+clearLegacyStoredSessionToken();
 
 export function isOfflineNetworkError(err: unknown): boolean {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -69,105 +88,130 @@ export function isOfflineNetworkError(err: unknown): boolean {
 
 export function setFallbackSessionToken(token: string | null): void {
   memorySessionToken = token;
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      if (token) window.localStorage.setItem(SESSION_TOKEN_KEY, token);
-      else window.localStorage.removeItem(SESSION_TOKEN_KEY);
-    }
-  } catch {
-    // localStorage unavailable in restricted mode
-  }
-  try {
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      if (token) window.sessionStorage.setItem(SESSION_TOKEN_KEY, token);
-      else window.sessionStorage.removeItem(SESSION_TOKEN_KEY);
-    }
-  } catch {
-    // sessionStorage unavailable in restricted mode
-  }
+  clearLegacyStoredSessionToken();
 }
 
 export function getFallbackSessionToken(): string | null {
-  if (memorySessionToken) return memorySessionToken;
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const fromLocal = window.localStorage.getItem(SESSION_TOKEN_KEY);
-      if (fromLocal) return fromLocal;
-    }
-  } catch {
-    // ignore
-  }
-  try {
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      return window.sessionStorage.getItem(SESSION_TOKEN_KEY);
-    }
-  } catch {
-    // ignore
-  }
-  return null;
+  return memorySessionToken;
+}
+
+const RETRYABLE_AUTH_PATHS = new Set([
+  '/api/auth/login',
+  '/api/auth/me',
+  '/api/auth/bootstrap-status',
+]);
+
+function isTransientStatus(status: number): boolean {
+  return status === 502 || status === 503 || status === 504;
+}
+
+function shouldAutoRetry(url: string, method: string): boolean {
+  const upper = method.toUpperCase();
+  if (upper === 'GET' || upper === 'HEAD') return true;
+  return RETRYABLE_AUTH_PATHS.has(url.split('?')[0]);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export async function apiFetch<T>(
   url: string,
   options: RequestInit & { json?: unknown } = {}
 ): Promise<T> {
-  const headers = new Headers(options.headers || {});
-  headers.set('X-Requested-With', 'XMLHttpRequest');
-  const tokenUsed = getFallbackSessionToken();
-  if (tokenUsed && !headers.has('Authorization')) {
-    headers.set('Authorization', `Bearer ${tokenUsed}`);
-  }
+  const method = (options.method || 'GET').toUpperCase();
+  const canRetry = shouldAutoRetry(url, method);
+  const maxAttempts = canRetry ? 2 : 1;
 
-  let body = options.body;
-  if (options.json !== undefined) {
-    headers.set('Content-Type', 'application/json');
-    body = JSON.stringify(options.json);
-  }
-
-  const res = await fetch(url, {
-    ...options,
-    headers,
-    body,
-    credentials: 'include',
-  });
-
-  if (
-    res.status === 401 &&
-    url !== '/api/auth/login' &&
-    url !== '/api/auth/bootstrap'
-  ) {
-    if (getFallbackSessionToken() === tokenUsed) {
-      setFallbackSessionToken(null);
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const headers = new Headers(options.headers || {});
+    headers.set('X-Requested-With', 'XMLHttpRequest');
+    const tokenUsed = getFallbackSessionToken();
+    if (tokenUsed && !headers.has('Authorization')) {
+      headers.set('Authorization', `Bearer ${tokenUsed}`);
     }
-  }
 
-  const contentType = res.headers.get('content-type') || '';
-  if (!res.ok) {
-    if (contentType.includes('application/json')) {
-      try {
-        const payload = (await res.json()) as {
-          error?: string;
-          code?: string;
-          duplicates?: unknown;
-        };
-        throw new ApiError(
-          res.status,
-          payload.code || `HTTP_${res.status}`,
-          payload.error || `Erreur HTTP ${res.status}`,
-          payload
-        );
-      } catch (err) {
-        if (err instanceof ApiError) throw err;
+    let body = options.body;
+    if (options.json !== undefined) {
+      headers.set('Content-Type', 'application/json');
+      body = JSON.stringify(options.json);
+    }
+
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        ...options,
+        headers,
+        body,
+        credentials: 'include',
+      });
+    } catch (networkErr) {
+      const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+      if (attempt < maxAttempts && online) {
+        await sleep(450);
+        continue;
+      }
+      throw new ApiError(
+        0,
+        'NETWORK_ERROR',
+        online
+          ? 'Impossible de joindre le serveur ou le proxy HTTPS. Vérifiez la connexion et réessayez.'
+          : 'Connexion Internet indisponible. Vérifiez votre réseau.',
+        networkErr
+      );
+    }
+
+    if (
+      res.status === 401 &&
+      url !== '/api/auth/login' &&
+      url !== '/api/auth/bootstrap'
+    ) {
+      if (getFallbackSessionToken() === tokenUsed) {
+        setFallbackSessionToken(null);
       }
     }
-    throw new ApiError(res.status, `HTTP_${res.status}`, `Erreur HTTP ${res.status}`);
+
+    if (isTransientStatus(res.status) && attempt < maxAttempts) {
+      await sleep(450);
+      continue;
+    }
+
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok) {
+      if (contentType.includes('application/json')) {
+        try {
+          const payload = (await res.json()) as {
+            error?: string;
+            code?: string;
+            duplicates?: unknown;
+          };
+          throw new ApiError(
+            res.status,
+            payload.code || `HTTP_${res.status}`,
+            payload.error || `Erreur HTTP ${res.status}`,
+            payload
+          );
+        } catch (err) {
+          if (err instanceof ApiError) throw err;
+        }
+      }
+      throw new ApiError(
+        res.status,
+        `HTTP_${res.status}`,
+        isTransientStatus(res.status)
+          ? 'Le serveur est momentanément indisponible (proxy HTTPS). Réessayez dans quelques secondes.'
+          : `Erreur HTTP ${res.status}`
+      );
+    }
+
+    if (res.status === 204) return undefined as T;
+    if (!contentType.includes('application/json')) {
+      throw new ApiError(res.status, 'INVALID_RESPONSE', 'Réponse serveur inattendue.');
+    }
+    return (await res.json()) as T;
   }
 
-  if (res.status === 204) return undefined as T;
-  if (!contentType.includes('application/json')) {
-    throw new ApiError(res.status, 'INVALID_RESPONSE', 'Réponse serveur inattendue.');
-  }
-  return (await res.json()) as T;
+  throw new ApiError(0, 'NETWORK_ERROR', 'Impossible de joindre le serveur.');
 }
 
 export interface EffectiveScopePayload {
@@ -379,6 +423,8 @@ export const api = {
   }) => {
     const res = await apiFetch<{
       user: UserRecord;
+      scope?: EffectiveScopePayload;
+      settings?: AppSettings;
       seededAccounts: SeededAccountInfo[];
       sessionToken?: string;
     }>('/api/auth/bootstrap', { method: 'POST', json: payload });
@@ -393,6 +439,7 @@ export const api = {
     const res = await apiFetch<{
       user: UserRecord;
       scope: EffectiveScopePayload;
+      settings?: AppSettings;
       sessionToken?: string;
     }>('/api/auth/login', {
       method: 'POST',

@@ -69,12 +69,13 @@ Renseignez au minimum :
 | `DUCKDNS_SUBDOMAIN` | `scooter-alger` |
 | `DUCKDNS_TOKEN` | le token copié à l'étape 1 |
 | `ADMIN_EMAIL` | votre e-mail (pour Let's Encrypt) |
-| `POSTGRES_PASSWORD` | laisser `postgres` (doit correspondre au volume existant ; la base n'est jamais exposée) |
-| `JWT_SECRET` | une longue chaîne aléatoire (voir ci-dessous) |
-| `ADMIN_INITIAL_PASSWORD` | `dexdexdex1` (ou un mot de passe plus fort) |
+| `POSTGRES_PASSWORD` | mot de passe fort (doit correspondre au volume existant ou être mis à jour via `ALTER USER`) |
+| `JWT_SECRET` | chaîne aléatoire ≥ 64 caractères (voir commande ci-dessous) |
+| `ANALYTICS_SALT` | chaîne aléatoire ≥ 64 caractères distincte de `JWT_SECRET` (obligatoire en production) |
+| `ADMIN_INITIAL_PASSWORD` | mot de passe initial robuste (changement obligatoire à la première connexion) |
 | `GEMINI_API_KEY` | votre clé Gemini (optionnel) |
 
-Générer un `JWT_SECRET` solide (PowerShell) :
+Générer `JWT_SECRET` et `ANALYTICS_SALT` (PowerShell ou Linux `openssl rand -hex 32`) :
 
 ```powershell
 [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
@@ -150,7 +151,7 @@ HTTPS automatiquement (attendez 30–90 secondes).
 2. Vérifiez l'API : <https://votre-nom.duckdns.org/api/health> → `{"ok":true,"db":"postgresql",...}`.
 3. Connectez-vous avec le compte admin :
    - Identifiant : `admin`
-   - Mot de passe : `dexdexdex1` (ou celui défini dans `ADMIN_INITIAL_PASSWORD`).
+   - Mot de passe : celui défini dans `ADMIN_INITIAL_PASSWORD` (changement exigé dès la première connexion).
 
 Afficher l'état et les logs :
 
@@ -210,13 +211,23 @@ docker compose up -d
 
 ---
 
-## Sécurité (lecture recommandée)
+## Sécurité et sauvegardes (lecture recommandée)
 
 - Le site étant public, **changez le mot de passe admin** après la première connexion.
-- Utilisez un `JWT_SECRET` long et aléatoire (jamais celui du modèle).
+- Utilisez un `JWT_SECRET` et un `ANALYTICS_SALT` longs et aléatoires (jamais ceux du modèle).
 - La base PostgreSQL n'est **pas** exposée à Internet (aucun port publié).
-- Les photos et la base sont dans `./data/` : pensez à les **sauvegarder** (copie du dossier `data/`).
-- Gardez Windows et Docker Desktop à jour.
+- Les conteneurs `backend` (UID `1000`) et `frontend` (`nginx-unprivileged`, port `8080`) tournent sans privilèges (`cap_drop: ALL`, `no-new-privileges`). Sur Linux, vérifiez avant démarrage :
+  ```bash
+  mkdir -p ./data/uploads && sudo chown -R 1000:1000 ./data/uploads
+  ```
+- **Sauvegarde quotidienne + copie hors serveur** : planifiez chaque jour (Planificateur de tâches Windows ou `cron` Linux) un `pg_dump` + archive de `./data/uploads` (ou `docker compose exec -T backend npm run backup`) et copiez l'archive **hors du serveur** (disque externe, NAS ou stockage cloud chiffré) :
+  ```powershell
+  # Exemple sauvegarde à chaud PostgreSQL + photos
+  $date = Get-Date -Format "yyyy-MM-dd"
+  docker compose --env-file deploy.env -f docker-compose.prod.yml exec -T db pg_dump -U wilaya -Fc wilaya_anomalies > ".\backups\db-$date.dump"
+  Compress-Archive -Path .\data\uploads -DestinationPath ".\backups\uploads-$date.zip" -Force
+  ```
+- Gardez l'OS et Docker à jour.
 
 ---
 

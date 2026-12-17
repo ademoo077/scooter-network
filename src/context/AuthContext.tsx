@@ -68,61 +68,93 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     []
   );
 
-  const refreshMe = useCallback(async (): Promise<boolean> => {
-    try {
-      const data = await api.me();
-      setUser(data.user);
-      setScope(data.scope);
-      setSettings(data.settings);
-      setNeedsSetup(false);
-      saveOfflineAuthSnapshot({
-        user: data.user,
-        scope: data.scope,
-        settings: data.settings,
-        savedAt: new Date().toISOString(),
-      });
-      return true;
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        clearOfflineAuthSnapshot();
-        setUser(null);
-        setScope(null);
-        try {
-          const status = await api.getBootstrapStatus();
-          setNeedsSetup(status.needsSetup);
-        } catch {
-          setNeedsSetup(false);
+  const verifyMe = useCallback(
+    async (): Promise<{ ok: boolean; error?: unknown }> => {
+      try {
+        const data = await api.me();
+        setUser(data.user);
+        setScope(data.scope);
+        setSettings(data.settings);
+        setNeedsSetup(false);
+        saveOfflineAuthSnapshot({
+          user: data.user,
+          scope: data.scope,
+          settings: data.settings,
+          savedAt: new Date().toISOString(),
+        });
+        return { ok: true };
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          clearOfflineAuthSnapshot();
+          setUser(null);
+          setScope(null);
+          try {
+            const status = await api.getBootstrapStatus();
+            setNeedsSetup(status.needsSetup);
+          } catch {
+            setNeedsSetup(false);
+          }
+          return { ok: false, error: err };
         }
-        return false;
-      }
 
-      if (isOfflineNetworkError(err)) {
-        const cached = loadOfflineAuthSnapshot();
-        if (cached) {
-          setUser(cached.user);
-          setScope(cached.scope);
-          setSettings(cached.settings);
-          setNeedsSetup(false);
-          return true;
+        if (isOfflineNetworkError(err)) {
+          const cached = loadOfflineAuthSnapshot();
+          if (cached) {
+            setUser(cached.user);
+            setScope(cached.scope);
+            setSettings(cached.settings);
+            setNeedsSetup(false);
+            return { ok: true };
+          }
         }
+        return { ok: false, error: err };
+      } finally {
+        setLoading(false);
       }
-      return false;
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    },
+    []
+  );
+
+  const refreshMe = useCallback(async (): Promise<boolean> => {
+    const res = await verifyMe();
+    return res.ok;
+  }, [verifyMe]);
 
   useEffect(() => {
     void refreshMe();
   }, [refreshMe]);
+
+  const hydrateFromVerifiedAuth = useCallback(
+    (payload: {
+      user: UserRecord;
+      scope: EffectiveScopePayload;
+      settings?: AppSettings;
+    }) => {
+      setUser(payload.user);
+      setScope(payload.scope);
+      if (payload.settings) {
+        setSettings(payload.settings);
+        saveOfflineAuthSnapshot({
+          user: payload.user,
+          scope: payload.scope,
+          settings: payload.settings,
+          savedAt: new Date().toISOString(),
+        });
+      }
+      setNeedsSetup(false);
+      setLoading(false);
+    },
+    []
+  );
 
   const login = async (
     username: string,
     password: string,
     antiSpam?: { website?: string; formStartedAt?: number }
   ) => {
+    let loginRes: Awaited<ReturnType<typeof api.login>>;
     try {
-      await api.login(username, password, antiSpam);
+      loginRes = await api.login(username, password, antiSpam);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         try {
@@ -142,10 +174,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       throw err;
     }
 
-    const ok = await refreshMe();
-    if (!ok) {
+    const meResult = await verifyMe();
+    if (!meResult.ok) {
+      const err = meResult.error;
+      if (isOfflineNetworkError(err)) {
+        hydrateFromVerifiedAuth(loginRes);
+        setTimeout(() => {
+          void refreshMe();
+        }, 1500);
+        return;
+      }
+      if (err instanceof ApiError) {
+        if (err.status === 401) {
+          throw new Error(
+            'Connexion validée mais la session n’a pas pu être maintenue (cookie ou jeton bloqué par le navigateur/proxy). Rechargez la page et réessayez.'
+          );
+        }
+        throw err;
+      }
       throw new Error(
-        'Connexion validée mais session refusée. Rechargez la page et réessayez.'
+        'Connexion validée mais la vérification de session a échoué. Rechargez la page et réessayez.'
       );
     }
   };
@@ -160,8 +208,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   }) => {
     const res = await api.bootstrapAdmin(payload);
     setBootstrapAccounts(res.seededAccounts || []);
-    const ok = await refreshMe();
-    if (!ok) {
+    const meResult = await verifyMe();
+    if (!meResult.ok) {
+      if (isOfflineNetworkError(meResult.error) && res.scope) {
+        hydrateFromVerifiedAuth({
+          user: res.user,
+          scope: res.scope,
+          settings: res.settings,
+        });
+        return res.seededAccounts || [];
+      }
       throw new Error(
         'Compte créé mais la session n’a pas pu être ouverte. Reconnectez-vous.'
       );

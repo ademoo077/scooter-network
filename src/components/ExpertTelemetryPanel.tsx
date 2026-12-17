@@ -32,7 +32,7 @@ import {
   TelemetryConnectionState,
   TelemetrySamplePoint,
 } from '../types/anomaly';
-import { api, getFallbackSessionToken } from '../utils/api';
+import { api } from '../utils/api';
 import { ScooterLogo } from './ScooterLogo';
 import { Button, Card, StatCard } from './ui';
 
@@ -241,11 +241,7 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
     const connect = () => {
       if (cancelled) return;
       const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const fallbackToken = getFallbackSessionToken();
-      const qs = fallbackToken
-        ? `?token=${encodeURIComponent(fallbackToken)}`
-        : '';
-      const ws = new WebSocket(`${wsProto}//${window.location.host}/api/telemetry/ws${qs}`);
+      const ws = new WebSocket(`${wsProto}//${window.location.host}/api/telemetry/ws`);
       wsRef.current = ws;
 
       ws.addEventListener('open', () => {

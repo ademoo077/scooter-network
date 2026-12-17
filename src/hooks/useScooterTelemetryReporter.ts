@@ -4,7 +4,7 @@ import {
   TelemetryGpsStatus,
   TelemetrySignalQuality,
 } from '../types/anomaly';
-import { api, getFallbackSessionToken } from '../utils/api';
+import { api } from '../utils/api';
 
 interface BatteryManagerLike extends EventTarget {
   level: number;
@@ -345,11 +345,7 @@ export function useScooterTelemetryReporter(
     const connectWs = () => {
       if (cancelled) return;
       const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const fallbackToken = getFallbackSessionToken();
-      const qs = fallbackToken
-        ? `?token=${encodeURIComponent(fallbackToken)}`
-        : '';
-      const url = `${wsProto}//${window.location.host}/api/telemetry/ws${qs}`;
+      const url = `${wsProto}//${window.location.host}/api/telemetry/ws`;
       const ws = new WebSocket(url);
       wsRef.current = ws;
 

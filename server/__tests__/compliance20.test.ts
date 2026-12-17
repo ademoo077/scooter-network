@@ -46,7 +46,7 @@ describe('20-Point Compliance: SEO, Privacy Analytics, Anti-Spam & HTTPS Redirec
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Requested-With': 'XMLHttpRequest',
+        Origin: baseUrl,
       },
       body: JSON.stringify({
         username: 'admin.comp',
@@ -69,7 +69,7 @@ describe('20-Point Compliance: SEO, Privacy Analytics, Anti-Spam & HTTPS Redirec
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Requested-With': 'XMLHttpRequest',
+        Origin: baseUrl,
       },
       body: JSON.stringify({
         username: 'scooter.centre',
@@ -77,7 +77,23 @@ describe('20-Point Compliance: SEO, Privacy Analytics, Anti-Spam & HTTPS Redirec
       }),
     });
     expect(scLogin.status).toBe(200);
-    scooterToken = ((await scLogin.json()) as { sessionToken: string })
+    const scInitialToken = ((await scLogin.json()) as { sessionToken: string })
+      .sessionToken;
+
+    const scChangePwd = await fetch(`${baseUrl}/api/auth/change-password`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${scInitialToken}`,
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({
+        currentPassword: scSeed.temporaryPassword,
+        newPassword: 'ScooterComp16!',
+      }),
+    });
+    expect(scChangePwd.status).toBe(200);
+    scooterToken = ((await scChangePwd.json()) as { sessionToken: string })
       .sessionToken;
   });
 
@@ -247,7 +263,7 @@ describe('20-Point Compliance: SEO, Privacy Analytics, Anti-Spam & HTTPS Redirec
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Requested-With': 'XMLHttpRequest',
+        Origin: baseUrl,
       },
       body: JSON.stringify({
         username: 'admin.comp',
@@ -265,7 +281,7 @@ describe('20-Point Compliance: SEO, Privacy Analytics, Anti-Spam & HTTPS Redirec
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Requested-With': 'XMLHttpRequest',
+        Origin: baseUrl,
       },
       body: JSON.stringify({
         username: 'admin.comp',

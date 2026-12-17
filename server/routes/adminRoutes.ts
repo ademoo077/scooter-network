@@ -1828,10 +1828,27 @@ export function createAdminRouter(
       let importedPages = 0;
       let importedAnomalies = 0;
 
+      const sanitizeHttpUrl = (raw: unknown): string | null => {
+        if (typeof raw !== 'string') return null;
+        const trimmed = raw.trim();
+        if (!trimmed || trimmed.length > 500) return null;
+        try {
+          const parsed = new URL(trimmed);
+          if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+            return null;
+          }
+          return trimmed;
+        } catch {
+          return null;
+        }
+      };
+
       for (const rawPage of pagesRaw) {
         if (!rawPage || typeof rawPage !== 'object') continue;
         const p = rawPage as Record<string, unknown>;
         if (!p.id || !p.name || !p.pageUrl) continue;
+        const validPageUrl = sanitizeHttpUrl(p.pageUrl);
+        if (!validPageUrl) continue;
         const rawCommune = String(p.commune || '');
         const commune = LEGACY_COMMUNE_MAP[rawCommune] ?? rawCommune;
         const circ =
@@ -1848,7 +1865,7 @@ export function createAdminRouter(
             String(p.name),
             p.handle ? String(p.handle) : null,
             String(p.platform || 'autre'),
-            String(p.pageUrl),
+            validPageUrl,
             circ,
             commune,
             p.focus ? String(p.focus) : null,
@@ -1875,7 +1892,8 @@ export function createAdminRouter(
           item.coordinates && typeof item.coordinates === 'object'
             ? (item.coordinates as { lat?: number; lng?: number })
             : undefined;
-        const isSocial = Boolean(item.sourcePageId || item.sourceUrl);
+        const validSourceUrl = sanitizeHttpUrl(item.sourceUrl);
+        const isSocial = Boolean(item.sourcePageId || validSourceUrl);
         const rawBefore =
           typeof item.photoBefore === 'string' ? item.photoBefore : '';
         const rawAfter =
@@ -1887,11 +1905,12 @@ export function createAdminRouter(
         const storedAfter = rawAfter.startsWith('data:')
           ? await saveDataUrlAsPhotoFile(rawAfter, cfg.uploadDir).catch(() => null)
           : null;
-        const hasBeforePhoto =
-          Boolean(storedBefore) || /^https?:\/\//i.test(rawBefore);
+        const validLegacyBefore = sanitizeHttpUrl(rawBefore);
+        const validLegacyAfter = sanitizeHttpUrl(rawAfter);
+        const hasBeforePhoto = Boolean(storedBefore) || Boolean(validLegacyBefore);
         const reportNature =
           item.reportNature === 'interception' ||
-          (Boolean(item.sourceUrl) && !hasBeforePhoto)
+          (Boolean(validSourceUrl) && !hasBeforePhoto)
             ? 'interception'
             : 'signalement';
 
@@ -1943,13 +1962,9 @@ export function createAdminRouter(
             reportNature,
             item.sourcePageId ? String(item.sourcePageId) : null,
             item.sourcePlatform ? String(item.sourcePlatform) : null,
-            item.sourceUrl ? String(item.sourceUrl) : null,
-            !storedBefore && rawBefore && /^https?:\/\//i.test(rawBefore)
-              ? rawBefore
-              : null,
-            !storedAfter && rawAfter && /^https?:\/\//i.test(rawAfter)
-              ? rawAfter
-              : null,
+            validSourceUrl,
+            !storedBefore && validLegacyBefore ? validLegacyBefore : null,
+            !storedAfter && validLegacyAfter ? validLegacyAfter : null,
             req.authUser!.id,
             item.status === 'treated' ? 'valide' : 'na',
           ]

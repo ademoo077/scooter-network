@@ -4,7 +4,7 @@ import type {
   NotificationSeverity,
   UserRole,
 } from '../types/anomaly';
-import { api, getFallbackSessionToken } from '../utils/api';
+import { api } from '../utils/api';
 import { getDevicePlatform } from '../utils/platform';
 
 export type BrowserPushPermission = NotificationPermission | 'unsupported';
@@ -458,11 +458,7 @@ export function useRealtimeNotifications(options: {
     const connect = () => {
       if (cancelled || typeof window === 'undefined') return;
       const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const fallbackToken = getFallbackSessionToken();
-      const qs = fallbackToken
-        ? `?token=${encodeURIComponent(fallbackToken)}`
-        : '';
-      const url = `${wsProto}//${window.location.host}/api/telemetry/ws${qs}`;
+      const url = `${wsProto}//${window.location.host}/api/telemetry/ws`;
 
       try {
         ws = new WebSocket(url);

@@ -5,8 +5,13 @@ Set-Location $PSScriptRoot
 Write-Host "Arret de la pile de developpement (port 80)..." -ForegroundColor Cyan
 docker compose down
 
+if (-not (Test-Path 'deploy.env')) {
+  Write-Host "Fichier deploy.env introuvable. Copiez deploy.env.example vers deploy.env et renseignez les secrets." -ForegroundColor Red
+  exit 1
+}
+
 Write-Host "Construction et demarrage de la pile LAN..." -ForegroundColor Cyan
-docker compose -f docker-compose.lan.yml up -d --build
+docker compose --env-file deploy.env -f docker-compose.lan.yml up -d --build
 
 Start-Sleep -Seconds 6
 docker compose -f docker-compose.lan.yml ps

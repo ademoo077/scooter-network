@@ -1,5 +1,8 @@
 {
 	# HTTPS local auto-signé (pas de dépendance Internet / ACME)
+	servers {
+		trusted_proxies static private_ranges
+	}
 }
 
 :443 {
@@ -10,13 +13,11 @@
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "geolocation=(self), camera=(self)"
+		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; img-src 'self' data: blob: https://server.arcgisonline.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self'; frame-ancestors 'none'"
 	}
 
 	handle /api/* {
-		reverse_proxy backend:3000
-	}
-
-	handle /uploads/* {
 		reverse_proxy backend:3000
 	}
 
@@ -29,7 +30,7 @@
 	}
 
 	handle {
-		reverse_proxy frontend:80
+		reverse_proxy frontend:8080
 	}
 }
 

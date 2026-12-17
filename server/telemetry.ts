@@ -2,7 +2,7 @@ import type { IncomingMessage, Server as HttpServer } from 'http';
 import jwt from 'jsonwebtoken';
 import type { Duplex } from 'stream';
 import { WebSocket, WebSocketServer } from 'ws';
-import { COOKIE_NAME } from './auth';
+import { COOKIE_NAME, isOriginAllowed } from './auth';
 import { getServerConfig } from './config';
 import { type AppDatabase, toIso } from './db';
 import {
@@ -172,18 +172,7 @@ function parseCookies(cookieHeader: string | undefined): Record<string, string> 
 function verifyWsOrigin(req: IncomingMessage): boolean {
   const origin = req.headers.origin;
   if (!origin) return true;
-  const hostHeader = req.headers['x-forwarded-host'] || req.headers.host || '';
-  const host = (Array.isArray(hostHeader) ? hostHeader[0] : hostHeader)
-    .split(',')[0]
-    .trim()
-    .toLowerCase();
-  if (!host) return false;
-  try {
-    const parsed = new URL(origin);
-    return parsed.host.toLowerCase() === host;
-  } catch {
-    return false;
-  }
+  return isOriginAllowed(origin, req.headers, { allowDevPatterns: true });
 }
 
 function rejectUpgrade(socket: Duplex, statusCode: number, reason: string): void {
@@ -396,18 +385,7 @@ export class TelemetryHub {
     req: IncomingMessage
   ): Promise<WsAuthIdentity | null> {
     const cookies = parseCookies(req.headers.cookie);
-    let rawToken = cookies[COOKIE_NAME];
-    if (!rawToken && req.url) {
-      try {
-        const parsedUrl = new URL(req.url, 'http://localhost');
-        const qpToken = parsedUrl.searchParams.get('token');
-        if (qpToken && qpToken.trim()) {
-          rawToken = qpToken.trim();
-        }
-      } catch {
-        // ignore invalid url
-      }
-    }
+    const rawToken = cookies[COOKIE_NAME];
     if (!rawToken) return null;
 
     try {
@@ -442,13 +420,14 @@ export class TelemetryHub {
         full_name: string;
         role: 'admin' | 'chef_section' | 'scooter';
         section_id: number | null;
+        must_change_password: number;
         active: number;
       }>(
-        'SELECT id, username, full_name, role, section_id, active FROM users WHERE id = $1',
+        'SELECT id, username, full_name, role, section_id, must_change_password, active FROM users WHERE id = $1',
         [userId]
       );
 
-      if (!userRow || userRow.active !== 1) return null;
+      if (!userRow || userRow.active !== 1 || userRow.must_change_password === 1) return null;
 
       return {
         userId: userRow.id,

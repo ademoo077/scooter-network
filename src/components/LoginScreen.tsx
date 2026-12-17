@@ -128,10 +128,27 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         await login(username.trim(), password, antiSpam);
       }
     } catch (err) {
-      if (err instanceof ApiError || err instanceof Error) {
-        setError(err.message);
+      if (err instanceof ApiError && err.code === 'NETWORK_ERROR') {
+        setError(
+          isAr
+            ? 'تعذر الاتصال بالخادم أو بوسيط HTTPS. تحقق من الشبكة ثم أعد المحاولة.'
+            : err.message
+        );
+      } else if (err instanceof ApiError || err instanceof Error) {
+        const msg = err.message || '';
+        if (/failed to fetch|load failed|networkerror/i.test(msg)) {
+          setError(
+            isAr
+              ? 'تعذر الاتصال بالخادم. تحقق من الشبكة ثم أعد المحاولة.'
+              : 'Impossible de joindre le serveur ou le proxy HTTPS. Vérifiez votre connexion et réessayez.'
+          );
+        } else {
+          setError(msg);
+        }
       } else {
-        setError('Erreur de connexion au serveur.');
+        setError(
+          isAr ? 'خطأ في الاتصال بالخادم.' : 'Erreur de connexion au serveur.'
+        );
       }
     } finally {
       setSubmitting(false);

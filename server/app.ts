@@ -4,15 +4,15 @@ import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import fs from 'fs';
 import helmet from 'helmet';
 import http from 'http';
 import multer from 'multer';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createAuthMiddleware, hashPassword } from './auth';
-import { getServerConfig } from './config';
+import { createAuthMiddleware, hashPassword, isOriginAllowed } from './auth';
+import { getServerConfig, validateProductionConfig } from './config';
 import { openDatabase, type AppDatabase } from './db';
 import { createAdminRouter } from './routes/adminRoutes';
 import { createAnalyticsRouter } from './routes/analyticsRoutes';
@@ -169,16 +169,18 @@ async function ensureEnvAdminIfConfigured(
   const hash = await hashPassword(cfg.adminInitialPassword);
   const inserted = await db.get<{ id: number }>(
     `INSERT INTO users (username, full_name, role, section_id, phone, password_hash, must_change_password, active)
-     VALUES ($1, $2, 'admin', NULL, $3, $4, 0, 1)
+     VALUES ($1, $2, 'admin', NULL, $3, $4, 1, 1)
      RETURNING id`,
     ['admin', 'Administrateur Wilaya', '021 00 00 16', hash]
   );
 
-  const adminId = inserted!.id;
-  await seedDemoDataset(db, uploadDir, {
-    assignedByAdminId: adminId,
-    includeBaselineAnomalies: true,
-  });
+  if (process.env.NODE_ENV !== 'production') {
+    const adminId = inserted!.id;
+    await seedDemoDataset(db, uploadDir, {
+      assignedByAdminId: adminId,
+      includeBaselineAnomalies: true,
+    });
+  }
 }
 
 function resolvePublicOrigin(req: Request): string {
@@ -204,8 +206,13 @@ export interface CreateAppOptions {
 }
 
 export async function createApp(options: CreateAppOptions = {}) {
+  const databaseUrl =
+    options.databaseUrl !== undefined
+      ? options.databaseUrl
+      : process.env.DATABASE_URL?.trim();
+  validateProductionConfig(databaseUrl);
+
   const cfg = getServerConfig();
-  const databaseUrl = options.databaseUrl || process.env.DATABASE_URL?.trim();
   const uploadDir = options.uploadDir || cfg.uploadDir;
   const db = await openDatabase(databaseUrl);
 
@@ -222,7 +229,10 @@ export async function createApp(options: CreateAppOptions = {}) {
     const shouldForceHttps =
       liveForceHttps === true ||
       (liveForceHttps !== false && process.env.NODE_ENV === 'production');
-    if (shouldForceHttps && req.path !== '/api/health') {
+    const isSafeDocumentGet =
+      (req.method === 'GET' || req.method === 'HEAD') &&
+      !req.path.startsWith('/api/');
+    if (shouldForceHttps && isSafeDocumentGet) {
       const fwdProto = req.headers['x-forwarded-proto'];
       const proto = (Array.isArray(fwdProto) ? fwdProto[0] : fwdProto || '')
         .split(',')[0]
@@ -255,6 +265,10 @@ export async function createApp(options: CreateAppOptions = {}) {
       contentSecurityPolicy: false,
     })
   );
+  app.use((_req, res, next) => {
+    res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(self)');
+    next();
+  });
 
   app.use(
     cors((req, callback) => {
@@ -263,47 +277,74 @@ export async function createApp(options: CreateAppOptions = {}) {
         callback(null, { origin: true, credentials: true });
         return;
       }
-      if (cfg.appUrl && origin === cfg.appUrl) {
-        callback(null, { origin: true, credentials: true });
-        return;
-      }
-      const rawHost = req.headers['x-forwarded-host'] || req.headers.host || '';
-      const requestHost = (Array.isArray(rawHost) ? rawHost[0] : rawHost)
-        .split(',')[0]
-        .trim()
-        .toLowerCase();
-      try {
-        const parsed = new URL(origin);
-        const sameOriginHost =
-          Boolean(requestHost) && parsed.host.toLowerCase() === requestHost;
-        const allowedLocalOrCloudRun =
-          parsed.hostname === 'localhost' ||
-          parsed.hostname === '127.0.0.1' ||
-          parsed.hostname.endsWith('.run.app');
-        if (sameOriginHost || allowedLocalOrCloudRun) {
-          callback(null, { origin: true, credentials: true });
-          return;
-        }
-      } catch {
-        // invalid origin URL
-      }
-      callback(null, { origin: false, credentials: true });
+      const allowed = isOriginAllowed(origin, req.headers, {
+        allowDevPatterns: true,
+      });
+      callback(null, { origin: allowed, credentials: true });
     })
   );
 
   app.use(cookieParser());
   app.use(express.json({ limit: '6mb' }));
 
-  if (cfg.legacyUploadDir && fs.existsSync(cfg.legacyUploadDir)) {
-    app.use('/uploads', express.static(cfg.legacyUploadDir));
-  }
+  const geoLimiter = !options.disableRateLimit
+    ? rateLimit({
+        windowMs: 60 * 1000,
+        max: 60,
+        standardHeaders: true,
+        legacyHeaders: false,
+        message: {
+          code: 'RATE_LIMITED',
+          error: 'Trop de requêtes de géolocalisation. Réessayez dans un instant.',
+        },
+      })
+    : (_req: Request, _res: Response, next: NextFunction) => next();
+
+  const weeklySummaryLimiter = !options.disableRateLimit
+    ? rateLimit({
+        windowMs: 15 * 60 * 1000,
+        max: 30,
+        standardHeaders: true,
+        legacyHeaders: false,
+        message: {
+          code: 'RATE_LIMITED',
+          error: 'Trop de générations de synthèse IA. Réessayez plus tard.',
+        },
+      })
+    : (_req: Request, _res: Response, next: NextFunction) => next();
+
+  const photoUploadLimiter = !options.disableRateLimit
+    ? rateLimit({
+        windowMs: 60 * 1000,
+        max: 40,
+        standardHeaders: true,
+        legacyHeaders: false,
+        message: {
+          code: 'RATE_LIMITED',
+          error: 'Trop de téléversements de photos. Réessayez dans un instant.',
+        },
+      })
+    : (_req: Request, _res: Response, next: NextFunction) => next();
+
+  const restoreLimiter = !options.disableRateLimit
+    ? rateLimit({
+        windowMs: 15 * 60 * 1000,
+        max: 5,
+        standardHeaders: true,
+        legacyHeaders: false,
+        message: {
+          code: 'RATE_LIMITED',
+          error: 'Trop de tentatives de restauration. Réessayez plus tard.',
+        },
+      })
+    : (_req: Request, _res: Response, next: NextFunction) => next();
 
   if (!options.disableRateLimit) {
     app.use(
       '/api',
       rateLimit({
         windowMs: 60 * 1000,
-        max: 5000,
+        max: 600,
         skip: (req) => req.path === '/health',
         standardHeaders: true,
         legacyHeaders: false,
@@ -335,7 +376,9 @@ export async function createApp(options: CreateAppOptions = {}) {
   app.use('/api', createAnalyticsRouter(db));
   app.use('/api', createReferentielRouter(db));
   app.use('/api/admin', createTaxonomyRouter(db));
+  app.post('/api/anomalies/:id/photos', photoUploadLimiter);
   app.use('/api', createAnomalyRouter(db, telemetryHub));
+  app.post('/api/admin/restore', restoreLimiter);
   app.use('/api', createAdminRouter(db, telemetryHub));
   app.use('/api', createTelemetryRouter(db, telemetryHub));
   app.use('/api', createNotificationRouter(db, telemetryHub));
@@ -381,8 +424,8 @@ export async function createApp(options: CreateAppOptions = {}) {
 
   const requireAuth = createAuthMiddleware(db);
   // Geocoding is proxied server-side so Nominatim receives a valid User-Agent.
-  app.use('/api/geo', requireAuth, createGeoRouter());
-  app.post('/api/weekly-summary', requireAuth, async (req, res) => {
+  app.use('/api/geo', geoLimiter, requireAuth, createGeoRouter());
+  app.post('/api/weekly-summary', weeklySummaryLimiter, requireAuth, async (req, res) => {
     const payload = validateSummaryPayload(req.body);
     if (!payload) {
       res.status(400).json({

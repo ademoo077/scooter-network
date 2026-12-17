@@ -24,6 +24,11 @@ services:
       retries: 10
 
   backend:
+    user: "1000:1000"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     build:
       context: .
       dockerfile: server.Dockerfile
@@ -34,9 +39,12 @@ services:
       - DATABASE_URL=postgres://postgres:${POSTGRES_PASSWORD}@db:5432/untitled
       - UPLOAD_DIR=/app/data/uploads
       - JWT_SECRET=${JWT_SECRET}
+      - ANALYTICS_SALT=${ANALYTICS_SALT}
       - ADMIN_INITIAL_PASSWORD=${ADMIN_INITIAL_PASSWORD}
       - GEMINI_API_KEY=${GEMINI_API_KEY}
       - APP_URL=https://${DOMAIN}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
+      - FORCE_HTTPS=${FORCE_HTTPS:-}
     volumes:
       - ./data/uploads:/app/data/uploads
     depends_on:
@@ -52,6 +60,10 @@ services:
       start_period: 40s
 
   frontend:
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     build:
       context: .
       dockerfile: frontend.Dockerfile
@@ -59,7 +71,7 @@ services:
     depends_on:
       - backend
     expose:
-      - "80"
+      - "8080"
 
   duckdns:
     image: lscr.io/linuxserver/duckdns:latest

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { writeAuditLog } from '../audit';
 import {
@@ -166,7 +166,7 @@ export function createAuthRouter(db: AppDatabase): Router {
       const adminId = inserted!.id;
 
       let seededAccounts: Awaited<ReturnType<typeof seedDemoDataset>> = [];
-      if (parsed.data.seedDemoTeam) {
+      if (parsed.data.seedDemoTeam && process.env.NODE_ENV !== 'production') {
         seededAccounts = await seedDemoDataset(db, cfg.uploadDir, {
           assignedByAdminId: adminId,
           includeBaselineAnomalies: true,
@@ -196,6 +196,12 @@ export function createAuthRouter(db: AppDatabase): Router {
           sectionId: null,
           mustChangePassword: false,
         },
+        scope: {
+          all: true,
+          circonscriptions: [],
+          communes: [],
+        },
+        settings,
         seededAccounts,
         sessionToken,
       });
@@ -248,7 +254,7 @@ export function createAuthRouter(db: AppDatabase): Router {
           const hash = await hashPassword(cfg.adminInitialPassword);
           await db.run(
             `INSERT INTO users (username, full_name, role, password_hash, must_change_password, active)
-             VALUES ('admin', 'Administrateur Wilaya', 'admin', $1, 0, 1)`,
+             VALUES ('admin', 'Administrateur Wilaya', 'admin', $1, 1, 1)`,
             [hash]
           );
         }
@@ -359,6 +365,7 @@ export function createAuthRouter(db: AppDatabase): Router {
           circonscriptions: Array.from(scope.circonscriptions),
           communes: Array.from(scope.communes),
         },
+        settings: await getAppSettings(db),
         sessionToken,
       });
     })

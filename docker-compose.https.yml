@@ -6,7 +6,7 @@ services:
     restart: unless-stopped
     environment:
       - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
       - POSTGRES_DB=untitled
     volumes:
       - ./data/postgres:/var/lib/postgresql/data
@@ -17,6 +17,11 @@ services:
       retries: 10
 
   backend:
+    user: "1000:1000"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     build:
       context: .
       dockerfile: server.Dockerfile
@@ -24,12 +29,15 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=3000
-      - DATABASE_URL=postgres://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/untitled
+      - DATABASE_URL=postgres://postgres:${POSTGRES_PASSWORD}@db:5432/untitled
       - UPLOAD_DIR=/app/data/uploads
       - JWT_SECRET=${JWT_SECRET}
-      - ADMIN_INITIAL_PASSWORD=${ADMIN_INITIAL_PASSWORD:-dexdexdex1}
+      - ANALYTICS_SALT=${ANALYTICS_SALT}
+      - ADMIN_INITIAL_PASSWORD=${ADMIN_INITIAL_PASSWORD}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - APP_URL=${APP_URL:-https://192.168.100.24:8443}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
+      - FORCE_HTTPS=${FORCE_HTTPS:-}
     volumes:
       - ./data/uploads:/app/data/uploads
     depends_on:
@@ -45,6 +53,10 @@ services:
       start_period: 60s
 
   frontend:
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     build:
       context: .
       dockerfile: frontend.Dockerfile
@@ -52,7 +64,7 @@ services:
     depends_on:
       - backend
     expose:
-      - "80"
+      - "8080"
 
   caddy:
     image: caddy:2-alpine

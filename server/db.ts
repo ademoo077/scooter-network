@@ -9,7 +9,7 @@ export function asyncHandler<T extends Request = Request>(
   };
 }
 import { AppSettings } from '../src/types/anomaly';
-import { getServerConfig } from './config';
+import { getServerConfig, validateProductionConfig } from './config';
 import { createMemoryDatabase } from './memoryDb';
 import { MIGRATIONS } from './migrations/001_initial';
 import { INITIAL_SOCIAL_PAGES } from './referentiel';
@@ -221,10 +221,29 @@ export async function ensureDefaultsAndBaseline(db: AppDatabase): Promise<void> 
 }
 
 export async function openDatabase(connectionString?: string): Promise<AppDatabase> {
+  validateProductionConfig(connectionString);
+
+  const isProd = process.env.NODE_ENV === 'production';
   const configuredUrl = connectionString || process.env.DATABASE_URL?.trim();
   let db: AppDatabase;
 
-  if (configuredUrl) {
+  if (isProd) {
+    if (!configuredUrl) {
+      throw new Error(
+        '[DB] DATABASE_URL est requis en production (aucun repli en mémoire autorisé).'
+      );
+    }
+    const pgDb = createPgDatabase(configuredUrl);
+    try {
+      await pgDb.get('SELECT 1 AS ok');
+      db = pgDb;
+    } catch (err) {
+      await pgDb.close().catch(() => {});
+      throw new Error(
+        `[DB] Connexion PostgreSQL impossible en production : ${err instanceof Error ? err.message : String(err)}`
+      );
+    }
+  } else if (configuredUrl) {
     const pgDb = createPgDatabase(configuredUrl);
     try {
       await pgDb.get('SELECT 1 AS ok');

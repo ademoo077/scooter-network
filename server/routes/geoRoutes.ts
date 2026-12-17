@@ -8,6 +8,7 @@ const USER_AGENT =
 const BROWSER_USER_AGENT =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_CACHE_ENTRIES = 2000;
 const MIN_REQUEST_INTERVAL_MS = 1100;
 const WILAYA_VIEWBOX = '2.8,36.86,3.35,36.62';
 
@@ -145,9 +146,15 @@ function extractPlaceLabelFromMapUrlOrHtml(urlStr: string, html?: string): strin
 }
 
 async function fetchNominatim(path: string): Promise<unknown> {
+  const now = Date.now();
   const cached = cache.get(path);
-  if (cached && Date.now() - cached.cachedAt < CACHE_TTL_MS) {
-    return cached.value;
+  if (cached) {
+    if (now - cached.cachedAt < CACHE_TTL_MS) {
+      cache.delete(path);
+      cache.set(path, cached);
+      return cached.value;
+    }
+    cache.delete(path);
   }
 
   const wait = Math.max(0, MIN_REQUEST_INTERVAL_MS - (Date.now() - lastRequestAt));
@@ -167,6 +174,12 @@ async function fetchNominatim(path: string): Promise<unknown> {
     throw new Error(`Nominatim ${response.status}`);
   }
   const value = (await response.json()) as unknown;
+
+  while (cache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey === undefined) break;
+    cache.delete(oldestKey);
+  }
   cache.set(path, { value, cachedAt: Date.now() });
   return value;
 }

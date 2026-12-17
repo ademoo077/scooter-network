@@ -24,7 +24,9 @@ Réseau 192.168.100.0/24
 
 ---
 
-## 1. Démarrage
+## 1. Configuration et démarrage
+
+Copiez d'abord `deploy.env.example` en `deploy.env` et renseignez `POSTGRES_PASSWORD`, `JWT_SECRET`, `ANALYTICS_SALT` (`openssl rand -hex 32`) et `ADMIN_INITIAL_PASSWORD` (mot de passe provisoire robuste).
 
 ```powershell
 .\deploy-lan.ps1
@@ -34,7 +36,7 @@ Ou manuellement :
 
 ```powershell
 docker compose down
-docker compose -f docker-compose.lan.yml up -d --build
+docker compose --env-file deploy.env -f docker-compose.lan.yml up -d --build
 ```
 
 Les services sont en `restart: unless-stopped` : ils redémarrent seuls après un plantage.
@@ -68,7 +70,7 @@ Depuis un autre appareil connecté au même Wi‑Fi :
 
 1. Ouvrez <http://192.168.100.12>
 2. Vérifiez l'API : <http://192.168.100.12/api/health> → `{"ok":true,"db":"postgresql",...}`
-3. Connectez-vous : identifiant `admin`, mot de passe `dexdexdex1`.
+3. Connectez-vous : identifiant `admin`, avec le mot de passe défini dans `ADMIN_INITIAL_PASSWORD` (un changement immédiat est exigé à la première connexion).
 
 Depuis le PC serveur, vous pouvez aussi tester en local : <http://localhost>.
 
@@ -124,14 +126,20 @@ docker compose -f docker-compose.lan.yml up -d --build
 
 ---
 
-## 7. Sauvegarde des données
+## 7. Sauvegarde des données et permissions
 
 Tout est stocké dans le dossier `data/` :
 
 - `data/postgres` : base de données
-- `data/uploads` : photos avant/après
+- `data/uploads` : photos avant/après (propriétaire UID `1000:1000` sur Linux : `sudo chown -R 1000:1000 ./data/uploads`)
 
-Pour sauvegarder, copiez simplement le dossier `data/` (arrêtez la pile avant, de préférence).
+Planifiez une sauvegarde quotidienne à chaud (`pg_dump` + `./data/uploads`) et copiez-la **hors du PC serveur** :
+
+```powershell
+$date = Get-Date -Format "yyyy-MM-dd"
+docker compose --env-file deploy.env -f docker-compose.lan.yml exec -T db pg_dump -U wilaya -Fc wilaya_anomalies > ".\backups\db-$date.dump"
+Compress-Archive -Path .\data\uploads -DestinationPath ".\backups\uploads-$date.zip" -Force
+```
 
 ---
 

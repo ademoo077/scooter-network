@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
+import type { IncomingHttpHeaders } from 'http';
 import jwt from 'jsonwebtoken';
 import { getServerConfig } from './config';
 import { getAppSettings, type QueryableDb } from './db';
@@ -42,10 +43,6 @@ export function validatePasswordStrength(
 }
 
 export function getClientIp(req: Request): string {
-  const fwd = req.headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.trim()) {
-    return fwd.split(',')[0].trim();
-  }
   return req.ip || req.socket.remoteAddress || 'unknown';
 }
 
@@ -136,6 +133,14 @@ function isHttpsRequest(req: Request): boolean {
   return false;
 }
 
+function isEmbeddedIframeContext(req: Request): boolean {
+  const dest = String(req.headers['sec-fetch-dest'] || '').toLowerCase();
+  if (dest === 'iframe') return true;
+  const site = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+  if (site === 'cross-site') return true;
+  return false;
+}
+
 export async function issueSessionCookie(
   db: QueryableDb,
   req: Request,
@@ -167,9 +172,12 @@ export async function issueSessionCookie(
   });
 
   if (isHttpsRequest(req)) {
+    const cookieFlags = isEmbeddedIframeContext(req)
+      ? 'HttpOnly; Secure; SameSite=None; Partitioned'
+      : 'HttpOnly; Secure; SameSite=Lax';
     res.setHeader(
       'Set-Cookie',
-      `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${ttlHours * 3600}; HttpOnly; Secure; SameSite=None; Partitioned`
+      `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${ttlHours * 3600}; ${cookieFlags}`
     );
   } else {
     res.cookie(COOKIE_NAME, token, {
@@ -186,6 +194,10 @@ export async function issueSessionCookie(
 
 export function clearSessionCookie(req: Request, res: Response): void {
   if (isHttpsRequest(req)) {
+    res.append(
+      'Set-Cookie',
+      `${COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`
+    );
     res.append(
       'Set-Cookie',
       `${COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`
@@ -213,6 +225,62 @@ export async function revokeUserSessions(
   );
 }
 
+export function isOriginAllowed(
+  rawOriginOrReferer: string,
+  headers: IncomingHttpHeaders,
+  options: { allowDevPatterns?: boolean } = {}
+): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawOriginOrReferer);
+  } catch {
+    return false;
+  }
+
+  const cfg = getServerConfig();
+  if (cfg.appUrl) {
+    try {
+      if (parsed.origin === new URL(cfg.appUrl).origin) {
+        return true;
+      }
+    } catch {
+      // ignore invalid APP_URL
+    }
+  }
+
+  for (const allowed of cfg.allowedOrigins) {
+    try {
+      if (parsed.origin === new URL(allowed).origin) {
+        return true;
+      }
+    } catch {
+      // ignore invalid ALLOWED_ORIGINS entry
+    }
+  }
+
+  const rawHost = headers['x-forwarded-host'] || headers.host || '';
+  const host = (Array.isArray(rawHost) ? rawHost[0] : rawHost)
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  if (host && parsed.host.toLowerCase() === host) {
+    return true;
+  }
+
+  if (options.allowDevPatterns && process.env.NODE_ENV !== 'production') {
+    const hostname = parsed.hostname.toLowerCase();
+    if (
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1' ||
+      hostname.endsWith('.run.app')
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 export function verifyCsrfOrigin(req: Request): boolean {
   if (
     req.method === 'GET' ||
@@ -222,28 +290,29 @@ export function verifyCsrfOrigin(req: Request): boolean {
     return true;
   }
 
-  const requestedWith = req.headers['x-requested-with'];
-  if (requestedWith === 'XMLHttpRequest') {
-    return true;
-  }
-
   const origin = req.headers.origin;
-  if (!origin) {
+  if (typeof origin === 'string' && origin.trim()) {
+    return isOriginAllowed(origin.trim(), req.headers, { allowDevPatterns: false });
+  }
+
+  const referer = req.headers.referer;
+  if (typeof referer === 'string' && referer.trim()) {
+    return isOriginAllowed(referer.trim(), req.headers, { allowDevPatterns: false });
+  }
+
+  const authHeader = req.headers.authorization;
+  const hasBearer =
+    typeof authHeader === 'string' && authHeader.startsWith('Bearer ');
+  const rawCookie = req.headers.cookie;
+  const hasSessionCookie =
+    Boolean(req.cookies?.[COOKIE_NAME]) ||
+    (typeof rawCookie === 'string' && rawCookie.includes(`${COOKIE_NAME}=`));
+
+  if (hasBearer && !hasSessionCookie) {
     return true;
   }
 
-  const rawHost = req.headers['x-forwarded-host'] || req.headers.host || '';
-  const host = (Array.isArray(rawHost) ? rawHost[0] : rawHost)
-    .split(',')[0]
-    .trim()
-    .toLowerCase();
-  if (!host) return false;
-  try {
-    const parsedOrigin = new URL(origin);
-    return parsedOrigin.host.toLowerCase() === host;
-  } catch {
-    return false;
-  }
+  return false;
 }
 
 function collectCandidateTokens(req: Request): string[] {
@@ -380,6 +449,20 @@ export function createAuthMiddleware(db: QueryableDb) {
         req.authUser = authUser;
         req.authJti = jti;
         req.authScope = await getEffectiveScope(db, authUser);
+
+        const fullPath = `${req.baseUrl || ''}${req.path || ''}`.replace(/\/+$/, '');
+        const allowedWhenMustChange =
+          fullPath === '/api/auth/me' ||
+          fullPath === '/api/auth/logout' ||
+          fullPath === '/api/auth/change-password';
+
+        if (authUser.mustChangePassword && !allowedWhenMustChange) {
+          res.status(403).json({
+            code: 'PASSWORD_CHANGE_REQUIRED',
+            error: 'Changement de mot de passe obligatoire avant d’accéder à l’application.',
+          });
+          return;
+        }
 
         const remainingMs = expiresMs - Date.now();
         if (remainingMs < 4 * 60 * 60 * 1000) {
