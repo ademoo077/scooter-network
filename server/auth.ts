@@ -312,6 +312,13 @@ export function verifyCsrfOrigin(req: Request): boolean {
     return true;
   }
 
+  // Native mobile apps (React Native / Expo) do not send browser Origin/Referer headers
+  // during initial login before obtaining a Bearer token, and carry no browser session cookie.
+  const clientPlatform = String(req.headers['x-client-platform'] || '').toLowerCase();
+  if (!hasSessionCookie && clientPlatform === 'mobile-native') {
+    return true;
+  }
+
   return false;
 }
 

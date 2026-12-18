@@ -1,0 +1,72 @@
+{
+  "expo": {
+    "name": "Env Réseaux Scooter",
+    "slug": "env-reseaux-scooter",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "envreseaux",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0b3a8f"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "dz.wilaya16.envreseaux.scooter",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Votre position GPS permet de localiser les anomalies environnementales et d'afficher les points proches.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Le suivi GPS en arrière-plan permet à la supervision de suivre votre tournée même lorsque l'écran est verrouillé.",
+        "NSCameraUsageDescription": "L'appareil photo est utilisé pour capturer les preuves AVANT et APRÈS intervention.",
+        "NSPhotoLibraryUsageDescription": "L'accès aux photos permet de joindre une photo prise sur le terrain.",
+        "UIBackgroundModes": [
+          "location"
+        ]
+      }
+    },
+    "android": {
+      "package": "dz.wilaya16.envreseaux.scooter",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0f766e"
+      },
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
+        "CAMERA",
+        "READ_MEDIA_IMAGES",
+        "INTERNET",
+        "ACCESS_NETWORK_STATE"
+      ]
+    },
+    "extra": {
+      "supportsRtl": true,
+      "defaultApiUrl": ""
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Autoriser le suivi GPS pendant la tournée scooter, y compris en arrière-plan.",
+          "locationAlwaysPermission": "Autoriser la localisation en arrière-plan pour le suivi de tournée.",
+          "locationWhenInUsePermission": "Autoriser l'accès au GPS pour géolocaliser les anomalies.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Autoriser l'accès aux photos pour joindre des preuves terrain.",
+          "cameraPermission": "Autoriser l'appareil photo pour photographier les anomalies AVANT et APRÈS traitement."
+        }
+      ],
+      "expo-secure-store"
+    ]
+  }
+}

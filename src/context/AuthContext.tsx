@@ -85,14 +85,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         return { ok: true };
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
-          const cached = loadOfflineAuthSnapshot();
-          if (cached?.user) {
-            setUser(cached.user);
-            setScope(cached.scope);
-            setSettings(cached.settings);
-            setNeedsSetup(false);
-            return { ok: true };
-          }
           clearOfflineAuthSnapshot();
           setUser(null);
           setScope(null);
@@ -187,15 +179,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       const err = meResult.error;
       if (isOfflineNetworkError(err)) {
         hydrateFromVerifiedAuth(loginRes);
-        setTimeout(() => { void refreshMe(); }, 1500);
+        setTimeout(() => {
+          void refreshMe();
+        }, 1500);
         return;
       }
-      // Login endpoint already succeeded; keep session even if /me has transient 401/cookie race.
-      hydrateFromVerifiedAuth(loginRes);
-      setTimeout(() => { void refreshMe(); }, 1000);
-      return;
+      if (err instanceof ApiError) {
+        if (err.status === 401) {
+          throw new Error(
+            'Connexion validée mais la session n’a pas pu être maintenue (cookie ou jeton bloqué par le navigateur/proxy). Rechargez la page et réessayez.'
+          );
+        }
+        throw err;
+      }
+      throw new Error(
+        'Connexion validée mais la vérification de session a échoué. Rechargez la page et réessayez.'
+      );
     }
   };
+
   const bootstrapAdmin = async (payload: {
     username: string;
     fullName: string;

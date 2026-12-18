@@ -559,6 +559,44 @@ describe('Public Launch Readiness: CORS, Proxy CSRF, Validation, Scope & Interce
     });
     expect(wsMessage.type).toBe('telemetry:snapshot');
 
+    // Verify native mobile login (cookie-less + X-Client-Platform: mobile-native) and Bearer WebSocket auth
+    const mobileLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Client-Platform': 'mobile-native',
+      },
+      body: JSON.stringify({
+        username: 'scooter.centre',
+        password: 'ScooterPublic16!',
+      }),
+    });
+    expect(mobileLogin.status).toBe(200);
+    const mobileToken = ((await mobileLogin.json()) as { sessionToken: string }).sessionToken;
+    expect(mobileToken).toBeTruthy();
+
+    const wsBearerOpen = await new Promise<boolean>((resolve, reject) => {
+      const ws = new WebSocket(`${wsBaseUrl}/api/telemetry/ws`, {
+        headers: {
+          Authorization: `Bearer ${mobileToken}`,
+        },
+      });
+      const timer = setTimeout(() => {
+        ws.close();
+        reject(new Error('WS Bearer timeout'));
+      }, 4000);
+      ws.on('open', () => {
+        clearTimeout(timer);
+        ws.close();
+        resolve(true);
+      });
+      ws.on('error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+    expect(wsBearerOpen).toBe(true);
+
     // 6. Verify upgraded scooter ranking & period support in /api/stats/summary
     const activeWeek = getCurrentWeekId();
     const statsWeekRes = await fetch(

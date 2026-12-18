@@ -384,8 +384,13 @@ export class TelemetryHub {
   private async authenticateUpgrade(
     req: IncomingMessage
   ): Promise<WsAuthIdentity | null> {
+    const authHeader = req.headers.authorization;
+    const bearerToken =
+      typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+        ? authHeader.slice(7).trim()
+        : '';
     const cookies = parseCookies(req.headers.cookie);
-    const rawToken = cookies[COOKIE_NAME];
+    const rawToken = bearerToken || cookies[COOKIE_NAME];
     if (!rawToken) return null;
 
     try {

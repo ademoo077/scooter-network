@@ -247,11 +247,8 @@ export async function createApp(options: CreateAppOptions = {}) {
         hostname === 'localhost' ||
         hostname === '127.0.0.1' ||
         hostname.startsWith('192.168.') ||
-        hostname.startsWith('10.') ||
-        hostname.startsWith('100.');
-      const isTailscale = hostname.endsWith('.ts.net');
-      // Tailscale Funnel terminates TLS before forwarding HTTP to Caddy.
-      if (proto === 'http' && host && !isLocal && !isTailscale) {
+        hostname.startsWith('10.');
+      if (proto === 'http' && host && !isLocal) {
         res.redirect(301, `https://${host}${req.originalUrl}`);
         return;
       }
