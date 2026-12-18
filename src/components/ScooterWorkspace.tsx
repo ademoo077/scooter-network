@@ -94,7 +94,6 @@ import { ScooterHistorySection } from './scooter/ScooterHistorySection';
 import { ScooterMobileMap } from './scooter/ScooterMobileMap';
 import { ScooterProfileTab } from './scooter/ScooterProfileTab';
 import { AuthImg } from './ui';
-import { MobileApkCard } from './MobileApkCard';
 import {
   matchQuickCategoryDomain,
   QUICK_TREATMENT_PRESETS,
@@ -1538,9 +1537,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
       )}
 
       {tab === 'profile' ? (
-        <div className="space-y-3">
-          <MobileApkCard compact lang={lang} />
-          <ScooterProfileTab
+        <ScooterProfileTab
             darkMode={darkMode}
             onToggleDarkMode={onToggleDarkMode ?? (() => {})}
             xlMode={xlMode}
@@ -1554,7 +1551,6 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
             onOpenLegal={onOpenLegal}
             onOpenCookieSettings={onOpenCookieSettings}
           />
-        </div>
       ) : tab === 'map' ? (
         <ScooterMobileMap
           anomalies={anomalies}

@@ -46,7 +46,7 @@ import {
 } from '../referentiel';
 import { CirconscriptionId } from '../../src/types/anomaly';
 import type { TelemetryHub } from '../telemetry';
-import { getMobileApkInfo } from '../mobileApk';
+import { getMobileApkInfo, resolveApkPath } from '../mobileApk';
 
 const __admin_filename = fileURLToPath(import.meta.url);
 const __admin_dirname = path.dirname(__admin_filename);
@@ -258,6 +258,32 @@ export function createAdminRouter(
       res.setHeader('Cache-Control', 'no-cache');
       res.json({ ok: true, ...getMobileApkInfo(ROOT_DIR) });
     })
+  );
+
+  router.get(
+    '/mobile/apk/info',
+    requireAuth,
+    requireRole('admin'),
+    (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.json(getMobileApkInfo(ROOT_DIR));
+    }
+  );
+
+  router.get(
+    '/mobile/apk',
+    requireAuth,
+    requireRole('admin'),
+    (_req, res) => {
+      const apkPath = resolveApkPath(ROOT_DIR);
+      if (!apkPath) {
+        res.status(404).json({ code: 'APK_NOT_FOUND', error: "Aucun APK mobile n'est disponible pour le moment." });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+      res.download(apkPath, 'env-reseaux-scooter.apk');
+    }
   );
 
   // List users: admin sees all; chef_section sees scooters in their section

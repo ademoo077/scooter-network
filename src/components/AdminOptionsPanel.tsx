@@ -8,7 +8,6 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { AppSettings } from '../types/anomaly';
-import { AdminMobileApkPanel } from './MobileApkCard';
 
 interface AdminOptionsPanelProps {
   settings: AppSettings;
@@ -463,7 +462,6 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
       </div>
     </form>
 
-      <AdminMobileApkPanel />
     </>
   );
 };
