@@ -18,6 +18,7 @@ import { ApiError } from '../utils/api';
 import { trackAnalyticsEvent } from '../utils/consentAndAnalytics';
 import { PWAInstallButton } from './PWAInstallButton';
 import { WilayaLogo } from './WilayaLogo';
+import { MobileApkCard } from './MobileApkCard';
 import { Button } from './ui';
 
 const KEY_FIGURES = [

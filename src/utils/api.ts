@@ -410,7 +410,24 @@ export interface ScooterLeaderboardItem {
   scoreBreakdown: ScooterScoreBreakdown;
 }
 
+export interface MobileApkInfo {
+  available: boolean;
+  filename: string;
+  version: string | null;
+  sizeBytes: number | null;
+  updatedAt: string | null;
+  downloadUrl: string;
+}
+
 export const api = {
+  getMobileApkInfo: () => apiFetch<MobileApkInfo>('/api/mobile/apk/info'),
+  getAdminMobileApkInfo: () => apiFetch<MobileApkInfo>('/api/admin/mobile-apk/info'),
+  uploadMobileApk: async (file: File) => {
+    const form = new FormData();
+    form.append('apk', file);
+    return apiFetch<MobileApkInfo & { ok?: boolean }>('/api/admin/mobile-apk', { method: 'POST', body: form });
+  },
+
   getBootstrapStatus: () =>
     apiFetch<BootstrapStatusResponse>('/api/auth/bootstrap-status'),
   bootstrapAdmin: async (payload: {

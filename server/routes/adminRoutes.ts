@@ -1,4 +1,7 @@
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
@@ -43,6 +46,11 @@ import {
 } from '../referentiel';
 import { CirconscriptionId } from '../../src/types/anomaly';
 import type { TelemetryHub } from '../telemetry';
+import { getMobileApkInfo } from '../mobileApk';
+
+const __admin_filename = fileURLToPath(import.meta.url);
+const __admin_dirname = path.dirname(__admin_filename);
+const ROOT_DIR = path.resolve(__admin_dirname, '..', '..');
 
 const createUserSchema = z.object({
   username: z
@@ -187,6 +195,68 @@ export function createAdminRouter(
 ): Router {
   const router = Router();
   const requireAuth = createAuthMiddleware(db);
+
+  const apkUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 120 * 1024 * 1024, files: 1 },
+    fileFilter: (_req, file, cb) => {
+      const name = (file.originalname || '').toLowerCase();
+      const okMime = file.mimetype === 'application/vnd.android.package-archive' || file.mimetype === 'application/octet-stream' || file.mimetype === '';
+      if (!name.endsWith('.apk') || !okMime) {
+        cb(new Error('Seuls les fichiers .apk sont autoris?s.'));
+        return;
+      }
+      cb(null, true);
+    },
+  });
+
+  router.get(
+    '/admin/mobile-apk/info',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.json(getMobileApkInfo(ROOT_DIR));
+    })
+  );
+
+  router.post(
+    '/admin/mobile-apk',
+    requireAuth,
+    requireRole('admin'),
+    (req, res, next) => {
+      apkUpload.single('apk')(req, res, (err: unknown) => {
+        if (!err) { next(); return; }
+        if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+          res.status(413).json({ code: 'APK_TOO_LARGE', error: 'APK trop volumineux (max 120 Mo).' });
+          return;
+        }
+        const msg = err instanceof Error ? err.message : 'T?l?versement APK invalide.';
+        res.status(400).json({ code: 'APK_UPLOAD_ERROR', error: msg });
+      });
+    },
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const file = (req as AuthenticatedRequest & { file?: Express.Multer.File }).file;
+      if (!file?.buffer || file.buffer.length === 0) {
+        res.status(400).json({ code: 'APK_REQUIRED', error: 'Fichier APK requis.' });
+        return;
+      }
+      const apkDir = path.resolve(ROOT_DIR, 'data', 'apk');
+      fs.mkdirSync(apkDir, { recursive: true });
+      const target = path.join(apkDir, 'env-reseaux-scooter.apk');
+      const tmp = `${target}.tmp`;
+      fs.writeFileSync(tmp, file.buffer);
+      fs.renameSync(tmp, target);
+      await writeAuditLog(db, {
+        userId: req.authUser!.id,
+        action: 'MOBILE_APK_UPLOADED',
+        details: { filename: file.originalname, sizeBytes: file.size },
+        req,
+      });
+      res.setHeader('Cache-Control', 'no-cache');
+      res.json({ ok: true, ...getMobileApkInfo(ROOT_DIR) });
+    })
+  );
 
   // List users: admin sees all; chef_section sees scooters in their section
   router.get(

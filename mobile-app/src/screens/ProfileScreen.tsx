@@ -501,4 +501,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   logoutBtnText: { color: '#fff', fontSize: 14, fontWeight: '800' },
+  communeWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
+  communeChip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999 },
+  communeChipText: { fontSize: 11, fontWeight: '700' },
 });

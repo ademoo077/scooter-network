@@ -2,6 +2,7 @@ import React from 'react';
 import { LucideIcon, Plus, X } from 'lucide-react';
 import { WilayaLogo } from './WilayaLogo';
 import { cx } from './ui';
+import { MobileApkCard } from './MobileApkCard';
 
 export interface SidebarNavItem {
   id: string;
@@ -143,11 +144,10 @@ export const PlatformSidebar: React.FC<PlatformSidebarProps> = ({
           ))}
         </nav>
 
-        {footer && (
-          <div className="border-t border-line p-3 text-[11px] text-muted">
-            {footer}
-          </div>
-        )}
+        <div className="border-t border-line p-3 space-y-3">
+          <MobileApkCard compact />
+          {footer && <div className="text-[11px] text-muted">{footer}</div>}
+        </div>
       </aside>
     </>
   );

@@ -104,6 +104,7 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
   };
 
   return (
+    <>
     <form onSubmit={(e) => void onSave(e)} className="space-y-5">
       {/* Header & Quick Presets */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-4">
@@ -460,5 +461,8 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
         </button>
       </div>
     </form>
+
+      <AdminMobileApkPanel />
+    </>
   );
 };

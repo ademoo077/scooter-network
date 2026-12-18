@@ -27,6 +27,7 @@ services:
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
     volumes:
       - ./data/uploads:/app/data/uploads
+      - ./data/apk:/app/data/apk
     depends_on:
       - db
 

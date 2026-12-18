@@ -16,6 +16,7 @@ import { getServerConfig, validateProductionConfig } from './config';
 import { openDatabase, type AppDatabase } from './db';
 import { createAdminRouter } from './routes/adminRoutes';
 import { createAnalyticsRouter } from './routes/analyticsRoutes';
+import { getMobileApkInfo, resolveApkPath } from './mobileApk';
 import { createAnomalyRouter } from './routes/anomalyRoutes';
 import { createAuthRouter } from './routes/authRoutes';
 import { createGeoRouter } from './routes/geoRoutes';
@@ -379,6 +380,22 @@ export async function createApp(options: CreateAppOptions = {}) {
   app.post('/api/anomalies/:id/photos', photoUploadLimiter);
   app.use('/api', createAnomalyRouter(db, telemetryHub));
   app.post('/api/admin/restore', restoreLimiter);
+  app.get('/api/mobile/apk/info', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    res.json(getMobileApkInfo(ROOT_DIR));
+  });
+
+  app.get('/api/mobile/apk', (_req, res) => {
+    const apkPath = resolveApkPath(ROOT_DIR);
+    if (!apkPath) {
+      res.status(404).json({ code: 'APK_NOT_FOUND', error: "Aucun APK mobile n'est disponible pour le moment." });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    res.download(apkPath, 'env-reseaux-scooter.apk');
+  });
+
   app.use('/api', createAdminRouter(db, telemetryHub));
   app.use('/api', createTelemetryRouter(db, telemetryHub));
   app.use('/api', createNotificationRouter(db, telemetryHub));

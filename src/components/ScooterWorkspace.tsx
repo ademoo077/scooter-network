@@ -94,6 +94,7 @@ import { ScooterHistorySection } from './scooter/ScooterHistorySection';
 import { ScooterMobileMap } from './scooter/ScooterMobileMap';
 import { ScooterProfileTab } from './scooter/ScooterProfileTab';
 import { AuthImg } from './ui';
+import { MobileApkCard } from './MobileApkCard';
 import {
   matchQuickCategoryDomain,
   QUICK_TREATMENT_PRESETS,
@@ -1537,6 +1538,8 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
       )}
 
       {tab === 'profile' ? (
+        <div className="space-y-3">
+          <MobileApkCard compact lang={lang} />
         <ScooterProfileTab
           darkMode={darkMode}
           onToggleDarkMode={onToggleDarkMode ?? (() => {})}
@@ -1625,6 +1628,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
             setShowCreate(true);
           }}
         />
+        </div>
       ) : (
         <div className={`space-y-3.5 ${xlMode ? 'text-[15px]' : ''}`}>
           {/* Road Safety Speed Notice (Non-blocking) */}
