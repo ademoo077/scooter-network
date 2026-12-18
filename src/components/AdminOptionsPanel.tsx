@@ -8,6 +8,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { AppSettings } from '../types/anomaly';
+import { AdminMobileApkPanel } from './MobileApkCard';
 
 interface AdminOptionsPanelProps {
   settings: AppSettings;

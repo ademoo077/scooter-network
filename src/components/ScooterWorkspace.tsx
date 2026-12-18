@@ -1540,23 +1540,24 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
       {tab === 'profile' ? (
         <div className="space-y-3">
           <MobileApkCard compact lang={lang} />
-        <ScooterProfileTab
-          darkMode={darkMode}
-          onToggleDarkMode={onToggleDarkMode ?? (() => {})}
-          xlMode={xlMode}
-          onToggleXlMode={toggleXlMode}
-          onOpenGuide={() => setShowGuide(true)}
-          onSynced={() => void onRefresh()}
-          canExitPreview={canExitPreview}
-          onExitPreview={onExitPreview}
-          anomalies={anomalies}
-          deviceTelemetry={deviceTelemetry}
-          onOpenLegal={onOpenLegal}
-          onOpenCookieSettings={onOpenCookieSettings}
-        />
+          <ScooterProfileTab
+            darkMode={darkMode}
+            onToggleDarkMode={onToggleDarkMode ?? (() => {})}
+            xlMode={xlMode}
+            onToggleXlMode={toggleXlMode}
+            onOpenGuide={() => setShowGuide(true)}
+            onSynced={() => void onRefresh()}
+            canExitPreview={canExitPreview}
+            onExitPreview={onExitPreview}
+            anomalies={anomalies}
+            deviceTelemetry={deviceTelemetry}
+            onOpenLegal={onOpenLegal}
+            onOpenCookieSettings={onOpenCookieSettings}
+          />
+        </div>
       ) : tab === 'map' ? (
         <ScooterMobileMap
-          anomalies={scopedAnomalies}
+          anomalies={anomalies}
           availableCommunes={availableCommunes}
           userGps={
             deviceTelemetry.lat !== null && deviceTelemetry.lng !== null
@@ -1628,7 +1629,6 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
             setShowCreate(true);
           }}
         />
-        </div>
       ) : (
         <div className={`space-y-3.5 ${xlMode ? 'text-[15px]' : ''}`}>
           {/* Road Safety Speed Notice (Non-blocking) */}

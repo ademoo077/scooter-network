@@ -250,8 +250,10 @@ export function createAdminRouter(
       await writeAuditLog(db, {
         userId: req.authUser!.id,
         action: 'MOBILE_APK_UPLOADED',
+        entity: 'mobile_apk',
+        entityId: 'env-reseaux-scooter.apk',
         details: { filename: file.originalname, sizeBytes: file.size },
-        req,
+        ip: req.ip ?? null,
       });
       res.setHeader('Cache-Control', 'no-cache');
       res.json({ ok: true, ...getMobileApkInfo(ROOT_DIR) });
