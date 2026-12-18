@@ -1,4 +1,3 @@
-import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
 import {
   AnomalyEventRecord,
@@ -23,13 +22,10 @@ import {
 const TOKEN_STORE_KEY = 'wilaya_mobile_session_token_v1';
 const SERVER_URL_STORE_KEY = 'wilaya_mobile_server_url_v1';
 
+export const DEFAULT_SERVER_URL = 'https://scooter-network.tail9ac582.ts.net';
+
 let memorySessionToken: string | null = null;
-let memoryServerUrl: string = normalizeServerUrl(
-  String(
-    (Constants.expoConfig?.extra as { defaultApiUrl?: string } | undefined)
-      ?.defaultApiUrl ?? ''
-  )
-);
+let memoryServerUrl: string = normalizeServerUrl(DEFAULT_SERVER_URL);
 
 export class ApiError extends Error {
   status: number;
@@ -66,8 +62,9 @@ export async function hydrateAuthStorage(): Promise<{
       SecureStore.getItemAsync(TOKEN_STORE_KEY),
     ]);
     if (storedUrl) {
-      memoryServerUrl = normalizeServerUrl(storedUrl);
+      await SecureStore.deleteItemAsync(SERVER_URL_STORE_KEY);
     }
+    memoryServerUrl = DEFAULT_SERVER_URL;
     if (storedToken) {
       memorySessionToken = storedToken;
     }
@@ -81,18 +78,14 @@ export async function hydrateAuthStorage(): Promise<{
 }
 
 export async function setStoredServerUrl(url: string): Promise<string> {
-  const normalized = normalizeServerUrl(url);
-  memoryServerUrl = normalized;
+  void url;
+  memoryServerUrl = DEFAULT_SERVER_URL;
   try {
-    if (normalized) {
-      await SecureStore.setItemAsync(SERVER_URL_STORE_KEY, normalized);
-    } else {
-      await SecureStore.deleteItemAsync(SERVER_URL_STORE_KEY);
-    }
+    await SecureStore.setItemAsync(SERVER_URL_STORE_KEY, DEFAULT_SERVER_URL);
   } catch {
     // ignore storage errors
   }
-  return normalized;
+  return DEFAULT_SERVER_URL;
 }
 
 export function getServerUrlSync(): string {

@@ -46,7 +46,7 @@
     },
     "extra": {
       "supportsRtl": true,
-      "defaultApiUrl": "",
+      "defaultApiUrl": "https://scooter-network.tail9ac582.ts.net",
       "eas": {
         "projectId": "b7f95768-05aa-42e7-9158-c005f2a49fc8"
       }

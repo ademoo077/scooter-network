@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -16,7 +16,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppPalette } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
-import { checkServerHealth } from '../utils/api';
 import {
   hapticError,
   hapticLight,
@@ -30,61 +29,18 @@ interface LoginScreenProps {
 }
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ palette }) => {
-  const { serverUrl, setServerUrl, login } = useAuth();
+  const { login } = useAuth();
   const { lang, isAr, toggleLang, t } = useI18n();
 
-  const [urlInput, setUrlInput] = useState(serverUrl);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  const [testingServer, setTestingServer] = useState(false);
-  const [serverTestStatus, setServerTestStatus] = useState<{
-    ok: boolean;
-    message: string;
-  } | null>(null);
-
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (serverUrl && !urlInput) {
-      setUrlInput(serverUrl);
-    }
-  }, [serverUrl, urlInput]);
-
-  const handleTestServer = async () => {
-    hapticLight();
-    setTestingServer(true);
-    setServerTestStatus(null);
-    setErrorMsg(null);
-    const res = await checkServerHealth(urlInput);
-    if (res.ok) {
-      hapticSuccess();
-      await setServerUrl(res.normalizedUrl);
-      setUrlInput(res.normalizedUrl);
-      setServerTestStatus({ ok: true, message: t('serverOk') });
-    } else {
-      hapticError();
-      setServerTestStatus({
-        ok: false,
-        message: `${t('serverFail')}${res.error ? ` (${res.error})` : ''}`,
-      });
-    }
-    setTestingServer(false);
-  };
-
   const handleLogin = async () => {
     setErrorMsg(null);
-    if (!urlInput.trim()) {
-      hapticWarning();
-      setErrorMsg(
-        isAr
-          ? 'يرجى إدخال عنوان خادم المنصة أولاً.'
-          : 'Veuillez renseigner l’adresse du serveur API.'
-      );
-      return;
-    }
     if (!username.trim() || !password) {
       hapticWarning();
       setErrorMsg(
@@ -98,9 +54,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ palette }) => {
     hapticLight();
     setSubmitting(true);
     try {
-      const normalized = await setServerUrl(urlInput);
-      setUrlInput(normalized);
-      await login(username.trim(), password, normalized);
+      await login(username.trim(), password);
       hapticSuccess();
     } catch (err) {
       hapticError();
@@ -202,79 +156,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ palette }) => {
             >
               {t('loginSubtitle')}
             </Text>
-
-            <View style={styles.fieldGroup}>
-              <Text
-                style={[
-                  styles.label,
-                  { color: palette.ink, textAlign: isAr ? 'right' : 'left' },
-                ]}
-              >
-                {t('serverUrlLabel')}
-              </Text>
-              <View style={styles.serverRow}>
-                <TextInput
-                  value={urlInput}
-                  onChangeText={(txt) => {
-                    setUrlInput(txt);
-                    setServerTestStatus(null);
-                  }}
-                  placeholder={t('serverUrlPlaceholder')}
-                  placeholderTextColor={palette.muted}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="url"
-                  style={[
-                    styles.input,
-                    styles.serverInput,
-                    {
-                      backgroundColor: palette.canvasSoft,
-                      borderColor: palette.line,
-                      color: palette.ink,
-                    },
-                  ]}
-                />
-                <Pressable
-                  onPress={handleTestServer}
-                  disabled={testingServer}
-                  style={[
-                    styles.testBtn,
-                    {
-                      backgroundColor: palette.canvasSoft,
-                      borderColor: palette.primary,
-                    },
-                  ]}
-                >
-                  {testingServer ? (
-                    <ActivityIndicator size="small" color={palette.primary} />
-                  ) : (
-                    <Text style={[styles.testBtnText, { color: palette.primary }]}>
-                      {t('testServer')}
-                    </Text>
-                  )}
-                </Pressable>
-              </View>
-              {serverTestStatus ? (
-                <Text
-                  style={[
-                    styles.serverFeedback,
-                    {
-                      color: serverTestStatus.ok
-                        ? palette.emerald
-                        : palette.ruby,
-                    },
-                  ]}
-                >
-                  {serverTestStatus.message}
-                </Text>
-              ) : (
-                <Text style={[styles.hintText, { color: palette.muted }]}>
-                  {isAr
-                    ? 'مثال: https://scooter-alger.duckdns.org أو http://192.168.1.20:3000'
-                    : 'Ex: https://scooter-alger.duckdns.org ou http://192.168.1.20:3000'}
-                </Text>
-              )}
-            </View>
 
             <View style={styles.fieldGroup}>
               <Text
