@@ -2,6 +2,7 @@ import 'dotenv/config';
 import fs from 'fs';
 import JSZip from 'jszip';
 import path from 'path';
+import { createCipheriv, createDecipheriv, randomBytes, scrypt } from 'crypto';
 import { z } from 'zod';
 import { getServerConfig } from './config';
 import { openDatabase, type AppDatabase, type QueryableDb } from './db';
@@ -710,6 +711,45 @@ export async function restoreBackupFromZipBuffer(
   return counts;
 }
 
+
+const BACKUP_ENCRYPTION_KEY_ENV = 'BACKUP_ENCRYPTION_KEY';
+const BACKUP_KEY_SALT = Buffer.from('wilaya-backup-encryption-salt-v1', 'utf8');
+
+async function deriveBackupKey(password: string): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    scrypt(password, BACKUP_KEY_SALT, 32, (err, derivedKey) => {
+      if (err) reject(err);
+      else resolve(derivedKey);
+    });
+  });
+}
+
+export async function encryptBuffer(plaintext: Buffer, key: Buffer): Promise<Buffer> {
+  const iv = randomBytes(16);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  return Buffer.concat([iv, authTag, encrypted]);
+}
+
+export async function decryptBuffer(ciphertext: Buffer, key: Buffer): Promise<Buffer> {
+  const iv = ciphertext.subarray(0, 16);
+  const authTag = ciphertext.subarray(16, 32);
+  const encrypted = ciphertext.subarray(32);
+  const decipher = createDecipheriv('aes-256-gcm', key, iv);
+  decipher.setAuthTag(authTag);
+  return Buffer.concat([decipher.update(encrypted), decipher.final()]);
+}
+
+async function getBackupEncryptionKey(): Promise<Buffer> {
+  const cfg = getServerConfig();
+  const password = process.env[BACKUP_ENCRYPTION_KEY_ENV] || cfg.jwtSecret;
+  if (!password) {
+    throw new Error('BACKUP_ENCRYPTION_KEY ou JWT_SECRET doit ?tre d?finie pour chiffrer les sauvegardes.');
+  }
+  return deriveBackupKey(password);
+}
+
 async function runCliBackup() {
   const cfg = getServerConfig();
   const db = await openDatabase(cfg.databaseUrl);
@@ -721,10 +761,11 @@ async function runCliBackup() {
       .toISOString()
       .replace(/[:.]/g, '-')
       .slice(0, 19);
-    const outFile = path.join(backupsDir, `wilaya-backup-${stamp}.zip`);
-    fs.writeFileSync(outFile, buffer);
-    console.log(`Sauvegarde créée : ${outFile} (${buffer.length} octets)`);
-  } finally {
+    const encryptionKey = await getBackupEncryptionKey();
+    const encryptedBuffer = await encryptBuffer(buffer, encryptionKey);
+    const outFile = path.join(backupsDir, `wilaya-backup-${stamp}.zip.enc`);
+    fs.writeFileSync(outFile, encryptedBuffer);
+    console.log(`Sauvegarde cr??e (chiffr?e) : ${outFile} (${encryptedBuffer.length} octets)`);
     await db.close();
   }
 }
