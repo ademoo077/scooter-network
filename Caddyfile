@@ -6,12 +6,7 @@
 	}
 }
 
-# HTTP: redirection forc?e vers HTTPS (308)
-:80 {
-	redir https://{host}{uri} 308
-}
-
-# Acc?s LAN direct HTTPS (cert auto-sign?)
+# Acc?s HTTPS direct (cert auto-sign?)
 :443 {
 	tls /certs/cert.pem /certs/key.pem
 	encode zstd gzip
