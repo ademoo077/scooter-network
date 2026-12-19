@@ -6,7 +6,7 @@
 	}
 }
 
-# HTTPS direct sur 443 (mapp? sur 8443 de l'h?te)
+# HTTPS direct sur :443 (mapp? sur 8443 de l'h?te)
 # Tailscale Funnel g?re le chiffrement externe via https+insecure://127.0.0.1:8443
 :443 {
 	encode zstd gzip
