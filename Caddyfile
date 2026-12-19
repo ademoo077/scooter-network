@@ -13,7 +13,7 @@ http://{$DOMAIN} {
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		Permissions-Policy "geolocation=(self), camera=(self)"
-		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; img-src 'self' data: blob: https://server.arcgisonline.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self'; frame-ancestors 'none'"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; img-src 'self' data: blob: https://server.arcgisonline.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self'; frame-ancestors 'none'"
 	}
 	handle /api/* {
 		reverse_proxy backend:3000
@@ -38,7 +38,7 @@ http://{$DOMAIN} {
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		Permissions-Policy "geolocation=(self), camera=(self)"
-		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; img-src 'self' data: blob: https://server.arcgisonline.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self'; frame-ancestors 'none'"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; img-src 'self' data: blob: https://server.arcgisonline.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self'; frame-ancestors 'none'"
 	}
 	handle /api/* {
 		reverse_proxy backend:3000
@@ -56,5 +56,5 @@ http://{$DOMAIN} {
 
 # HTTP: redirection forc?e vers HTTPS
 :80 {
-	redir https://{host}{uri} permanent
+	redir https://{host}{uri} 308
 }
