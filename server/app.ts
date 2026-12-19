@@ -184,18 +184,28 @@ async function ensureEnvAdminIfConfigured(
 }
 
 function resolvePublicOrigin(req: Request): string {
+  // getServerConfig() ne renvoie que des origines HTTP(S) valides et normalisees.
   const liveAppUrl = getServerConfig().appUrl;
-  if (liveAppUrl) return liveAppUrl.replace(/\/+$/, '');
+  if (liveAppUrl) return liveAppUrl;
   const fwdProto = req.headers['x-forwarded-proto'];
+  const forwardedProto = (Array.isArray(fwdProto) ? fwdProto[0] : fwdProto || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
   const proto =
-    (Array.isArray(fwdProto) ? fwdProto[0] : fwdProto || '')
-      .split(',')[0]
-      .trim()
-      .toLowerCase() || (req.secure ? 'https' : 'http');
+    forwardedProto === 'https' || forwardedProto === 'http'
+      ? forwardedProto
+      : req.secure
+        ? 'https'
+        : 'http';
   const rawHost = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000';
   const host = (Array.isArray(rawHost) ? rawHost[0] : rawHost)
     .split(',')[0]
-    .trim();
+    .trim()
+    .toLowerCase();
+  if (!/^[a-z0-9.-]+(?::\d{1,5})?$/.test(host)) {
+    return req.secure ? 'https://localhost' : 'http://localhost';
+  }
   return `${proto}://${host}`;
 }
 
@@ -433,7 +443,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         'Disallow: /api/',
         'Disallow: /uploads/',
         `Sitemap: ${origin}/sitemap.xml`,
-      ].join('\n')
+      ].join('\n') + '\n'
     );
   });
 

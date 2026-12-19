@@ -154,6 +154,36 @@ describe('20-Point Compliance: SEO, Privacy Analytics, Anti-Spam & HTTPS Redirec
     );
   });
 
+  it('falls back to forwarded request headers when APP_URL is malformed', async () => {
+    process.env.APP_URL = 'https://';
+    try {
+      const headers = {
+        'X-Forwarded-Proto': 'https',
+        'X-Forwarded-Host': 'scooter-network.tail9ac582.ts.net',
+      };
+      const robotsRes = await fetch(`${baseUrl}/robots.txt`, { headers });
+      expect(robotsRes.status).toBe(200);
+      const robotsText = await robotsRes.text();
+      expect(robotsText).toContain(
+        'Sitemap: https://scooter-network.tail9ac582.ts.net/sitemap.xml'
+      );
+      expect(robotsText).not.toContain('https:/sitemap.xml');
+
+      const sitemapRes = await fetch(`${baseUrl}/sitemap.xml`, { headers });
+      expect(sitemapRes.status).toBe(200);
+      const sitemapXml = await sitemapRes.text();
+      expect(sitemapXml).toContain(
+        '<loc>https://scooter-network.tail9ac582.ts.net/</loc>'
+      );
+      expect(sitemapXml).toContain(
+        '<loc>https://scooter-network.tail9ac582.ts.net/confidentialite</loc>'
+      );
+      expect(sitemapXml).not.toContain('<loc>https:/</loc>');
+    } finally {
+      delete process.env.APP_URL;
+    }
+  });
+
   it('respects consent & DNT on internal analytics and enforces admin RBAC on summary', async () => {
     const declined = await fetch(`${baseUrl}/api/analytics/event`, {
       method: 'POST',
@@ -463,5 +493,4 @@ describe('20-Point Compliance: SEO, Privacy Analytics, Anti-Spam & HTTPS Redirec
     expect(dupJson.user.username).toBe('admin.comp');
   });
 });
-
 

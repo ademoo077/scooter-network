@@ -39,14 +39,16 @@ services:
       - UPLOAD_DIR=/app/data/uploads
       - JWT_SECRET=${JWT_SECRET}
       - ANALYTICS_SALT=${ANALYTICS_SALT}
+      - BACKUP_ENCRYPTION_KEY=${BACKUP_ENCRYPTION_KEY:-}
       - ADMIN_INITIAL_PASSWORD=${ADMIN_INITIAL_PASSWORD}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
-      - APP_URL=https://${DOMAIN}
+      - APP_URL=${APP_URL:-}
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
       - FORCE_HTTPS=${FORCE_HTTPS:-}
     volumes:
       - ./data/uploads:/app/data/uploads
       - ./data/apk:/app/data/apk
+      - ./backups:/app/backups
     depends_on:
       db:
         condition: service_healthy
@@ -72,6 +74,12 @@ services:
       - backend
     expose:
       - "8080"
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
 
   caddy:
     image: caddy:2-alpine
@@ -91,3 +99,9 @@ services:
     depends_on:
       - backend
       - frontend
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:443/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s

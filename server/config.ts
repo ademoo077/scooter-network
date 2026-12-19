@@ -27,6 +27,26 @@ export function isWeakOrExampleSecret(value: string): boolean {
   return false;
 }
 
+/**
+ * Normalise une origine HTTP(S) de configuration.
+ *
+ * Une valeur vide, relative ou malformee (ex. "https://" lorsque DOMAIN n'est
+ * pas defini) est ignoree au lieu de produire des URL publiques cassees dans
+ * robots.txt, sitemap.xml ou les metadonnees Open Graph.
+ */
+export function normalizeHttpOrigin(value: string | undefined | null): string {
+  const raw = (value || '').trim();
+  if (!raw) return '';
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    if (!parsed.hostname) return '';
+    return parsed.origin;
+  } catch {
+    return '';
+  }
+}
+
 export function validateProductionConfig(overrideDatabaseUrl?: string): void {
   if (process.env.NODE_ENV !== 'production') return;
 
@@ -74,10 +94,13 @@ export function getServerConfig() {
     process.env.ANALYTICS_SALT?.trim() || (isProd ? '' : ephemeralAnalyticsSalt);
   const adminInitialPassword = process.env.ADMIN_INITIAL_PASSWORD?.trim() || '';
   const port = Number(process.env.PORT) || 3000;
-  const appUrl = process.env.APP_URL?.trim() || '';
+  // Origine canonique valide uniquement (ex. https://scooter.example.org).
+  // En cas de valeur invalide, resolvePublicOrigin retombe sur les en-tetes
+  // de la requete (reverse proxy) au lieu de fabriquer "https:/...".
+  const appUrl = normalizeHttpOrigin(process.env.APP_URL);
   const allowedOrigins = (process.env.ALLOWED_ORIGINS || '')
     .split(',')
-    .map((s) => s.trim().replace(/\/+$/, ''))
+    .map((s) => normalizeHttpOrigin(s))
     .filter(Boolean);
   const forceHttpsEnv = process.env.FORCE_HTTPS?.trim().toLowerCase();
   const forceHttps =

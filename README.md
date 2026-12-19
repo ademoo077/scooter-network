@@ -222,7 +222,8 @@ ADMIN_INITIAL_PASSWORD="VotreMotDePasseFort16" npm run seed
 | `LEGACY_UPLOAD_DIR` | Répertoire secondaire optionnel pour anciens médias | Vide |
 | `ADMIN_INITIAL_PASSWORD` | Création automatique du compte `admin` au démarrage / seed | Vide |
 | `SEED_DEMO_PASSWORD` | Mot de passe temporaire des comptes de démo lors du `seed` | Aléatoire généré |
-| `APP_URL` | Origine publique autorisée par CORS (ex. `https://votre-domaine`) | Vide |
+| `APP_URL` | Origine publique canonique HTTP(S) (ex. `https://votre-domaine`), utilisée pour CORS, `robots.txt`, `sitemap.xml` et Open Graph. Une valeur malformée est ignorée au profit des en-têtes du reverse proxy. | Vide |
+| `BACKUP_ENCRYPTION_KEY` | Clé dédiée (64+ caractères) pour le chiffrement AES-256-GCM des sauvegardes (`scripts/backup.sh`) | Repli sur `JWT_SECRET` |
 | `GEMINI_API_KEY` | Clé API Gemini côté serveur pour `/api/weekly-summary` (optionnel) | Vide |
 
 </details>
@@ -253,8 +254,11 @@ ADMIN_INITIAL_PASSWORD="VotreMotDePasseFort16" npm run seed
 ## 💾 Sauvegardes & Tests
 
 ```bash
-# Sauvegarde ZIP complète (snapshot tables + photos uploads/) dans ./backups/
+# Sauvegarde complète chiffrée AES-256-GCM (tables + photos) dans ./backups/
 npm run backup
+
+# Sauvegarde planifiée + empreinte SHA-256 + rétention 30 jours (voir docs/EXPLOITATION.md)
+./scripts/backup.sh
 
 # Vérification TypeScript
 npm run lint

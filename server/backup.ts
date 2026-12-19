@@ -774,8 +774,9 @@ async function runCliBackup() {
     const outFile = path.join(backupsDir, `wilaya-backup-${stamp}.zip.enc`);
     fs.writeFileSync(outFile, encryptedBuffer);
     console.log(`Sauvegarde cr??e (chiffr?e) : ${outFile} (${encryptedBuffer.length} octets)`);
-    await db.close();
   } finally {
+    // Fermeture unique (le try ne doit pas fermer le pool une premiere fois,
+    // sinon pg-pool leve "Called end on pool more than once" et le CLI sort en erreur).
     await db.close();
   }
 }

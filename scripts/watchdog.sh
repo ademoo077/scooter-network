@@ -1,44 +1,70 @@
 #!/usr/bin/env bash
-# Watchdog Scooter Network - v?rifie et red?marre les conteneurs non sains
-# ? lancer toutes les minutes via cron : * * * * * /home/server/scooter-network/scripts/watchdog.sh >> /var/log/scooter-watchdog.log 2>&1
+# Scooter Network - watchdog de la pile active (freedomain / Tailscale Funnel)
+# Cron (toutes les minutes) :
+#   * * * * * /home/server/scooter-network/scripts/watchdog.sh >> /home/server/scooter-network/logs/watchdog.log 2>&1
+set -uo pipefail
 
-set -euo pipefail
+COMPOSE_DIR="${COMPOSE_DIR:-/home/server/scooter-network}"
+COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.freedomain.yml}"
+ENV_FILE="${ENV_FILE:-deploy.env}"
+LOG_FILE="${LOG_FILE:-$COMPOSE_DIR/logs/watchdog.log}"
+LOCK_FILE="${WATCHDOG_LOCK_FILE:-/tmp/scooter-watchdog.lock}"
 
-COMPOSE_FILE="docker-compose.freedomain.yml"
-COMPOSE_DIR="/home/server/scooter-network"
-LOG_FILE="/var/log/scooter-watchdog.log"
+mkdir -p "$(dirname "$LOG_FILE")"
+log() { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$LOG_FILE"; }
 
-log() {
-  echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" | tee -a "$LOG_FILE"
-}
-
-cd "$COMPOSE_DIR" || exit 1
-
-# Charger les variables d'environnement
-if [ -f deploy.env ]; then
-  set -a
-  . deploy.env
-  set +a
+# Empeche deux executions simultanees (cron chaque minute + manuel).
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+  exit 0
 fi
 
-SERVICES="backend frontend caddy db"
+cd "$COMPOSE_DIR" || { log "ERREUR: repertoire introuvable: $COMPOSE_DIR"; exit 1; }
+if [ ! -f "$ENV_FILE" ]; then
+  log "ERREUR: fichier d'environnement introuvable: $ENV_FILE"
+  exit 1
+fi
+
+compose=(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE")
+SERVICES=$("${compose[@]}" config --services 2>/dev/null)
+if [ -z "$SERVICES" ]; then
+  log "ERREUR: impossible de lire la configuration compose ($COMPOSE_FILE)"
+  exit 1
+fi
+
+inspect_field() {
+  docker inspect --format "$1" "$2" 2>/dev/null || echo unknown
+}
 
 for svc in $SERVICES; do
-  status=$(docker compose --env-file deploy.env -f "$COMPOSE_FILE" ps --services --filter "name=$svc" --format "{{.Status}}" 2>/dev/null || true)
-  
-  if echo "$status" | grep -q "healthy"; then
+  cid=$("${compose[@]}" ps -q "$svc" 2>/dev/null | head -n1)
+  if [ -z "$cid" ]; then
+    log "ALERTE: $svc sans conteneur. Recreation..."
+    if "${compose[@]}" up -d "$svc" >> "$LOG_FILE" 2>&1; then
+      log "INFO: $svc recree."
+    else
+      log "ECHEC: recreation de $svc impossible."
+    fi
     continue
   fi
-  
-  if echo "$status" | grep -q "running\|starting\|restarting"; then
-    # Conteneur en cours mais pas encore healthy - attendre
-    continue
-  fi
-  
-  # Conteneur arr?t? ou en erreur - red?marrer
-  log "ALERTE: Service $svc n'est pas sain (statut: $status). Red?marrage..."
-  docker compose --env-file deploy.env -f "$COMPOSE_FILE" restart "$svc" >> "$LOG_FILE" 2>&1
-  log "Service $svc red?marr?."
-done
 
-log "V?rification watchdog termin?e."
+  state=$(inspect_field '{{.State.Status}}' "$cid")
+  health=$(inspect_field '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$cid")
+
+  case "$state:$health" in
+    running:healthy|running:starting|running:none)
+      # Service sain (ou sans healthcheck et en cours d'execution).
+      ;;
+    running:unhealthy|exited:*|dead:*|created:*|restarting:*)
+      log "ALERTE: $svc etat=$state sante=$health. Redemarrage..."
+      if "${compose[@]}" restart "$svc" >> "$LOG_FILE" 2>&1; then
+        log "INFO: $svc redemarre."
+      else
+        log "ECHEC: redemarrage de $svc impossible."
+      fi
+      ;;
+    *)
+      log "ALERTE: $svc etat inattendu ($state/$health), intervention manuelle requise."
+      ;;
+  esac
+done
