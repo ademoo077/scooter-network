@@ -8,7 +8,6 @@
 
 # Acc?s HTTPS direct (cert auto-sign?)
 :443 {
-	tls /certs/cert.pem /certs/key.pem
 	encode zstd gzip
 	header {
 		Strict-Transport-Security "max-age=31536000"
