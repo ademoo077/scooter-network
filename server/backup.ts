@@ -767,6 +767,8 @@ async function runCliBackup() {
     fs.writeFileSync(outFile, encryptedBuffer);
     console.log(`Sauvegarde cr??e (chiffr?e) : ${outFile} (${encryptedBuffer.length} octets)`);
     await db.close();
+  } finally {
+    await db.close();
   }
 }
 
