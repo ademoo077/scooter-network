@@ -5,6 +5,15 @@ import React, {
   useEffect,
   useState,
 } from 'react';
+import {
+  authenticateWithBiometrics,
+  type BiometricKind,
+  getBiometricAvailability,
+  getBiometricPolicyAllowed,
+  getBiometricPreference,
+  setBiometricPolicyAllowed,
+  setBiometricPreference,
+} from '../services/biometrics';
 import { AppSettings, EffectiveScope, UserRecord } from '../types/anomaly';
 import {
   getServerUrlSync,
@@ -24,6 +33,16 @@ interface AuthContextValue {
   settings: AppSettings | null;
   isLoading: boolean;
   isAuthenticated: boolean;
+  biometricAvailable: boolean;
+  biometricKind: BiometricKind;
+  biometricEnabled: boolean;
+  biometricLocked: boolean;
+  setBiometricEnabled: (enabled: boolean) => Promise<void>;
+  unlockWithBiometrics: (options: {
+    promptMessage: string;
+    cancelLabel: string;
+    fallbackLabel: string;
+  }) => Promise<boolean>;
   login: (
     username: string,
     password: string,
@@ -31,6 +50,7 @@ interface AuthContextValue {
   ) => Promise<UserRecord>;
   logout: () => Promise<void>;
   refreshMe: () => Promise<void>;
+  applyRemoteSettings: (next: AppSettings) => void;
   changePassword: (
     currentPassword: string,
     newPassword: string
@@ -50,11 +70,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const [scope, setScope] = useState<EffectiveScope | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [biometricAvailable, setBiometricAvailable] = useState(false);
+  const [biometricKind, setBiometricKind] = useState<BiometricKind>('generic');
+  const [biometricEnabled, setBiometricEnabledState] = useState(false);
+  const [biometricLocked, setBiometricLocked] = useState(false);
+  const [biometricAllowed, setBiometricAllowed] = useState(true);
 
   const setServerUrl = useCallback(async (url: string) => {
     const normalized = await setStoredServerUrl(url);
     setServerUrlState(normalized);
     return normalized;
+  }, []);
+
+  const setBiometricEnabled = useCallback(async (enabled: boolean) => {
+    setBiometricEnabledState(enabled);
+    await setBiometricPreference(enabled);
   }, []);
 
   const refreshMe = useCallback(async () => {
@@ -64,6 +94,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       setUser(null);
       setScope(null);
       setSettings(null);
+      setBiometricLocked(false);
       return;
     }
     try {
@@ -71,14 +102,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       setUser(me.user);
       setScope(me.scope);
       setSettings(me.settings);
+      const allowed = me.settings?.mobileEnableBiometrics !== false;
+      setBiometricAllowed(allowed);
+      void setBiometricPolicyAllowed(allowed);
+      if (!allowed) setBiometricLocked(false);
       setSessionTokenState(getSessionTokenSync());
     } catch (err) {
-      if (err && typeof err === 'object' && 'status' in err && (err as { status: number }).status === 401) {
+      if (
+        err &&
+        typeof err === 'object' &&
+        'status' in err &&
+        (err as { status: number }).status === 401
+      ) {
         await setStoredSessionToken(null);
         setSessionTokenState(null);
         setUser(null);
         setScope(null);
         setSettings(null);
+        setBiometricLocked(false);
       }
       // On offline network error while a token exists, preserve minimal fallback state or stay ready
     }
@@ -88,12 +129,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     let active = true;
     (async () => {
       try {
-        const hydrated = await hydrateAuthStorage();
+        const [hydrated, bioAvailability, bioPref, bioPolicy] = await Promise.all([
+          hydrateAuthStorage(),
+          getBiometricAvailability(),
+          getBiometricPreference(),
+          getBiometricPolicyAllowed(),
+        ]);
         if (!active) return;
         setServerUrlState(hydrated.serverUrl);
         setSessionTokenState(hydrated.sessionToken);
+        setBiometricAvailable(bioAvailability.available);
+        setBiometricKind(bioAvailability.kind);
+        setBiometricAllowed(bioPolicy);
+        setBiometricEnabledState(bioAvailability.available && bioPolicy && bioPref);
+
         if (hydrated.serverUrl && hydrated.sessionToken) {
-          await refreshMe();
+          if (bioAvailability.available && bioPolicy && bioPref) {
+            // Gate access to stored SecureStore session token behind biometrics
+            setBiometricLocked(true);
+          } else {
+            await refreshMe();
+          }
         }
       } finally {
         if (active) setIsLoading(false);
@@ -103,6 +159,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       active = false;
     };
   }, [refreshMe]);
+
+  const unlockWithBiometrics = useCallback(
+    async (options: {
+      promptMessage: string;
+      cancelLabel: string;
+      fallbackLabel: string;
+    }): Promise<boolean> => {
+      if (!sessionToken || !biometricAvailable) return false;
+      const ok = await authenticateWithBiometrics(options);
+      if (!ok) return false;
+      await refreshMe();
+      if (getSessionTokenSync()) {
+        setBiometricLocked(false);
+        return true;
+      }
+      setBiometricLocked(false);
+      return false;
+    },
+    [biometricAvailable, refreshMe, sessionToken]
+  );
 
   const login = useCallback(
     async (
@@ -116,7 +192,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       setSessionTokenState(getSessionTokenSync());
       setUser(res.user);
       setScope(res.scope);
-      if (res.settings) setSettings(res.settings);
+      if (res.settings) {
+        setSettings(res.settings);
+        const allowed = res.settings.mobileEnableBiometrics !== false;
+        setBiometricAllowed(allowed);
+        void setBiometricPolicyAllowed(allowed);
+      }
+      setBiometricLocked(false);
       return res.user;
     },
     [serverUrl]
@@ -128,6 +210,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     setUser(null);
     setScope(null);
     setSettings(null);
+    setBiometricLocked(false);
+  }, []);
+
+  const applyRemoteSettings = useCallback((next: AppSettings) => {
+    setSettings((prev) => ({ ...(prev ?? ({} as AppSettings)), ...next }));
+    if (typeof next.mobileEnableBiometrics === 'boolean') {
+      const allowed = next.mobileEnableBiometrics !== false;
+      setBiometricAllowed(allowed);
+      void setBiometricPolicyAllowed(allowed);
+      if (!allowed) setBiometricLocked(false);
+    }
   }, []);
 
   const changePassword = useCallback(
@@ -149,10 +242,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         scope,
         settings,
         isLoading,
-        isAuthenticated: Boolean(user && sessionToken),
+        isAuthenticated: Boolean(user && sessionToken && !biometricLocked),
+        biometricAvailable: biometricAvailable && biometricAllowed,
+        biometricKind,
+        biometricEnabled: biometricEnabled && biometricAllowed,
+        biometricLocked: biometricLocked && biometricAllowed,
+        setBiometricEnabled,
+        unlockWithBiometrics,
         login,
         logout,
         refreshMe,
+        applyRemoteSettings,
         changePassword,
       }}
     >

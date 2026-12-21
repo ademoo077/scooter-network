@@ -31,6 +31,12 @@ const heartbeatSchema = z.object({
     .nullable()
     .optional(),
   gpsAccuracyM: z.number().min(0).max(50000).nullable().optional(),
+  appVersion: z
+    .string()
+    .trim()
+    .regex(/^\d{1,3}\.\d{1,3}\.\d{1,3}(?:-[a-zA-Z0-9.]{1,16})?$/)
+    .nullable()
+    .optional(),
 });
 
 function getAlgiersTodayDateStr(): string {

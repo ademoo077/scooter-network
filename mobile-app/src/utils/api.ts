@@ -7,6 +7,8 @@ import {
   CreateAnomalyPayload,
   EffectiveScope,
   FleetBroadcastRecord,
+  MobileApkInfo,
+  MobileChecklistSubmission,
   NotificationRecord,
   ReportNature,
   SocialPageRecord,
@@ -540,11 +542,34 @@ export const mobileApi = {
     lng?: number | null;
     gpsStatus?: TelemetryGpsStatus | null;
     gpsAccuracyM?: number | null;
+    appVersion?: string | null;
   }) =>
     apiFetch<{ ok: boolean }>('/api/telemetry/heartbeat', {
       method: 'POST',
       json: payload,
     }),
+
+  getMobileApkInfo: () => apiFetch<MobileApkInfo>('/api/mobile/apk/info'),
+
+  requestApkDownloadTicket: () =>
+    apiFetch<{ downloadUrl: string; expiresInSec: number }>(
+      '/api/mobile/apk/download-ticket',
+      { method: 'POST' }
+    ),
+
+  getTodayMobileChecklist: () =>
+    apiFetch<{ submission: MobileChecklistSubmission | null }>(
+      '/api/mobile/checklist-submissions/today'
+    ),
+
+  submitMobileChecklist: (payload: { checkedIds: string[]; appVersion?: string | null }) =>
+    apiFetch<{ ok: boolean; submission: MobileChecklistSubmission }>(
+      '/api/mobile/checklist-submissions',
+      {
+        method: 'POST',
+        json: payload,
+      }
+    ),
 
   searchGeo: (q: string) =>
     apiFetch<GeoSearchResult[]>(

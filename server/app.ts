@@ -256,13 +256,50 @@ export async function createApp(options: CreateAppOptions = {}) {
     next();
   });
 
+  const isProd = process.env.NODE_ENV === 'production';
   app.use(
     helmet({
       xFrameOptions: false,
       crossOriginEmbedderPolicy: false,
       crossOriginOpenerPolicy: false,
       crossOriginResourcePolicy: false,
-      contentSecurityPolicy: false,
+      contentSecurityPolicy: isProd
+        ? {
+            directives: {
+              defaultSrc: ["'self'"],
+              scriptSrc: ["'self'"],
+              scriptSrcAttr: ["'unsafe-inline'"],
+              styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+              fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'],
+              imgSrc: [
+                "'self'",
+                'data:',
+                'blob:',
+                'https://server.arcgisonline.com',
+                'https://*.basemaps.cartocdn.com',
+                'https://*.tile.openstreetmap.org',
+                'https://maps.googleapis.com',
+                'https://maps.gstatic.com',
+              ],
+              connectSrc: [
+                "'self'",
+                'ws:',
+                'wss:',
+                'https://nominatim.openstreetmap.org',
+                'https://server.arcgisonline.com',
+                'https://*.basemaps.cartocdn.com',
+                'https://*.tile.openstreetmap.org',
+                'https://maps.googleapis.com',
+              ],
+              workerSrc: ["'self'", 'blob:'],
+              manifestSrc: ["'self'"],
+              objectSrc: ["'none'"],
+              baseUri: ["'self'"],
+              formAction: ["'self'"],
+              frameAncestors: ["'self'"],
+            },
+          }
+        : false,
     })
   );
   app.use((_req, res, next) => {

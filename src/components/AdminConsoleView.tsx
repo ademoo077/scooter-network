@@ -25,6 +25,7 @@ import {
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  Smartphone,
   Trash2,
   Upload,
   UserCheck,
@@ -57,6 +58,7 @@ import {
 import { AdminAnalyticsCompliancePanel } from './AdminAnalyticsCompliancePanel';
 import { AdminBroadcastsPanel } from './AdminBroadcastsPanel';
 import { AdminDuplicatesPanel } from './AdminDuplicatesPanel';
+import { AdminMobileControlPanel } from './AdminMobileControlPanel';
 import { AdminOptionsPanel } from './AdminOptionsPanel';
 import { AdminScooterFleetPanel } from './AdminScooterFleetPanel';
 import { ScooterLeaderboardPanel } from './ScooterLeaderboardPanel';
@@ -66,6 +68,7 @@ import { AuthImg } from './ui';
 export type AdminSubTab =
   | 'supervision'
   | 'scooters'
+  | 'mobile-control'
   | 'broadcasts'
   | 'duplicates'
   | 'users'
@@ -144,6 +147,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
   const [auditFilter, setAuditFilter] = useState('');
   const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [savedSettings, setSavedSettings] = useState<AppSettings | null>(null);
   const [telemetry, setTelemetry] = useState<ScooterTelemetrySnapshot | null>(null);
 
   const [busy, setBusy] = useState(false);
@@ -214,6 +218,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
       setPendingValidationCount(stRes.pendingValidationCount);
       setCoverage(covRes);
       setSettings(setRes.settings);
+      setSavedSettings(setRes.settings);
       setAuditLogs(audRes.logs);
       if (telRes) setTelemetry(telRes);
 
@@ -652,6 +657,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
     try {
       const res = await api.updateSettings(settings);
       setSettings(res.settings);
+      setSavedSettings(res.settings);
       await refreshMe();
       setBanner(
         'Options & paramètres système enregistrés et appliqués immédiatement à la flotte.'
@@ -832,6 +838,11 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             id: 'scooters' as const,
             label: `Flotte Scooters (${scooters.length})`,
             icon: Radio,
+          },
+          {
+            id: 'mobile-control' as const,
+            label: 'Contrôle App Mobile',
+            icon: Smartphone,
           },
           {
             id: 'broadcasts' as const,
@@ -1935,6 +1946,19 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
         <AdminOptionsPanel
           settings={settings}
           busy={busy}
+          onChange={setSettings}
+          onSave={handleSaveSettings}
+        />
+      )}
+
+      {/* TAB 4C: CONTROLE APP MOBILE */}
+      {subTab === 'mobile-control' && settings && (
+        <AdminMobileControlPanel
+          settings={settings}
+          savedSettings={savedSettings}
+          busy={busy}
+          connectedCount={telemetry?.summary?.connectedCount}
+          telemetryUnits={telemetry?.units ?? []}
           onChange={setSettings}
           onSave={handleSaveSettings}
         />

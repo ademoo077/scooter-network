@@ -72,6 +72,7 @@ function makeUnit(
     gpsStatus: 'granted',
     gpsAccuracyM: 10,
     gpsUpdatedAt: new Date().toISOString(),
+    appVersion: null,
     source: 'device',
     lastSeenAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),

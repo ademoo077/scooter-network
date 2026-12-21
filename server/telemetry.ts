@@ -47,6 +47,7 @@ export interface ScooterTelemetryUnit {
   gpsStatus: TelemetryGpsStatus;
   gpsAccuracyM: number | null;
   gpsUpdatedAt: string | null;
+  appVersion: string | null;
   source: 'device' | 'fleet';
   lastSeenAt: string;
   updatedAt: string;
@@ -82,6 +83,7 @@ export interface HeartbeatInput {
   lng?: number | null;
   gpsStatus?: TelemetryGpsStatus | null;
   gpsAccuracyM?: number | null;
+  appVersion?: string | null;
   source?: 'device' | 'fleet';
 }
 
@@ -155,6 +157,14 @@ export function normalizeBatteryLevel(value: unknown): number | null {
 
 function round1(n: number): number {
   return Math.round(n * 10) / 10;
+}
+
+const APP_VERSION_RE = /^\d{1,3}\.\d{1,3}\.\d{1,3}(?:-[a-zA-Z0-9.]{1,16})?$/;
+
+export function sanitizeAppVersion(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return APP_VERSION_RE.test(trimmed) ? trimmed : null;
 }
 
 function parseCookies(cookieHeader: string | undefined): Record<string, string> {
@@ -573,6 +583,7 @@ export class TelemetryHub {
                 : p.gpsAccuracyM === null
                   ? null
                   : undefined,
+            appVersion: sanitizeAppVersion(p.appVersion) ?? undefined,
             source: 'device',
           });
         }
@@ -726,6 +737,7 @@ export class TelemetryHub {
           signal_quality: cachedUnit.signalQuality,
           lat: cachedUnit.coordinates?.lat ?? null,
           lng: cachedUnit.coordinates?.lng ?? null,
+          app_version: cachedUnit.appVersion ?? null,
           source: cachedUnit.source,
         }
       : await this.db.get<{
@@ -737,6 +749,7 @@ export class TelemetryHub {
           signal_quality: string;
           lat: number | null;
           lng: number | null;
+          app_version: string | null;
           source: string;
         }>('SELECT * FROM scooter_telemetry WHERE user_id = $1', [userId]);
 
@@ -847,11 +860,16 @@ export class TelemetryHub {
       gpsUpdatedAt: nextGpsUpdatedAt,
     });
 
+    const nextAppVersion =
+      sanitizeAppVersion(input.appVersion) ??
+      sanitizeAppVersion(existing?.app_version) ??
+      null;
+
     await this.db.run(
       `INSERT INTO scooter_telemetry (
          user_id, battery_level, is_charging, avg_speed_kmh, current_speed_kmh,
-         connection_state, signal_quality, lat, lng, source, last_seen_at, updated_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now(), now())
+         connection_state, signal_quality, lat, lng, app_version, source, last_seen_at, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), now())
        ON CONFLICT (user_id) DO UPDATE SET
          battery_level = EXCLUDED.battery_level,
          is_charging = EXCLUDED.is_charging,
@@ -861,6 +879,7 @@ export class TelemetryHub {
          signal_quality = EXCLUDED.signal_quality,
          lat = EXCLUDED.lat,
          lng = EXCLUDED.lng,
+         app_version = COALESCE(EXCLUDED.app_version, scooter_telemetry.app_version),
          source = EXCLUDED.source,
          last_seen_at = now(),
          updated_at = now()`,
@@ -874,6 +893,7 @@ export class TelemetryHub {
         signalQuality,
         lat,
         lng,
+        nextAppVersion,
         source,
       ]
     );
@@ -911,6 +931,7 @@ export class TelemetryHub {
       gpsStatus: nextGpsStatus,
       gpsAccuracyM: nextGpsAccuracy,
       gpsUpdatedAt: nextGpsUpdatedAt,
+      appVersion: nextAppVersion,
       source,
       lastSeenAt: nowIso,
       updatedAt: nowIso,
@@ -1140,6 +1161,33 @@ export class TelemetryHub {
     }
   }
 
+  notifySettingsUpdated(settings: unknown): void {
+    const serialized = JSON.stringify({
+      type: 'settings:updated',
+      payload: settings,
+    });
+    for (const sockets of this.scooterSockets.values()) {
+      for (const ws of sockets) {
+        if (ws.readyState === WebSocket.OPEN) {
+          try {
+            ws.send(serialized);
+          } catch {
+            // ignore transient closed socket
+          }
+        }
+      }
+    }
+    for (const client of this.dashboardClients) {
+      if (client.ws.readyState === WebSocket.OPEN) {
+        try {
+          client.ws.send(serialized);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
   private broadcastUnitUpdateFromCache(targetUnit: ScooterTelemetryUnit): void {
     if (this.dashboardClients.size === 0) return;
 
@@ -1257,6 +1305,7 @@ export class TelemetryHub {
       signal_quality: string;
       lat: number | null;
       lng: number | null;
+      app_version: string | null;
       source: string;
       last_seen_at: Date | string;
       updated_at: Date | string;
@@ -1382,6 +1431,7 @@ export class TelemetryHub {
         gpsUpdatedAt:
           gpsMeta?.gpsUpdatedAt ??
           (coordinates && source === 'device' ? updatedIso : null),
+        appVersion: sanitizeAppVersion(tel?.app_version),
         source,
         lastSeenAt: lastSeenIso,
         updatedAt: updatedIso,

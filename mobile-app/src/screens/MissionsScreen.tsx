@@ -44,6 +44,7 @@ interface MissionsScreenProps {
   communeFilter: string | null;
   refreshing: boolean;
   defaultSort: 'priority' | 'nearest';
+  showHistoryTab?: boolean;
   onClearCommuneFilter: () => void;
   onDismissBroadcast: (id: number) => void;
   onRefresh: () => void;
@@ -64,6 +65,7 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
   communeFilter,
   refreshing,
   defaultSort,
+  showHistoryTab = true,
   onClearCommuneFilter,
   onDismissBroadcast,
   onRefresh,
@@ -77,6 +79,12 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
   const [sortMode, setSortMode] = useState<'priority' | 'nearest'>(defaultSort);
   const [searchQuery, setSearchQuery] = useState('');
   const [tourIndex, setTourIndex] = useState(0);
+
+  useEffect(() => {
+    if (!showHistoryTab && stage === 'history') {
+      setStage('reported');
+    }
+  }, [showHistoryTab, stage]);
 
   const visibleBroadcasts = useMemo(
     () =>
@@ -248,6 +256,7 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
               onClearCommuneFilter={onClearCommuneFilter}
               tourQueueLength={tourQueue.length}
               tourIndex={tourIndex}
+              showHistoryTab={showHistoryTab}
               onStepTour={(delta) => {
                 if (tourQueue.length <= 1) return;
                 hapticLight();
@@ -352,6 +361,7 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
               onClearCommuneFilter={onClearCommuneFilter}
               tourQueueLength={tourQueue.length}
               tourIndex={tourIndex}
+              showHistoryTab={showHistoryTab}
               onStepTour={(delta) => {
                 if (tourQueue.length <= 1) return;
                 hapticLight();
@@ -436,6 +446,7 @@ interface MissionsHeaderProps {
   onClearCommuneFilter: () => void;
   tourQueueLength: number;
   tourIndex: number;
+  showHistoryTab?: boolean;
   onStepTour: (delta: number) => void;
   activeTourStop: AnomalyRecord | null;
   distanceMap: Map<string, number>;
@@ -464,6 +475,7 @@ const MissionsHeader: React.FC<MissionsHeaderProps> = ({
   onClearCommuneFilter,
   tourQueueLength,
   tourIndex,
+  showHistoryTab = true,
   onStepTour,
   activeTourStop,
   distanceMap,
@@ -819,10 +831,14 @@ const MissionsHeader: React.FC<MissionsHeaderProps> = ({
                 ? `منجزة (${counts.treated})`
                 : `Clôturés (${counts.treated})`,
             },
-            {
-              id: 'history',
-              label: t('tabMyDone'),
-            },
+            ...(showHistoryTab
+              ? [
+                  {
+                    id: 'history' as MissionsStage,
+                    label: t('tabMyDone'),
+                  },
+                ]
+              : []),
           ] as { id: MissionsStage; label: string }[]
         ).map((tab) => {
           const active = stage === tab.id;

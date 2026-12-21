@@ -21,6 +21,7 @@
         "NSLocationAlwaysAndWhenInUseUsageDescription": "Le suivi GPS en arrière-plan permet à la supervision de suivre votre tournée même lorsque l'écran est verrouillé.",
         "NSCameraUsageDescription": "L'appareil photo est utilisé pour capturer les preuves AVANT et APRÈS intervention.",
         "NSPhotoLibraryUsageDescription": "L'accès aux photos permet de joindre une photo prise sur le terrain.",
+        "NSFaceIDUsageDescription": "Utilisez Face ID ou votre empreinte pour déverrouiller rapidement votre session terrain.",
         "UIBackgroundModes": [
           "location"
         ]
@@ -69,7 +70,13 @@
           "cameraPermission": "Autoriser l'appareil photo pour photographier les anomalies AVANT et APRÈS traitement."
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Autoriser Face ID pour déverrouiller rapidement votre session terrain."
+        }
+      ]
     ]
   }
 }

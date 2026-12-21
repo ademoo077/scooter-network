@@ -436,6 +436,10 @@ export const api = {
     form.append('apk', file);
     return apiFetch<MobileApkInfo & { ok?: boolean }>('/api/admin/mobile-apk', { method: 'POST', body: form });
   },
+  getAdminMobileChecklists: (date?: string) =>
+    apiFetch<{ date: string; submissions: import('../types/anomaly').MobileChecklistSubmission[] }>(
+      `/api/admin/mobile-checklists${date ? `?date=${encodeURIComponent(date)}` : ''}`
+    ),
 
   getBootstrapStatus: () =>
     apiFetch<BootstrapStatusResponse>('/api/auth/bootstrap-status'),

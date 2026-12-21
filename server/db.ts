@@ -35,6 +35,22 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   lowBatteryAlertPct: 20,
   maxSpeedAlertKmh: 75,
   defaultScooterSort: 'priority',
+  mobileShowMapTab: true,
+  mobileShowPerimeterTab: true,
+  mobileShowHistoryTab: true,
+  mobileShowGuideButton: true,
+  mobileShowBroadcastsBanner: true,
+  mobileEnableBiometrics: true,
+  mobileEnableVoiceNotes: true,
+  mobileEnableQuickPresets: true,
+  mobileEnableXlModeToggle: true,
+  mobileAppTitle: 'Env Réseaux 16',
+  mobileWelcomeBanner: '',
+  mobileMaintenanceMode: false,
+  mobileMaintenanceMessage: '',
+  mobileMinAppVersion: '1.0.0',
+  mobileCustomActions: [],
+  mobileChecklistItems: [],
 };
 
 export interface QueryableDb {

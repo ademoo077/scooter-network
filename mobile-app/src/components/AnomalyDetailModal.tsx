@@ -1065,37 +1065,41 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
                 </Pressable>
               </View>
 
-              <Text style={[styles.subLabel, { color: palette.ink }]}>
-                {isAr ? 'ملخص سريع' : 'Phrases rapides'}
-              </Text>
-              <View style={styles.presetWrap}>
-                {QUICK_TREATMENT_PRESETS.map((pr) => (
-                  <Pressable
-                    key={pr.id}
-                    onPress={() => {
-                      hapticLight();
-                      setTreatComment(isAr ? pr.labelAr : pr.labelFr);
-                    }}
-                    style={[
-                      styles.presetBtn,
-                      {
-                        backgroundColor: palette.canvasSoft,
-                        borderColor: palette.line,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={{
-                        color: palette.ink,
-                        fontSize: 12.5,
-                        fontWeight: '700',
-                      }}
-                    >
-                      {isAr ? pr.labelAr : pr.labelFr}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
+              {settings?.mobileEnableQuickPresets !== false ? (
+                <>
+                  <Text style={[styles.subLabel, { color: palette.ink }]}>
+                    {isAr ? 'ملخص سريع' : 'Phrases rapides'}
+                  </Text>
+                  <View style={styles.presetWrap}>
+                    {QUICK_TREATMENT_PRESETS.map((pr) => (
+                      <Pressable
+                        key={pr.id}
+                        onPress={() => {
+                          hapticLight();
+                          setTreatComment(isAr ? pr.labelAr : pr.labelFr);
+                        }}
+                        style={[
+                          styles.presetBtn,
+                          {
+                            backgroundColor: palette.canvasSoft,
+                            borderColor: palette.line,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            color: palette.ink,
+                            fontSize: 12.5,
+                            fontWeight: '700',
+                          }}
+                        >
+                          {isAr ? pr.labelAr : pr.labelFr}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </>
+              ) : null}
 
               <TextInput
                 value={treatComment}
@@ -1103,8 +1107,12 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
                 multiline
                 placeholder={
                   isAr
-                    ? 'ملاحظات حول التدخل الميداني…'
-                    : 'Commentaire d’intervention…'
+                    ? settings?.mobileEnableVoiceNotes !== false
+                      ? 'ملاحظات حول التدخل (يمكنك استخدام ميكروفون لوحة المفاتيح)…'
+                      : 'ملاحظات حول التدخل الميداني…'
+                    : settings?.mobileEnableVoiceNotes !== false
+                      ? 'Commentaire d’intervention (dictée via micro du clavier)…'
+                      : 'Commentaire d’intervention…'
                 }
                 placeholderTextColor={palette.muted}
                 style={[

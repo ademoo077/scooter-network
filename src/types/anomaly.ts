@@ -263,6 +263,23 @@ export interface AuditLogRecord {
   createdAt: string;
 }
 
+export interface MobileCustomAction {
+  id: string;
+  label: string;
+  labelAr?: string;
+  kind: 'tel' | 'url' | 'note';
+  value: string;
+  enabled: boolean;
+}
+
+export interface MobileChecklistItem {
+  id: string;
+  label: string;
+  labelAr?: string;
+  required: boolean;
+  enabled: boolean;
+}
+
 export interface AppSettings {
   validationRequired: boolean;
   overdueDaysCritique: number;
@@ -283,6 +300,23 @@ export interface AppSettings {
   lowBatteryAlertPct: number;
   maxSpeedAlertKmh: number;
   defaultScooterSort: 'priority' | 'nearest';
+  // Remote Mobile App Control
+  mobileShowMapTab?: boolean;
+  mobileShowPerimeterTab?: boolean;
+  mobileShowHistoryTab?: boolean;
+  mobileShowGuideButton?: boolean;
+  mobileShowBroadcastsBanner?: boolean;
+  mobileEnableBiometrics?: boolean;
+  mobileEnableVoiceNotes?: boolean;
+  mobileEnableQuickPresets?: boolean;
+  mobileEnableXlModeToggle?: boolean;
+  mobileAppTitle?: string;
+  mobileWelcomeBanner?: string;
+  mobileMaintenanceMode?: boolean;
+  mobileMaintenanceMessage?: string;
+  mobileMinAppVersion?: string;
+  mobileCustomActions?: MobileCustomAction[];
+  mobileChecklistItems?: MobileChecklistItem[];
 }
 
 export interface AnomalyRecord {
@@ -562,10 +596,26 @@ export interface ScooterTelemetryUnit {
   gpsStatus?: TelemetryGpsStatus;
   gpsAccuracyM?: number | null;
   gpsUpdatedAt?: string | null;
+  appVersion?: string | null;
   source: 'device' | 'fleet';
   lastSeenAt: string;
   updatedAt: string;
   history: TelemetrySamplePoint[];
+}
+
+export interface MobileChecklistSubmission {
+  userId: number;
+  username: string;
+  fullName: string;
+  sectionId: number | null;
+  sectionName: string | null;
+  submissionDate: string;
+  checkedIds: string[];
+  requiredCount: number;
+  checkedRequiredCount: number;
+  allRequiredOk: boolean;
+  appVersion: string | null;
+  submittedAt: string;
 }
 
 export interface ScooterTelemetrySummary {

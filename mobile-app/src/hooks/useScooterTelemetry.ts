@@ -1,4 +1,5 @@
 import * as Battery from 'expo-battery';
+import Constants from 'expo-constants';
 import * as Location from 'expo-location';
 import * as Network from 'expo-network';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -10,6 +11,7 @@ import {
   stopBackgroundLocationUpdates,
 } from '../services/backgroundLocation';
 import {
+  AppSettings,
   FleetBroadcastRecord,
   NotificationRecord,
   TelemetryConnectionState,
@@ -27,6 +29,7 @@ type RnWebSocketCtor = new (
 export interface TelemetryHookCallbacks {
   onBroadcastNew?: (broadcast: FleetBroadcastRecord) => void;
   onBroadcastUpdated?: () => void;
+  onSettingsUpdated?: (settings: AppSettings) => void;
   onNotificationNew?: (
     notification: NotificationRecord,
     unreadCount?: number
@@ -175,6 +178,7 @@ export function useScooterTelemetry(
       lng: snap.gpsCoords?.lng ?? null,
       gpsStatus: snap.gpsStatus,
       gpsAccuracyM: snap.gpsAccuracyM,
+      appVersion: Constants.expoConfig?.version || '1.0.0',
     };
 
     const ws = wsRef.current;
@@ -412,16 +416,22 @@ export function useScooterTelemetry(
             const msg = JSON.parse(String(event.data)) as {
               type?: string;
               broadcast?: FleetBroadcastRecord;
+              payload?: unknown;
               notification?: NotificationRecord;
               unreadCount?: number;
             };
             if (msg.type === 'telemetry:ping_request') {
               void requestGpsNow();
               void pushHeartbeat();
-            } else if (msg.type === 'fleet:broadcast' && msg.broadcast) {
-              callbacksRef.current.onBroadcastNew?.(msg.broadcast);
+            } else if (msg.type === 'fleet:broadcast') {
+              const bc = (msg.broadcast ?? msg.payload) as FleetBroadcastRecord | undefined;
+              if (bc && typeof bc === 'object') {
+                callbacksRef.current.onBroadcastNew?.(bc);
+              }
             } else if (msg.type === 'fleet:broadcast_updated') {
               callbacksRef.current.onBroadcastUpdated?.();
+            } else if (msg.type === 'settings:updated' && msg.payload && typeof msg.payload === 'object') {
+              callbacksRef.current.onSettingsUpdated?.(msg.payload as AppSettings);
             } else if (msg.type === 'notification:new' && msg.notification) {
               callbacksRef.current.onNotificationNew?.(
                 msg.notification,

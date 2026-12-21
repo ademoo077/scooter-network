@@ -184,6 +184,23 @@ export interface UserRecord {
   active: boolean;
 }
 
+export interface MobileCustomAction {
+  id: string;
+  label: string;
+  labelAr?: string;
+  kind: 'tel' | 'url' | 'note';
+  value: string;
+  enabled: boolean;
+}
+
+export interface MobileChecklistItem {
+  id: string;
+  label: string;
+  labelAr?: string;
+  required: boolean;
+  enabled: boolean;
+}
+
 export interface AppSettings {
   validationRequired: boolean;
   overdueDaysCritique: number;
@@ -204,6 +221,22 @@ export interface AppSettings {
   lowBatteryAlertPct: number;
   maxSpeedAlertKmh: number;
   defaultScooterSort: 'priority' | 'nearest';
+  mobileShowMapTab?: boolean;
+  mobileShowPerimeterTab?: boolean;
+  mobileShowHistoryTab?: boolean;
+  mobileShowGuideButton?: boolean;
+  mobileShowBroadcastsBanner?: boolean;
+  mobileEnableBiometrics?: boolean;
+  mobileEnableVoiceNotes?: boolean;
+  mobileEnableQuickPresets?: boolean;
+  mobileEnableXlModeToggle?: boolean;
+  mobileAppTitle?: string;
+  mobileWelcomeBanner?: string;
+  mobileMaintenanceMode?: boolean;
+  mobileMaintenanceMessage?: string;
+  mobileMinAppVersion?: string;
+  mobileCustomActions?: MobileCustomAction[];
+  mobileChecklistItems?: MobileChecklistItem[];
 }
 
 export interface AnomalyRecord {
@@ -316,3 +349,22 @@ export interface NotificationRecord {
 export type TelemetryConnectionState = 'online' | 'charging' | 'idle' | 'offline';
 export type TelemetrySignalQuality = 'good' | 'fair' | 'poor' | 'none';
 export type TelemetryGpsStatus = 'granted' | 'prompt' | 'denied' | 'unavailable' | 'unknown';
+
+export interface MobileChecklistSubmission {
+  submissionDate: string;
+  checkedIds: string[];
+  requiredCount: number;
+  checkedRequiredCount: number;
+  allRequiredOk: boolean;
+  appVersion: string | null;
+  submittedAt: string;
+}
+
+export interface MobileApkInfo {
+  available: boolean;
+  filename?: string;
+  sizeBytes?: number;
+  updatedAt?: string;
+  downloadUrl: string;
+}
+

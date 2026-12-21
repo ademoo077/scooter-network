@@ -24,6 +24,11 @@ interface ProfileScreenProps {
   offlineQueue: OfflineOp[];
   syncingQueue: boolean;
   telemetry: ScooterTelemetryState;
+  allowXlMode?: boolean;
+  appVersion?: string;
+  needsUpdate?: boolean;
+  downloadingUpdate?: boolean;
+  onDownloadUpdate?: () => void;
   onToggleDarkMode: () => void;
   onToggleXlMode: () => void;
   onSyncQueue: () => void;
@@ -39,6 +44,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   offlineQueue,
   syncingQueue,
   telemetry,
+  allowXlMode = true,
+  appVersion = '1.0.0',
+  needsUpdate = false,
+  downloadingUpdate = false,
+  onDownloadUpdate,
   onToggleDarkMode,
   onToggleXlMode,
   onSyncQueue,
@@ -203,17 +213,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </View>
         </Pressable>
 
-        <View style={styles.prefRow}>
-          <View style={styles.prefText}>
-            <Text style={[styles.prefTitle, { color: palette.ink }]}>
-              {t('scooterXlMode')}
-            </Text>
-            <Text style={[styles.prefSub, { color: palette.muted }]}>
-              {t('scooterXlDesc')}
-            </Text>
+        {allowXlMode ? (
+          <View style={styles.prefRow}>
+            <View style={styles.prefText}>
+              <Text style={[styles.prefTitle, { color: palette.ink }]}>
+                {t('scooterXlMode')}
+              </Text>
+              <Text style={[styles.prefSub, { color: palette.muted }]}>
+                {t('scooterXlDesc')}
+              </Text>
+            </View>
+            <Switch value={xlMode} onValueChange={onToggleXlMode} />
           </View>
-          <Switch value={xlMode} onValueChange={onToggleXlMode} />
-        </View>
+        ) : null}
 
         <View style={styles.prefRow}>
           <View style={styles.prefText}>
@@ -389,8 +401,27 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         ]}
       >
         <Text style={{ color: palette.muted, fontSize: 12 }}>
-          {t('serverUrlLabel')}: {serverUrl}
+          {t('serverUrlLabel')}: {serverUrl} · v{appVersion}
         </Text>
+        {needsUpdate && onDownloadUpdate ? (
+          <Pressable
+            onPress={onDownloadUpdate}
+            disabled={downloadingUpdate}
+            style={[
+              styles.outlineBtn,
+              { borderColor: palette.amber, backgroundColor: palette.amberTint },
+            ]}
+          >
+            {downloadingUpdate ? (
+              <ActivityIndicator size="small" color={palette.amber} />
+            ) : (
+              <Ionicons name="cloud-download-outline" size={18} color={palette.amber} />
+            )}
+            <Text style={[styles.outlineBtnText, { color: palette.ink }]}>
+              {isAr ? 'تحميل التحديث الجديد' : 'Mettre à jour l’application (APK)'}
+            </Text>
+          </Pressable>
+        ) : null}
         <Pressable
           onPress={onOpenGuide}
           style={[styles.outlineBtn, { borderColor: palette.line }]}

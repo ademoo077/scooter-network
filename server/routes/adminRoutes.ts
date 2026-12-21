@@ -129,6 +129,50 @@ const proposalResolveSchema = z.object({
   adminNote: z.string().trim().max(300).optional(),
 });
 
+const mobileCustomActionSchema = z
+  .object({
+    id: z.string().trim().min(1).max(64),
+    label: z.string().trim().min(1).max(48),
+    labelAr: z.string().trim().max(48).optional(),
+    kind: z.enum(['tel', 'url', 'note']),
+    value: z.string().trim().min(1).max(300),
+    enabled: z.boolean(),
+  })
+  .superRefine((item, ctx) => {
+    if (item.kind === 'url') {
+      try {
+        const parsed = new URL(item.value);
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: 'URL autorisées uniquement en http:// ou https://.',
+            path: ['value'],
+          });
+        }
+      } catch {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'URL invalide pour le bouton personnalisé.',
+          path: ['value'],
+        });
+      }
+    } else if (item.kind === 'tel' && !/^[0-9+\-()\s]{4,30}$/.test(item.value)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Numéro de téléphone invalide.',
+        path: ['value'],
+      });
+    }
+  });
+
+const mobileChecklistItemSchema = z.object({
+  id: z.string().trim().min(1).max(64),
+  label: z.string().trim().min(1).max(90),
+  labelAr: z.string().trim().max(90).optional(),
+  required: z.boolean(),
+  enabled: z.boolean(),
+});
+
 const settingsSchema = z.object({
   validationRequired: z.boolean().optional(),
   overdueDaysCritique: z.number().int().min(1).max(60).optional(),
@@ -149,6 +193,26 @@ const settingsSchema = z.object({
   lowBatteryAlertPct: z.number().int().min(5).max(50).optional(),
   maxSpeedAlertKmh: z.number().int().min(20).max(120).optional(),
   defaultScooterSort: z.enum(['priority', 'nearest']).optional(),
+  mobileShowMapTab: z.boolean().optional(),
+  mobileShowPerimeterTab: z.boolean().optional(),
+  mobileShowHistoryTab: z.boolean().optional(),
+  mobileShowGuideButton: z.boolean().optional(),
+  mobileShowBroadcastsBanner: z.boolean().optional(),
+  mobileEnableBiometrics: z.boolean().optional(),
+  mobileEnableVoiceNotes: z.boolean().optional(),
+  mobileEnableQuickPresets: z.boolean().optional(),
+  mobileEnableXlModeToggle: z.boolean().optional(),
+  mobileAppTitle: z.string().trim().min(2).max(36).optional(),
+  mobileWelcomeBanner: z.string().trim().max(240).optional(),
+  mobileMaintenanceMode: z.boolean().optional(),
+  mobileMaintenanceMessage: z.string().trim().max(240).optional(),
+  mobileMinAppVersion: z
+    .string()
+    .trim()
+    .regex(/^\d{1,3}\.\d{1,3}\.\d{1,3}$/, 'Format de version attendu : ex. 1.0.0')
+    .optional(),
+  mobileCustomActions: z.array(mobileCustomActionSchema).max(10).optional(),
+  mobileChecklistItems: z.array(mobileChecklistItemSchema).max(12).optional(),
 });
 
 const bulkAssignSchema = z.object({
@@ -210,12 +274,59 @@ export function createAdminRouter(
       const name = (file.originalname || '').toLowerCase();
       const okMime = file.mimetype === 'application/vnd.android.package-archive' || file.mimetype === 'application/octet-stream' || file.mimetype === '';
       if (!name.endsWith('.apk') || !okMime) {
-        cb(new Error('Seuls les fichiers .apk sont autoris?s.'));
+        cb(new Error('Seuls les fichiers .apk sont autorisés.'));
         return;
       }
       cb(null, true);
     },
   });
+
+  function signApkTicket(userId: number, role: string): string {
+    const exp = Date.now() + 5 * 60_000;
+    const payload = Buffer.from(
+      JSON.stringify({ uid: userId, role, exp, purpose: 'apk_dl' }),
+      'utf8'
+    ).toString('base64url');
+    const sig = crypto
+      .createHmac('sha256', getServerConfig().jwtSecret)
+      .update(payload)
+      .digest('base64url');
+    return `${payload}.${sig}`;
+  }
+
+  function verifyApkTicket(rawTicket: string): { uid: number; role: string } | null {
+    const parts = rawTicket.split('.');
+    if (parts.length !== 2) return null;
+    const [payload, sig] = parts;
+    if (!payload || !sig) return null;
+    const expected = crypto
+      .createHmac('sha256', getServerConfig().jwtSecret)
+      .update(payload)
+      .digest('base64url');
+    const sigBuf = Buffer.from(sig, 'utf8');
+    const expBuf = Buffer.from(expected, 'utf8');
+    if (sigBuf.length !== expBuf.length) return null;
+    if (!crypto.timingSafeEqual(sigBuf, expBuf)) return null;
+    try {
+      const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+        uid?: unknown;
+        role?: unknown;
+        exp?: unknown;
+        purpose?: unknown;
+      };
+      if (data.purpose !== 'apk_dl') return null;
+      if (typeof data.uid !== 'number' || !Number.isInteger(data.uid) || data.uid <= 0) return null;
+      if (data.role !== 'admin' && data.role !== 'scooter') return null;
+      if (typeof data.exp !== 'number' || data.exp <= Date.now()) return null;
+      return { uid: data.uid, role: data.role };
+    } catch {
+      return null;
+    }
+  }
+
+  function getAlgiersTodayDate(): string {
+    return new Date(Date.now() + 3600_000).toISOString().slice(0, 10);
+  }
 
   router.get(
     '/admin/mobile-apk/info',
@@ -238,7 +349,7 @@ export function createAdminRouter(
           res.status(413).json({ code: 'APK_TOO_LARGE', error: 'APK trop volumineux (max 120 Mo).' });
           return;
         }
-        const msg = err instanceof Error ? err.message : 'T?l?versement APK invalide.';
+        const msg = err instanceof Error ? err.message : 'Téléversement APK invalide.';
         res.status(400).json({ code: 'APK_UPLOAD_ERROR', error: msg });
       });
     },
@@ -270,17 +381,64 @@ export function createAdminRouter(
   router.get(
     '/mobile/apk/info',
     requireAuth,
-    requireRole('admin'),
+    requireRole('admin', 'scooter'),
     (_req, res) => {
       res.setHeader('Cache-Control', 'no-cache');
       res.json(getMobileApkInfo(ROOT_DIR));
     }
   );
 
+  router.post(
+    '/mobile/apk/download-ticket',
+    requireAuth,
+    requireRole('admin', 'scooter'),
+    (req: AuthenticatedRequest, res) => {
+      const apkPath = resolveApkPath(ROOT_DIR);
+      if (!apkPath) {
+        res.status(404).json({ code: 'APK_NOT_FOUND', error: "Aucun APK mobile n'est disponible pour le moment." });
+        return;
+      }
+      const ticket = signApkTicket(req.authUser!.id, req.authUser!.role);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        downloadUrl: `/api/mobile/apk/download?ticket=${encodeURIComponent(ticket)}`,
+        expiresInSec: 300,
+      });
+    }
+  );
+
+  router.get(
+    '/mobile/apk/download',
+    asyncHandler(async (req, res) => {
+      const rawTicket = typeof req.query.ticket === 'string' ? req.query.ticket : '';
+      const verified = verifyApkTicket(rawTicket);
+      if (!verified) {
+        res.status(401).json({ code: 'INVALID_DOWNLOAD_TICKET', error: 'Lien de téléchargement expiré ou invalide.' });
+        return;
+      }
+      const userRow = await db.get<{ active: number; role: string }>(
+        'SELECT active, role FROM users WHERE id = $1',
+        [verified.uid]
+      );
+      if (!userRow || userRow.active !== 1 || (userRow.role !== 'admin' && userRow.role !== 'scooter')) {
+        res.status(401).json({ code: 'INVALID_DOWNLOAD_TICKET', error: 'Compte inactif ou non autorisé.' });
+        return;
+      }
+      const apkPath = resolveApkPath(ROOT_DIR);
+      if (!apkPath) {
+        res.status(404).json({ code: 'APK_NOT_FOUND', error: "Aucun APK mobile n'est disponible pour le moment." });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+      res.download(apkPath, 'env-reseaux-scooter.apk');
+    })
+  );
+
   router.get(
     '/mobile/apk',
     requireAuth,
-    requireRole('admin'),
+    requireRole('admin', 'scooter'),
     (_req, res) => {
       const apkPath = resolveApkPath(ROOT_DIR);
       if (!apkPath) {
@@ -291,6 +449,224 @@ export function createAdminRouter(
       res.setHeader('Content-Type', 'application/vnd.android.package-archive');
       res.download(apkPath, 'env-reseaux-scooter.apk');
     }
+  );
+
+  const checklistSubmissionSchema = z.object({
+    checkedIds: z.array(z.string().trim().min(1).max(64)).max(24),
+    appVersion: z
+      .string()
+      .trim()
+      .regex(/^\d{1,3}\.\d{1,3}\.\d{1,3}(?:-[a-zA-Z0-9.]{1,16})?$/)
+      .nullable()
+      .optional(),
+  });
+
+  router.get(
+    '/mobile/checklist-submissions/today',
+    requireAuth,
+    requireRole('scooter'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const today = getAlgiersTodayDate();
+      const row = await db.get<{
+        submission_date: string;
+        checked_ids_json: string;
+        required_count: number;
+        checked_required_count: number;
+        all_required_ok: boolean;
+        app_version: string | null;
+        submitted_at: Date | string;
+      }>(
+        `SELECT submission_date, checked_ids_json, required_count, checked_required_count,
+                all_required_ok, app_version, submitted_at
+         FROM mobile_checklist_submissions
+         WHERE user_id = $1 AND submission_date = $2`,
+        [req.authUser!.id, today]
+      );
+      if (!row) {
+        res.json({ submission: null });
+        return;
+      }
+      let checkedIds: string[] = [];
+      try {
+        const parsed = JSON.parse(row.checked_ids_json);
+        if (Array.isArray(parsed)) checkedIds = parsed.filter((x): x is string => typeof x === 'string');
+      } catch {
+        checkedIds = [];
+      }
+      res.json({
+        submission: {
+          submissionDate: row.submission_date,
+          checkedIds,
+          requiredCount: Number(row.required_count ?? 0),
+          checkedRequiredCount: Number(row.checked_required_count ?? 0),
+          allRequiredOk: Boolean(row.all_required_ok),
+          appVersion: row.app_version ?? null,
+          submittedAt: toIso(row.submitted_at),
+        },
+      });
+    })
+  );
+
+  router.post(
+    '/mobile/checklist-submissions',
+    requireAuth,
+    requireRole('scooter'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const parsed = checklistSubmissionSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          code: 'VALIDATION_ERROR',
+          error: 'Format de checklist invalide.',
+        });
+        return;
+      }
+      const settings = await getAppSettings(db);
+      const activeItems = (settings.mobileChecklistItems ?? []).filter((c) => c.enabled);
+      const allowedIds = new Set(activeItems.map((c) => c.id));
+      const checkedUnique = Array.from(
+        new Set(parsed.data.checkedIds.filter((id) => allowedIds.has(id)))
+      );
+      const checkedSet = new Set(checkedUnique);
+      const requiredItems = activeItems.filter((c) => c.required);
+      const checkedRequiredCount = requiredItems.filter((c) => checkedSet.has(c.id)).length;
+      const allRequiredOk = checkedRequiredCount === requiredItems.length;
+
+      if (!allRequiredOk) {
+        res.status(400).json({
+          code: 'REQUIRED_CHECKLIST_MISSING',
+          error: 'Veuillez cocher tous les points obligatoires avant de valider le départ.',
+          requiredCount: requiredItems.length,
+          checkedRequiredCount,
+        });
+        return;
+      }
+
+      const today = getAlgiersTodayDate();
+      const appVersion = parsed.data.appVersion ?? null;
+
+      await db.run(
+        `INSERT INTO mobile_checklist_submissions (
+           user_id, submission_date, checked_ids_json, required_count,
+           checked_required_count, all_required_ok, app_version, submitted_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+         ON CONFLICT (user_id, submission_date) DO UPDATE SET
+           checked_ids_json = EXCLUDED.checked_ids_json,
+           required_count = EXCLUDED.required_count,
+           checked_required_count = EXCLUDED.checked_required_count,
+           all_required_ok = EXCLUDED.all_required_ok,
+           app_version = COALESCE(EXCLUDED.app_version, mobile_checklist_submissions.app_version),
+           submitted_at = now()`,
+        [
+          req.authUser!.id,
+          today,
+          JSON.stringify(checkedUnique),
+          requiredItems.length,
+          checkedRequiredCount,
+          allRequiredOk,
+          appVersion,
+        ]
+      );
+
+      await writeAuditLog(db, {
+        userId: req.authUser!.id,
+        action: 'MOBILE_CHECKLIST_SUBMITTED',
+        entity: 'mobile_checklist',
+        entityId: `${req.authUser!.id}:${today}`,
+        details: {
+          checkedCount: checkedUnique.length,
+          requiredCount: requiredItems.length,
+          appVersion,
+        },
+        ip: getClientIp(req),
+      });
+
+      res.json({
+        ok: true,
+        submission: {
+          submissionDate: today,
+          checkedIds: checkedUnique,
+          requiredCount: requiredItems.length,
+          checkedRequiredCount,
+          allRequiredOk,
+          appVersion,
+          submittedAt: new Date().toISOString(),
+        },
+      });
+    })
+  );
+
+  router.get(
+    '/admin/mobile-checklists',
+    requireAuth,
+    requireRole('admin', 'chef_section'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const rawDate =
+        typeof req.query.date === 'string' && req.query.date.trim()
+          ? req.query.date.trim()
+          : getAlgiersTodayDate();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+        res.status(400).json({ code: 'INVALID_DATE', error: 'Format de date attendu : YYYY-MM-DD.' });
+        return;
+      }
+
+      const rows = await db.all<{
+        user_id: number;
+        username: string;
+        full_name: string;
+        section_id: number | null;
+        section_name: string | null;
+        submission_date: string;
+        checked_ids_json: string;
+        required_count: number;
+        checked_required_count: number;
+        all_required_ok: boolean;
+        app_version: string | null;
+        submitted_at: Date | string;
+      }>(
+        `SELECT m.user_id, u.username, u.full_name, u.section_id, s.name AS section_name,
+                m.submission_date, m.checked_ids_json, m.required_count,
+                m.checked_required_count, m.all_required_ok, m.app_version, m.submitted_at
+         FROM mobile_checklist_submissions m
+         JOIN users u ON u.id = m.user_id
+         LEFT JOIN sections s ON s.id = u.section_id
+         WHERE m.submission_date = $1
+         ORDER BY m.submitted_at DESC`,
+        [rawDate]
+      );
+
+      const user = req.authUser!;
+      const scopedRows =
+        user.role === 'chef_section'
+          ? rows.filter((r) => r.section_id === user.sectionId)
+          : rows;
+
+      res.json({
+        date: rawDate,
+        submissions: scopedRows.map((r) => {
+          let checkedIds: string[] = [];
+          try {
+            const parsed = JSON.parse(r.checked_ids_json);
+            if (Array.isArray(parsed)) checkedIds = parsed.filter((x): x is string => typeof x === 'string');
+          } catch {
+            checkedIds = [];
+          }
+          return {
+            userId: r.user_id,
+            username: r.username,
+            fullName: r.full_name,
+            sectionId: r.section_id,
+            sectionName: r.section_name,
+            submissionDate: r.submission_date,
+            checkedIds,
+            requiredCount: Number(r.required_count ?? 0),
+            checkedRequiredCount: Number(r.checked_required_count ?? 0),
+            allRequiredOk: Boolean(r.all_required_ok),
+            appVersion: r.app_version ?? null,
+            submittedAt: toIso(r.submitted_at),
+          };
+        }),
+      });
+    })
   );
 
   // List users: admin sees all; chef_section sees scooters in their section
@@ -1787,12 +2163,16 @@ export function createAdminRouter(
     asyncHandler(async (req: AuthenticatedRequest, res) => {
       const parsed = settingsSchema.safeParse(req.body);
       if (!parsed.success) {
-        res.status(400).json({ code: 'VALIDATION_ERROR', error: 'Paramètres invalides.' });
+        res.status(400).json({
+          code: 'VALIDATION_ERROR',
+          error: parsed.error.issues[0]?.message || 'Paramètres invalides.',
+        });
         return;
       }
       const current = await getAppSettings(db);
       const merged = { ...current, ...parsed.data };
       const saved = await saveAppSettings(db, merged);
+      telemetryHub?.notifySettingsUpdated(saved);
       await writeAuditLog(db, {
         userId: req.authUser!.id,
         action: 'UPDATE_SETTINGS',

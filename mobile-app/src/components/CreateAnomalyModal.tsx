@@ -74,6 +74,8 @@ interface CreateAnomalyModalProps {
   socialPages: SocialPageRecord[];
   gpsCoords: { lat: number; lng: number } | null;
   initialCoordinates?: { lat: number; lng: number } | null;
+  enableQuickPresets?: boolean;
+  enableVoiceNotes?: boolean;
   requestGpsNow: () => Promise<{ lat: number; lng: number } | null>;
   onClose: () => void;
   onCreatedOnline: (anomaly: AnomalyRecord) => void;
@@ -90,6 +92,8 @@ export const CreateAnomalyModal: React.FC<CreateAnomalyModalProps> = ({
   socialPages,
   gpsCoords,
   initialCoordinates,
+  enableQuickPresets = true,
+  enableVoiceNotes = true,
   requestGpsNow,
   onClose,
   onCreatedOnline,
@@ -116,7 +120,7 @@ export const CreateAnomalyModal: React.FC<CreateAnomalyModalProps> = ({
   const [sourceUrl, setSourceUrl] = useState('');
 
   const [selectedQuickId, setSelectedQuickId] = useState<string>('ordures');
-  const [showFullCatalog, setShowFullCatalog] = useState(false);
+  const [showFullCatalog, setShowFullCatalog] = useState(!enableQuickPresets);
   const [selectedDomainOrdre, setSelectedDomainOrdre] = useState<number>(1);
   const [selectedSubTypeOrdre, setSelectedSubTypeOrdre] = useState<number | undefined>(
     undefined
@@ -177,7 +181,7 @@ export const CreateAnomalyModal: React.FC<CreateAnomalyModalProps> = ({
     setSelectedPageId('');
     setSourceUrl('');
     setSelectedQuickId('ordures');
-    setShowFullCatalog(false);
+    setShowFullCatalog(!enableQuickPresets);
     const firstCirc = allowedCircs[0];
     const firstCommune =
       (scope && !scope.all && scope.communes[0]) ||
@@ -716,81 +720,85 @@ export const CreateAnomalyModal: React.FC<CreateAnomalyModalProps> = ({
                 </View>
               ) : null}
 
-              <Text style={[styles.sectionLabel, { color: palette.ink }]}>
-                {isAr ? 'اختر نوع الخلل بسرعة' : 'Catégorie rapide (1 appui)'}
-              </Text>
-              <View style={styles.quickGrid}>
-                {SCOOTER_QUICK_CATEGORIES.map((cat) => {
-                  const selected = selectedQuickId === cat.id && !showFullCatalog;
-                  const toneColor =
-                    cat.tone === 'emerald'
-                      ? palette.emerald
-                      : cat.tone === 'amber'
-                        ? palette.amber
-                        : cat.tone === 'ruby'
-                          ? palette.ruby
-                          : palette.primary;
-                  return (
-                    <Pressable
-                      key={cat.id}
-                      onPress={() => {
-                        setShowFullCatalog(false);
-                        handleSelectQuickCategory(cat.id);
-                      }}
-                      style={[
-                        styles.quickCard,
-                        {
-                          backgroundColor: selected
-                            ? palette.surface
-                            : palette.surface,
-                          borderColor: selected ? toneColor : palette.line,
-                          borderWidth: selected ? 2 : 1,
-                        },
-                      ]}
-                    >
-                      <Ionicons name={cat.iconName} size={22} color={toneColor} />
-                      <Text
-                        style={[
-                          styles.quickLabel,
-                          {
-                            color: palette.ink,
-                            fontSize: scaleText(12.5, xlMode),
-                          },
-                        ]}
-                        numberOfLines={2}
-                      >
-                        {isAr ? cat.labelAr : cat.labelFr}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+              {enableQuickPresets ? (
+                <>
+                  <Text style={[styles.sectionLabel, { color: palette.ink }]}>
+                    {isAr ? 'اختر نوع الخلل بسرعة' : 'Catégorie rapide (1 appui)'}
+                  </Text>
+                  <View style={styles.quickGrid}>
+                    {SCOOTER_QUICK_CATEGORIES.map((cat) => {
+                      const selected = selectedQuickId === cat.id && !showFullCatalog;
+                      const toneColor =
+                        cat.tone === 'emerald'
+                          ? palette.emerald
+                          : cat.tone === 'amber'
+                            ? palette.amber
+                            : cat.tone === 'ruby'
+                              ? palette.ruby
+                              : palette.primary;
+                      return (
+                        <Pressable
+                          key={cat.id}
+                          onPress={() => {
+                            setShowFullCatalog(false);
+                            handleSelectQuickCategory(cat.id);
+                          }}
+                          style={[
+                            styles.quickCard,
+                            {
+                              backgroundColor: selected
+                                ? palette.surface
+                                : palette.surface,
+                              borderColor: selected ? toneColor : palette.line,
+                              borderWidth: selected ? 2 : 1,
+                            },
+                          ]}
+                        >
+                          <Ionicons name={cat.iconName} size={22} color={toneColor} />
+                          <Text
+                            style={[
+                              styles.quickLabel,
+                              {
+                                color: palette.ink,
+                                fontSize: scaleText(12.5, xlMode),
+                              },
+                            ]}
+                            numberOfLines={2}
+                          >
+                            {isAr ? cat.labelAr : cat.labelFr}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
 
-              <Pressable
-                onPress={() => {
-                  hapticLight();
-                  setShowFullCatalog((v) => !v);
-                }}
-                style={[
-                  styles.catalogToggle,
-                  {
-                    backgroundColor: palette.surface,
-                    borderColor: palette.line,
-                  },
-                ]}
-              >
-                <Text style={[styles.catalogToggleText, { color: palette.primary }]}>
-                  {showFullCatalog
-                    ? isAr
-                      ? 'إخفاء التصنيف التفصيلي ▲'
-                      : 'Masquer le catalogue complet ▲'
-                    : isAr
-                      ? 'اختيار من التصنيف الكامل (المجال / النوع / EPIC) ▼'
-                      : 'Choisir domaine, sous-type & EPIC complet ▼'}
-                </Text>
-              </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      hapticLight();
+                      setShowFullCatalog((v) => !v);
+                    }}
+                    style={[
+                      styles.catalogToggle,
+                      {
+                        backgroundColor: palette.surface,
+                        borderColor: palette.line,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.catalogToggleText, { color: palette.primary }]}>
+                      {showFullCatalog
+                        ? isAr
+                          ? 'إخفاء التصنيف التفصيلي ▲'
+                          : 'Masquer le catalogue complet ▲'
+                        : isAr
+                          ? 'اختيار من التصنيف الكامل (المجال / النوع / EPIC) ▼'
+                          : 'Choisir domaine, sous-type & EPIC complet ▼'}
+                    </Text>
+                  </Pressable>
+                </>
+              ) : null}
 
-              {showFullCatalog ? (
+              {showFullCatalog || !enableQuickPresets ? (
                 <View
                   style={[
                     styles.box,
@@ -1296,8 +1304,12 @@ export const CreateAnomalyModal: React.FC<CreateAnomalyModalProps> = ({
                 numberOfLines={3}
                 placeholder={
                   isAr
-                    ? 'وصف سريع للوضعية…'
-                    : 'Précisions utiles pour l’équipe EPIC…'
+                    ? enableVoiceNotes
+                      ? 'وصف سريع للوضعية (يمكنك الإملاء الصوتي عبر لوحة المفاتيح)…'
+                      : 'وصف سريع للوضعية…'
+                    : enableVoiceNotes
+                      ? 'Précisions utiles (dictée via le micro du clavier)…'
+                      : 'Précisions utiles pour l’équipe EPIC…'
                 }
                 placeholderTextColor={palette.muted}
                 style={[

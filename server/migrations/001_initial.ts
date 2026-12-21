@@ -597,4 +597,31 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 11,
+    name: '011_mobile_checklists_and_app_version',
+    up: async (db) => {
+      await db.exec(`
+        ALTER TABLE scooter_telemetry
+        ADD COLUMN IF NOT EXISTS app_version TEXT NULL;
+
+        CREATE TABLE IF NOT EXISTS mobile_checklist_submissions (
+          id SERIAL PRIMARY KEY,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          submission_date TEXT NOT NULL,
+          checked_ids_json TEXT NOT NULL DEFAULT '[]',
+          required_count INTEGER NOT NULL DEFAULT 0,
+          checked_required_count INTEGER NOT NULL DEFAULT 0,
+          all_required_ok BOOLEAN NOT NULL DEFAULT true,
+          app_version TEXT NULL,
+          submitted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          UNIQUE (user_id, submission_date)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_mobile_checklists_date
+          ON mobile_checklist_submissions(submission_date, submitted_at DESC);
+      `);
+    },
+  },
 ];
+

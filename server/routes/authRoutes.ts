@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
@@ -11,6 +12,7 @@ import {
   getClientIp,
   hashPassword,
   issueSessionCookie,
+  LOCKOUT_MINUTES,
   recordLoginFailure,
   revokeUserSessions,
   validatePasswordStrength,
@@ -60,6 +62,15 @@ function isSpamSubmission(website?: string, formStartedAt?: number): boolean {
     }
   }
   return false;
+}
+
+let dummyPasswordHashPromise: Promise<string> | null = null;
+
+function getDummyPasswordHash(): Promise<string> {
+  if (!dummyPasswordHashPromise) {
+    dummyPasswordHashPromise = hashPassword(crypto.randomBytes(32).toString('hex'));
+  }
+  return dummyPasswordHashPromise;
 }
 
 export function createAuthRouter(db: AppDatabase): Router {
@@ -238,8 +249,10 @@ export function createAuthRouter(db: AppDatabase): Router {
 
       const lockout = await checkLoginLockout(db, username, ip);
       if (lockout.locked) {
+        res.setHeader('Retry-After', String(lockout.retryAfterSec));
         res.status(429).json({
           code: 'ACCOUNT_LOCKED',
+          retryAfterSec: lockout.retryAfterSec,
           error: `Compte temporairement bloqué après 5 échecs. Réessayez dans ${Math.ceil(lockout.retryAfterSec / 60)} min.`,
         });
         return;
@@ -277,48 +290,52 @@ export function createAuthRouter(db: AppDatabase): Router {
       );
 
       if (!userRow) {
+        // Constant-cost comparison so unknown accounts match valid-account response timing
+        await verifyPassword(parsed.data.password, await getDummyPasswordHash());
         const fail = await recordLoginFailure(db, username, ip);
         await writeAuditLog(db, {
           userId: null,
           action: 'LOGIN_FAILED',
           entity: 'auth',
-          details: { username, attempt: fail.count, reason: 'unknown_user' },
+          details: { username, attempt: fail.count, locked: fail.locked, reason: 'unknown_user' },
           ip,
         });
-        res.status(401).json({
-          code: 'INVALID_CREDENTIALS',
-          error: 'Identifiant ou mot de passe incorrect.',
-        });
-        return;
-      }
-
-      if (userRow.active !== 1) {
-        await writeAuditLog(db, {
-          userId: userRow.id,
-          action: 'LOGIN_BLOCKED_DISABLED',
-          entity: 'auth',
-          details: { username },
-          ip,
-        });
-        res.status(403).json({
-          code: 'ACCOUNT_DISABLED',
-          error: 'Ce compte est désactivé. Contactez l’administrateur.',
+        const retryAfterSec = LOCKOUT_MINUTES * 60;
+        if (fail.locked) {
+          res.setHeader('Retry-After', String(retryAfterSec));
+        }
+        res.status(fail.locked ? 429 : 401).json({
+          code: fail.locked ? 'ACCOUNT_LOCKED' : 'INVALID_CREDENTIALS',
+          ...(fail.locked ? { retryAfterSec } : {}),
+          error: fail.locked
+            ? 'Trop de tentatives échouées (5). Compte bloqué 15 minutes.'
+            : 'Identifiant ou mot de passe incorrect.',
         });
         return;
       }
 
       const ok = await verifyPassword(parsed.data.password, userRow.password_hash);
-      if (!ok) {
+      if (userRow.active !== 1 || !ok) {
         const fail = await recordLoginFailure(db, username, ip);
         await writeAuditLog(db, {
           userId: userRow.id,
-          action: 'LOGIN_FAILED',
+          action: userRow.active !== 1 ? 'LOGIN_BLOCKED_DISABLED' : 'LOGIN_FAILED',
           entity: 'auth',
-          details: { username, attempt: fail.count, locked: fail.locked },
+          details: {
+            username,
+            attempt: fail.count,
+            locked: fail.locked,
+            ...(userRow.active !== 1 ? { reason: 'disabled_user', passwordMatched: ok } : {}),
+          },
           ip,
         });
+        const retryAfterSec = LOCKOUT_MINUTES * 60;
+        if (fail.locked) {
+          res.setHeader('Retry-After', String(retryAfterSec));
+        }
         res.status(fail.locked ? 429 : 401).json({
           code: fail.locked ? 'ACCOUNT_LOCKED' : 'INVALID_CREDENTIALS',
+          ...(fail.locked ? { retryAfterSec } : {}),
           error: fail.locked
             ? 'Trop de tentatives échouées (5). Compte bloqué 15 minutes.'
             : 'Identifiant ou mot de passe incorrect.',

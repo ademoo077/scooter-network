@@ -1496,7 +1496,78 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
         </div>
       )}
 
-      {visibleBroadcasts.length > 0 && (
+      {settings?.mobileMaintenanceMode && user?.role === 'scooter' && (
+        <div
+          role="alert"
+          className="mb-4 flex items-start gap-3 rounded-2xl border border-ruby/35 bg-ruby/10 p-4 text-sm text-ruby"
+        >
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+          <div>
+            <div className="font-bold">Maintenance en cours</div>
+            <p className="mt-0.5 text-xs text-ink">
+              {settings.mobileMaintenanceMessage?.trim() ||
+                "L'application terrain est temporairement en pause par l’administration."}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {settings?.mobileWelcomeBanner?.trim() && (
+        <div className="mb-3 flex items-center gap-2.5 rounded-2xl border border-primary/25 bg-primary/10 px-4 py-2.5 text-xs font-semibold text-primary">
+          <Megaphone className="h-4 w-4 shrink-0" />
+          <span>{settings.mobileWelcomeBanner}</span>
+        </div>
+      )}
+
+      {(settings?.mobileCustomActions ?? []).some((a) => a.enabled) && (
+        <div className="mb-3 flex flex-wrap gap-2">
+          {(settings?.mobileCustomActions ?? [])
+            .filter((a) => a.enabled)
+            .map((act) => {
+              const label = lang === 'ar' && act.labelAr ? act.labelAr : act.label;
+              if (act.kind === 'tel') {
+                const cleaned = act.value.replace(/[^0-9+]/g, '');
+                return (
+                  <a
+                    key={act.id}
+                    href={`tel:${cleaned}`}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-bold text-ink hover:bg-canvas-soft"
+                  >
+                    <Info className="h-3.5 w-3.5 text-emerald" />
+                    <span>{label}</span>
+                  </a>
+                );
+              }
+              if (act.kind === 'url' && /^https?:\/\//i.test(act.value)) {
+                return (
+                  <a
+                    key={act.id}
+                    href={act.value}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-bold text-ink hover:bg-canvas-soft"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5 text-primary" />
+                    <span>{label}</span>
+                  </a>
+                );
+              }
+              return (
+                <button
+                  key={act.id}
+                  type="button"
+                  onClick={() => setActionMsg(`${label} : ${act.value}`)}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-bold text-ink hover:bg-canvas-soft cursor-pointer"
+                >
+                  <Info className="h-3.5 w-3.5 text-amber" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+        </div>
+      )}
+
+      {settings?.mobileShowBroadcastsBanner !== false && visibleBroadcasts.length > 0 && (
         <div
           role="region"
           aria-label="Consignes prioritaires de l'administration"
