@@ -827,7 +827,7 @@ export const DirectionTerritoryScreen: React.FC<DirectionTerritoryScreenProps> =
 
         {/* Sort segmented control */}
         <div
-          className={`inline-flex max-w-full overflow-x-auto rounded-xl border p-1 ${
+          className={`no-scrollbar inline-flex min-w-0 max-w-full overflow-x-auto rounded-xl border p-1 ${
             isDark
               ? 'border-white/10 bg-[#09182b]'
               : 'border-slate-200 bg-white'

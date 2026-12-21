@@ -39,7 +39,9 @@ export const DualPhotoPicker: React.FC<DualPhotoPickerProps> = ({
     <div className="space-y-1.5">
       {hasPhoto && readyText && (
         <div
-          className={`text-[11px] font-bold ${
+          role="status"
+          aria-live="polite"
+          className={`text-xs font-bold ${
             variant === 'amber' ? 'text-amber' : 'text-emerald'
           }`}
         >
@@ -48,29 +50,29 @@ export const DualPhotoPicker: React.FC<DualPhotoPickerProps> = ({
       )}
       <div className="grid grid-cols-2 gap-2">
         <label
-          className={`flex min-h-13 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed bg-surface px-3 py-2 text-center text-xs font-extrabold transition-colors ${borderClass}`}
+          className={`flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed bg-surface px-3 py-2 text-center text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.98] focus-within:ring-2 focus-within:ring-primary/40 motion-reduce:transition-none ${borderClass}`}
         >
           <Camera className="h-4 w-4 shrink-0" />
-          <span className="leading-tight">{cameraLabel}</span>
+          <span className="whitespace-nowrap leading-tight">{cameraLabel}</span>
           <input
             type="file"
             accept="image/*"
             capture="environment"
             onChange={handleChange}
-            className="hidden"
+            className="sr-only"
           />
         </label>
 
         <label
-          className={`flex min-h-13 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed bg-surface px-3 py-2 text-center text-xs font-extrabold transition-colors ${galleryBorderClass}`}
+          className={`flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed bg-surface px-3 py-2 text-center text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.98] focus-within:ring-2 focus-within:ring-primary/40 motion-reduce:transition-none ${galleryBorderClass}`}
         >
           <ImageIcon className="h-4 w-4 shrink-0" />
-          <span className="leading-tight">{galleryLabel}</span>
+          <span className="whitespace-nowrap leading-tight">{galleryLabel}</span>
           <input
             type="file"
             accept="image/*"
             onChange={handleChange}
-            className="hidden"
+            className="sr-only"
           />
         </label>
       </div>

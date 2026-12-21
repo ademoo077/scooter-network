@@ -240,8 +240,9 @@ export const ScooterHistorySection: React.FC<ScooterHistorySectionProps> = ({
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
+            aria-pressed={!mineOnly}
             onClick={() => setMineOnly(false)}
-            className={`min-h-11 rounded-xl border px-3.5 text-xs font-bold transition-colors cursor-pointer ${
+            className={`min-h-11 shrink-0 whitespace-nowrap rounded-xl border px-3.5 text-xs font-bold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
               !mineOnly
                 ? 'border-primary bg-primary text-white'
                 : 'border-line bg-surface text-ink hover:bg-canvas-soft'
@@ -251,8 +252,9 @@ export const ScooterHistorySection: React.FC<ScooterHistorySectionProps> = ({
           </button>
           <button
             type="button"
+            aria-pressed={mineOnly}
             onClick={() => setMineOnly(true)}
-            className={`min-h-11 rounded-xl border px-3.5 text-xs font-bold transition-colors cursor-pointer ${
+            className={`min-h-11 shrink-0 whitespace-nowrap rounded-xl border px-3.5 text-xs font-bold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
               mineOnly
                 ? 'border-primary bg-primary text-white'
                 : 'border-line bg-surface text-ink hover:bg-canvas-soft'
@@ -266,7 +268,7 @@ export const ScooterHistorySection: React.FC<ScooterHistorySectionProps> = ({
           type="button"
           onClick={() => void fetchHistory(true)}
           disabled={loading}
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-bold text-ink hover:bg-canvas-soft cursor-pointer"
+          className="inline-flex min-h-11 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border border-line bg-surface px-3.5 text-xs font-bold text-ink transition-[colors,transform] duration-150 hover:bg-canvas-soft active:scale-[0.98] disabled:opacity-60 motion-reduce:transition-none cursor-pointer"
         >
           {loading ? (
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -277,7 +279,7 @@ export const ScooterHistorySection: React.FC<ScooterHistorySectionProps> = ({
         </button>
       </div>
 
-      <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+      <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5">
         {(
           [
             { id: 'all' as const, label: isAr ? 'الكل' : 'Toutes actions' },
@@ -295,8 +297,9 @@ export const ScooterHistorySection: React.FC<ScooterHistorySectionProps> = ({
           <button
             key={opt.id}
             type="button"
+            aria-pressed={typeFilter === opt.id}
             onClick={() => setTypeFilter(opt.id)}
-            className={`min-h-11 shrink-0 rounded-xl border px-3.5 text-xs font-bold transition-colors cursor-pointer ${
+            className={`min-h-11 shrink-0 whitespace-nowrap rounded-xl border px-3.5 text-xs font-bold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
               typeFilter === opt.id
                 ? 'border-emerald bg-emerald text-white'
                 : 'border-line bg-surface text-ink hover:bg-canvas-soft'
@@ -318,7 +321,7 @@ export const ScooterHistorySection: React.FC<ScooterHistorySectionProps> = ({
           </p>
         </div>
       ) : (
-        <div className="space-y-2.5">
+        <div className="grid gap-2.5 lg:grid-cols-2">
           {items.map((item) => {
             const meta = describeHistoryEvent(item, isAr);
             const Icon = meta.icon;
@@ -334,7 +337,11 @@ export const ScooterHistorySection: React.FC<ScooterHistorySectionProps> = ({
                 key={`${item.id}-${item.anomalyId}`}
                 type="button"
                 onClick={() => onOpenAnomaly(item.anomalyId)}
-                className={`ui-card flex w-full items-start gap-3 text-start transition hover:border-primary/40 cursor-pointer ${
+                style={{
+                  contentVisibility: 'auto',
+                  containIntrinsicSize: '0 112px',
+                }}
+                className={`ui-card flex w-full items-start gap-3 text-start transition-[border-color,background-color,transform] duration-150 hover:border-primary/40 hover:bg-canvas-soft/40 active:scale-[0.995] motion-reduce:transition-none cursor-pointer ${
                   xlMode ? 'p-4' : 'p-3.5'
                 }`}
               >
@@ -374,7 +381,7 @@ export const ScooterHistorySection: React.FC<ScooterHistorySectionProps> = ({
                     </p>
                   )}
 
-                  <p className="mt-1 truncate text-[11px] font-medium text-muted">
+                  <p className="mt-1 truncate font-mono-tabular text-[11px] font-medium text-muted">
                     {item.reference} · {item.epic}
                     {item.userName ? ` · ${item.userName}` : ''}
                   </p>

@@ -164,6 +164,15 @@ export const ScooterEditAnomalyModal: React.FC<ScooterEditAnomalyModalProps> = (
     }
   }, [allowedCommunes, commune, anomaly]);
 
+  useEffect(() => {
+    if (!anomaly) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [anomaly, saving, onClose]);
+
   const totalAllowedCommunes = useMemo(() => {
     if (!scope || scope.all) return 57;
     return scope.communes.length;
@@ -382,6 +391,9 @@ export const ScooterEditAnomalyModal: React.FC<ScooterEditAnomalyModalProps> = (
       }}
     >
       <motion.form
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="scooter-edit-title"
         onSubmit={handleSubmit}
         initial={reduceMotion ? false : { opacity: 0, y: 24 }}
         animate={{ opacity: 1, y: 0 }}
@@ -413,7 +425,10 @@ export const ScooterEditAnomalyModal: React.FC<ScooterEditAnomalyModalProps> = (
                       : 'Signalement'}
                 </span>
               </div>
-              <h3 className="mt-1 truncate font-display text-base font-extrabold text-ink">
+              <h3
+                id="scooter-edit-title"
+                className="mt-1 truncate font-display text-base font-extrabold text-ink"
+              >
                 {anomaly.commune} · {anomaly.location}
               </h3>
             </div>
@@ -475,7 +490,7 @@ export const ScooterEditAnomalyModal: React.FC<ScooterEditAnomalyModalProps> = (
                         <button
                           type="button"
                           onClick={() => setNewBeforeDataUrl(null)}
-                          className="inline-flex items-center gap-1 text-[11px] font-bold text-ruby hover:underline cursor-pointer"
+                          className="inline-flex min-h-9 shrink-0 whitespace-nowrap items-center gap-1 rounded-lg px-2 text-xs font-bold text-ruby hover:bg-ruby/10 cursor-pointer"
                         >
                           <RotateCcw className="h-3 w-3" />
                           <span>{isAr ? 'تراجع' : 'Annuler'}</span>
@@ -541,7 +556,7 @@ export const ScooterEditAnomalyModal: React.FC<ScooterEditAnomalyModalProps> = (
                         <button
                           type="button"
                           onClick={() => setNewAfterDataUrl(null)}
-                          className="inline-flex items-center gap-1 text-[11px] font-bold text-ruby hover:underline cursor-pointer"
+                          className="inline-flex min-h-9 shrink-0 whitespace-nowrap items-center gap-1 rounded-lg px-2 text-xs font-bold text-ruby hover:bg-ruby/10 cursor-pointer"
                         >
                           <RotateCcw className="h-3 w-3" />
                           <span>{isAr ? 'تراجع' : 'Annuler'}</span>
@@ -598,8 +613,9 @@ export const ScooterEditAnomalyModal: React.FC<ScooterEditAnomalyModalProps> = (
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
+              aria-pressed={origin === 'reseaux_sociaux'}
               onClick={() => setOrigin('reseaux_sociaux')}
-              className={`flex min-h-11 items-center justify-center gap-2 rounded-xl border px-3 text-xs font-extrabold transition cursor-pointer ${
+              className={`flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl border px-3 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
                 origin === 'reseaux_sociaux'
                   ? 'border-amber bg-amber/12 text-amber ring-2 ring-amber/20'
                   : 'border-line bg-canvas-soft text-muted hover:text-ink'
@@ -610,8 +626,9 @@ export const ScooterEditAnomalyModal: React.FC<ScooterEditAnomalyModalProps> = (
             </button>
             <button
               type="button"
+              aria-pressed={origin === 'terrain'}
               onClick={() => setOrigin('terrain')}
-              className={`flex min-h-11 items-center justify-center gap-2 rounded-xl border px-3 text-xs font-extrabold transition cursor-pointer ${
+              className={`flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl border px-3 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
                 origin === 'terrain'
                   ? 'border-emerald bg-emerald/12 text-emerald ring-2 ring-emerald/20'
                   : 'border-line bg-canvas-soft text-muted hover:text-ink'
@@ -640,7 +657,7 @@ export const ScooterEditAnomalyModal: React.FC<ScooterEditAnomalyModalProps> = (
                 <button
                   type="button"
                   onClick={() => setSourceUrl('')}
-                  className="text-[11px] font-bold text-ruby hover:underline cursor-pointer"
+                  className="inline-flex min-h-9 shrink-0 whitespace-nowrap items-center rounded-lg px-2 text-xs font-bold text-ruby hover:bg-ruby/10 cursor-pointer"
                 >
                   {isAr ? 'مسح الرابط' : 'Effacer'}
                 </button>
@@ -777,10 +794,10 @@ export const ScooterEditAnomalyModal: React.FC<ScooterEditAnomalyModalProps> = (
                       ? locationVoice.stop
                       : locationVoice.start
                   }
-                  className={`inline-flex min-h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-bold cursor-pointer ${
+                  className={`inline-flex min-h-10 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
                     locationVoice.listening
                       ? 'bg-ruby text-white'
-                      : 'border border-line bg-canvas-soft text-primary'
+                      : 'border border-line bg-canvas-soft text-primary hover:bg-primary/10'
                   }`}
                 >
                   {locationVoice.listening ? (
@@ -934,10 +951,10 @@ export const ScooterEditAnomalyModal: React.FC<ScooterEditAnomalyModalProps> = (
                   onClick={
                     notesVoice.listening ? notesVoice.stop : notesVoice.start
                   }
-                  className={`inline-flex min-h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-bold cursor-pointer ${
+                  className={`inline-flex min-h-10 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
                     notesVoice.listening
                       ? 'bg-ruby text-white'
-                      : 'border border-line bg-canvas-soft text-primary'
+                      : 'border border-line bg-canvas-soft text-primary hover:bg-primary/10'
                   }`}
                 >
                   {notesVoice.listening ? (
@@ -972,14 +989,14 @@ export const ScooterEditAnomalyModal: React.FC<ScooterEditAnomalyModalProps> = (
             type="button"
             onClick={onClose}
             disabled={saving}
-            className="inline-flex min-h-12 flex-1 items-center justify-center rounded-xl border border-line bg-canvas-soft px-4 text-sm font-bold text-ink hover:bg-surface disabled:opacity-60 cursor-pointer"
+            className="inline-flex min-h-12 flex-1 whitespace-nowrap items-center justify-center rounded-xl border border-line bg-canvas-soft px-4 text-sm font-bold text-ink transition-[colors,transform] duration-150 hover:bg-surface active:scale-[0.98] disabled:opacity-60 motion-reduce:transition-none cursor-pointer"
           >
             {isAr ? 'إلغاء' : 'Annuler'}
           </button>
           <button
             type="submit"
             disabled={saving || Boolean(processingPhotoKind)}
-            className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-extrabold text-white shadow-xs transition hover:brightness-110 disabled:opacity-60 cursor-pointer"
+            className="inline-flex min-h-12 flex-1 whitespace-nowrap items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-extrabold text-white shadow-xs transition-[filter,transform] duration-150 hover:brightness-110 active:scale-[0.98] disabled:opacity-60 motion-reduce:transition-none cursor-pointer"
           >
             {saving ? (
               <Loader2 className="h-4 w-4 animate-spin" />

@@ -532,14 +532,14 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
   const dividerClass = isDark ? 'border-white/10' : 'border-slate-200';
 
   return (
-    <div className="space-y-4">
+    <div className="w-full min-w-0 max-w-full space-y-4">
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div className="min-w-0 flex-1">
           <h2 className={`text-lg font-bold tracking-tight ${primaryText}`}>
             {t('directionNavBroadcast')}
           </h2>
-          <p className={`text-xs ${subtleText}`}>
+          <p className={`text-xs break-words ${subtleText}`}>
             {t('directionBroadcastSubtitle')}
           </p>
         </div>
@@ -577,7 +577,7 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
       <div
         role="tablist"
         aria-label={t('directionNavBroadcast')}
-        className={`grid grid-cols-2 gap-1 rounded-xl border p-1 lg:hidden ${
+        className={`grid w-full min-w-0 grid-cols-2 gap-1 rounded-xl border p-1 lg:hidden ${
           isDark ? 'border-white/10 bg-[#09182b]' : 'border-slate-200 bg-white'
         }`}
       >
@@ -586,40 +586,40 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
           role="tab"
           aria-selected={mobilePane === 'compose'}
           onClick={() => setMobilePane('compose')}
-          className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
+          className={`inline-flex min-h-[44px] min-w-0 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
             mobilePane === 'compose'
               ? 'bg-[#0b3a8f] text-white'
               : mutedText
           }`}
         >
           <Megaphone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>{isAr ? 'رسالة جديدة' : 'Nouveau'}</span>
+          <span className="truncate">{isAr ? 'رسالة جديدة' : 'Nouveau'}</span>
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={mobilePane === 'history'}
           onClick={() => setMobilePane('history')}
-          className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
+          className={`inline-flex min-h-[44px] min-w-0 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
             mobilePane === 'history'
               ? 'bg-[#0b3a8f] text-white'
               : mutedText
           }`}
         >
           <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>{isAr ? 'السجل' : 'Historique'}</span>
-          <span className="tabular-nums opacity-85">({broadcasts.length})</span>
+          <span className="truncate">{isAr ? 'السجل' : 'Historique'}</span>
+          <span className="shrink-0 tabular-nums opacity-85">({broadcasts.length})</span>
         </button>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-12 lg:items-start">
+      <div className="grid w-full min-w-0 gap-4 lg:grid-cols-12 lg:items-start">
         {/* Composer */}
         <section
-          className={`${cardClass} p-4 sm:p-5 lg:col-span-5 lg:sticky lg:top-20 ${
+          className={`${cardClass} w-full min-w-0 max-w-full overflow-hidden p-3.5 sm:p-5 lg:col-span-5 lg:sticky lg:top-20 ${
             mobilePane === 'compose' ? 'block' : 'hidden lg:block'
           }`}
         >
-          <form onSubmit={handlePrepareSend} className="space-y-4">
+          <form onSubmit={handlePrepareSend} className="min-w-0 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className={`inline-flex min-w-0 items-center gap-2 text-sm font-bold ${primaryText}`}>
                 <Megaphone
@@ -629,25 +629,33 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
                 <span className="truncate">{t('directionBroadcastNewTitle')}</span>
               </h3>
               {estimatedRecipients !== null ? (
-                <span className={`inline-flex whitespace-nowrap shrink-0 items-center gap-1 text-[11px] font-medium tabular-nums ${subtleText}`}>
+                <span
+                  className={`inline-flex whitespace-nowrap shrink-0 items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                    isDark
+                      ? 'bg-[#0b3a8f]/25 text-[#9bc0ff]'
+                      : 'bg-[#0b3a8f]/10 text-[#0b3a8f]'
+                  }`}
+                >
                   <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  {estimatedRecipients} {t('directionBroadcastRecipientsEst').toLowerCase()}
+                  <span>
+                    {estimatedRecipients} {t('directionBroadcastRecipientsEst').toLowerCase()}
+                  </span>
                 </span>
               ) : null}
             </div>
 
             {/* Presets */}
-            <div className="space-y-1.5">
-              <span className={`text-[11px] font-medium ${subtleText}`}>
+            <div className="min-w-0 space-y-1.5">
+              <span className={`block text-[11px] font-medium ${subtleText}`}>
                 {t('directionBroadcastPresets')}
               </span>
-              <div className="flex flex-nowrap gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
+              <div className="flex min-w-0 flex-wrap gap-1.5">
                 {PRESET_TEMPLATES.map((preset) => (
                   <button
                     key={preset.id}
                     type="button"
                     onClick={() => applyPreset(preset)}
-                    className={`min-h-[40px] whitespace-nowrap shrink-0 rounded-lg border px-3 text-[11px] font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
+                    className={`min-h-[40px] max-w-full rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold leading-tight text-start transition-colors motion-reduce:transition-none cursor-pointer ${
                       isDark
                         ? 'border-white/12 bg-white/[0.04] text-slate-200 hover:bg-white/10'
                         : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
@@ -695,12 +703,12 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
             </label>
 
             {/* Priority & Duration */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-              <div className="space-y-1">
-                <span className={`text-xs font-medium ${mutedText}`}>
+            <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+              <div className="min-w-0 space-y-1">
+                <span className={`block text-xs font-medium ${mutedText}`}>
                   {t('directionBroadcastFieldPriority')}
                 </span>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="flex min-w-0 flex-wrap gap-1.5">
                   {(['urgent', 'normal', 'info'] as const).map((p) => {
                     const active = priority === p;
                     const meta = getPriorityMeta(p);
@@ -710,13 +718,17 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
                         type="button"
                         onClick={() => setPriority(p)}
                         aria-pressed={active}
-                        className={`min-h-[44px] whitespace-nowrap rounded-xl border px-2 text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
+                        className={`min-h-[44px] min-w-fit flex-1 whitespace-nowrap rounded-xl border px-2.5 text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
                           active
                             ? p === 'urgent'
-                              ? 'border-red-500/60 bg-red-500/20 text-red-400'
+                              ? isDark
+                                ? 'border-red-500/60 bg-red-500/20 text-red-300'
+                                : 'border-red-500/50 bg-red-50 text-red-700'
                               : p === 'info'
                                 ? 'border-[#7aa7ff]/60 bg-[#0b3a8f] text-white'
-                                : 'border-amber-500/60 bg-amber-500/20 text-amber-400'
+                                : isDark
+                                  ? 'border-amber-500/60 bg-amber-500/20 text-amber-300'
+                                  : 'border-amber-500/50 bg-amber-50 text-amber-800'
                             : isDark
                               ? 'border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]'
                               : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
@@ -729,8 +741,8 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
                 </div>
               </div>
 
-              <label className="block space-y-1">
-                <span className={`text-xs font-medium ${mutedText}`}>
+              <label className="block min-w-0 space-y-1">
+                <span className={`block text-xs font-medium ${mutedText}`}>
                   {t('directionBroadcastFieldDuration')}
                 </span>
                 <select
@@ -748,11 +760,11 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
             </div>
 
             {/* Target Type */}
-            <div className="space-y-2">
-              <span className={`text-xs font-medium ${mutedText}`}>
+            <div className="min-w-0 space-y-2">
+              <span className={`block text-xs font-medium ${mutedText}`}>
                 {t('directionBroadcastFieldTarget')}
               </span>
-              <div className="flex flex-nowrap gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
+              <div className="flex min-w-0 flex-wrap gap-1.5">
                 {(
                   [
                     { id: 'all', label: t('directionBroadcastTargetAll') },
@@ -772,7 +784,7 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
                         setFormError(null);
                       }}
                       aria-pressed={active}
-                      className={`min-h-[44px] whitespace-nowrap shrink-0 rounded-xl border px-3 text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
+                      className={`min-h-[42px] max-w-full rounded-xl border px-3 text-xs font-semibold leading-tight transition-colors motion-reduce:transition-none cursor-pointer ${
                         active
                           ? 'border-[#0b3a8f] bg-[#0b3a8f] text-white'
                           : isDark
@@ -973,7 +985,7 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
             </div>
 
             {formError ? (
-              <p role="alert" className={`text-xs font-medium ${isDark ? 'text-red-300' : 'text-red-700'}`}>
+              <p role="alert" className={`break-words text-xs font-medium ${isDark ? 'text-red-300' : 'text-red-700'}`}>
                 {formError}
               </p>
             ) : null}
@@ -985,29 +997,29 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
                 className={`inline-flex items-center gap-1.5 text-xs font-medium ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}
               >
                 <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                {feedbackOk}
+                <span className="break-words">{feedbackOk}</span>
               </p>
             ) : null}
 
             <button
               type="submit"
               disabled={!online || sending}
-              className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#0b3a8f] px-4 text-sm font-semibold text-white transition-colors motion-reduce:transition-none hover:bg-[#134cb5] disabled:opacity-45 cursor-pointer"
+              className="inline-flex min-h-[48px] w-full min-w-0 items-center justify-center gap-2 rounded-xl bg-[#0b3a8f] px-4 text-center text-sm font-semibold text-white transition-colors motion-reduce:transition-none hover:bg-[#134cb5] disabled:opacity-45 cursor-pointer"
             >
-              <Send className="h-4 w-4" aria-hidden="true" />
-              {t('directionBroadcastPrepareSend')}
+              <Send className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">{t('directionBroadcastPrepareSend')}</span>
             </button>
           </form>
         </section>
 
         {/* Broadcasts History */}
         <section
-          className={`${cardClass} overflow-hidden lg:col-span-7 ${
+          className={`${cardClass} w-full min-w-0 max-w-full overflow-hidden lg:col-span-7 ${
             mobilePane === 'history' ? 'block' : 'hidden lg:block'
           }`}
         >
-          <div className={`flex flex-col gap-2.5 border-b px-4 py-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5 ${dividerClass}`}>
-            <h3 className={`text-sm font-bold whitespace-nowrap ${primaryText}`}>
+          <div className={`flex min-w-0 flex-col gap-2.5 border-b px-3.5 py-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5 ${dividerClass}`}>
+            <h3 className={`min-w-0 text-sm font-bold ${primaryText}`}>
               {t('directionBroadcastHistoryTitle')}{' '}
               <span className={`font-medium tabular-nums ${subtleText}`}>
                 ({filteredBroadcasts.length})
@@ -1017,7 +1029,7 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
               <div
                 role="group"
                 aria-label={t('directionBroadcastHistoryTitle')}
-                className={`flex flex-nowrap items-center gap-1 overflow-x-auto rounded-xl border p-0.5 ${
+                className={`flex min-w-0 max-w-full flex-wrap items-center gap-1 rounded-xl border p-1 ${
                   isDark ? 'border-white/10 bg-[#07111f]/70' : 'border-slate-200 bg-slate-50'
                 }`}
               >
@@ -1036,7 +1048,7 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
                       type="button"
                       onClick={() => setHistoryFilter(opt.id)}
                       aria-pressed={active}
-                      className={`inline-flex min-h-[34px] whitespace-nowrap shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
+                      className={`inline-flex min-h-[36px] whitespace-nowrap items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
                         active ? 'bg-[#0b3a8f] text-white' : mutedText
                       }`}
                     >
@@ -1109,25 +1121,25 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
                 const isBusy = busyId === item.id;
 
                 return (
-                  <li key={item.id} style={CONTENT_VISIBILITY_ITEM_STYLE} className="p-4 sm:px-5 space-y-3">
-                    <div className="flex items-start justify-between gap-3">
+                  <li key={item.id} style={CONTENT_VISIBILITY_ITEM_STYLE} className="min-w-0 p-3.5 sm:px-5 space-y-3">
+                    <div className="flex min-w-0 items-start justify-between gap-2.5">
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                           <PIcon
                             className={`h-4 w-4 shrink-0 ${pMeta.color}`}
                             aria-hidden="true"
                           />
-                          <h4 className={`text-sm font-bold ${primaryText}`}>
+                          <h4 className={`min-w-0 break-words text-sm font-bold ${primaryText}`}>
                             {item.title}
                           </h4>
                           <span className={`text-[11px] font-semibold ${pMeta.color}`}>
                             · {pMeta.label}
                           </span>
                         </div>
-                        <p className={`text-xs leading-relaxed ${mutedText}`}>
+                        <p className={`break-words text-xs leading-relaxed ${mutedText}`}>
                           {item.message}
                         </p>
-                        <p className={`text-[11px] tabular-nums ${subtleText}`}>
+                        <p className={`break-words text-[11px] tabular-nums ${subtleText}`}>
                           {formatTargetLabel(item)} · {formatDateTime(item.createdAt)}
                           {item.expiresAt
                             ? ` · ${t('directionBroadcastExpiresAt')} ${formatDateTime(item.expiresAt)}`
@@ -1298,9 +1310,9 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
             </div>
 
             <div className={`space-y-2 border-y py-3 text-xs ${dividerClass}`}>
-              <p className={`font-bold ${primaryText}`}>{title.trim()}</p>
-              <p className={`leading-relaxed break-words ${mutedText}`}>{message.trim()}</p>
-              <p className={`tabular-nums ${subtleText}`}>
+              <p className={`break-words font-bold ${primaryText}`}>{title.trim()}</p>
+              <p className={`break-words leading-relaxed ${mutedText}`}>{message.trim()}</p>
+              <p className={`break-words tabular-nums ${subtleText}`}>
                 {getPriorityMeta(priority).label} · {targetSummaryText}
                 {estimatedRecipients !== null ? ` (${estimatedRecipients})` : ''}
               </p>
@@ -1311,7 +1323,7 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
                 type="button"
                 disabled={sending}
                 onClick={() => setConfirmOpen(false)}
-                className={`min-h-[48px] flex-1 whitespace-nowrap rounded-xl border px-3 text-sm font-semibold cursor-pointer ${
+                className={`min-h-[48px] min-w-0 flex-1 rounded-xl border px-3 text-sm font-semibold leading-tight cursor-pointer ${
                   isDark
                     ? 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
                     : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
@@ -1323,12 +1335,14 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
                 type="button"
                 disabled={sending}
                 onClick={() => void handleConfirmSend()}
-                className="inline-flex min-h-[48px] flex-1 whitespace-nowrap items-center justify-center gap-2 rounded-xl bg-[#0b3a8f] px-3 text-sm font-semibold text-white hover:bg-[#134cb5] disabled:opacity-50 cursor-pointer"
+                className="inline-flex min-h-[48px] min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-[#0b3a8f] px-3 text-sm font-semibold leading-tight text-white hover:bg-[#134cb5] disabled:opacity-50 cursor-pointer"
               >
                 <Send className="h-4 w-4 shrink-0" aria-hidden="true" />
-                {sending
-                  ? t('directionBroadcastSending')
-                  : t('directionBroadcastConfirmSend')}
+                <span className="truncate">
+                  {sending
+                    ? t('directionBroadcastSending')
+                    : t('directionBroadcastConfirmSend')}
+                </span>
               </button>
             </div>
           </div>

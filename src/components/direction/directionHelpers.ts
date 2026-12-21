@@ -63,14 +63,14 @@ export function getCirconscriptionLabel(
 
 export function getDirectionSurfaceClass(isDark: boolean): string {
   return isDark
-    ? 'rounded-2xl border border-white/[0.08] bg-[#09182b] shadow-[0_8px_24px_-16px_rgba(0,0,0,0.6)]'
-    : 'rounded-2xl border border-slate-200/90 bg-white shadow-[0_4px_18px_-12px_rgba(11,58,143,0.12)]';
+    ? 'rounded-2xl border border-white/[0.09] bg-[#09182b]/90 shadow-[0_8px_24px_-16px_rgba(0,0,0,0.65)]'
+    : 'rounded-2xl border border-slate-200/90 bg-white/90 shadow-[0_4px_18px_-12px_rgba(11,58,143,0.12)]';
 }
 
 export function getDirectionInputClass(isDark: boolean): string {
   return isDark
-    ? 'min-h-[44px] w-full rounded-xl border border-white/15 bg-[#061120] px-3.5 text-sm text-white placeholder:text-slate-400 focus:border-[#7aa7ff] focus:outline-none transition-colors duration-150'
-    : 'min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-950 placeholder:text-slate-400 focus:border-[#0b3a8f] focus:outline-none transition-colors duration-150';
+    ? 'min-h-[44px] w-full min-w-0 max-w-full rounded-xl border border-white/15 bg-[#061120] px-3.5 text-sm text-white placeholder:text-slate-400 focus:border-[#7aa7ff] focus:outline-none transition-colors duration-150'
+    : 'min-h-[44px] w-full min-w-0 max-w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-950 placeholder:text-slate-400 focus:border-[#0b3a8f] focus:outline-none transition-colors duration-150';
 }
 
 export const CONTENT_VISIBILITY_ITEM_STYLE: CSSProperties = {

@@ -26,6 +26,7 @@ import {
   saveDirectionCache,
 } from '../../utils/offlineCache';
 import { WilayaLogo } from '../WilayaLogo';
+import { DirectionBackdrop } from './DirectionBackdrop';
 import { formatShortTime } from './directionHelpers';
 import {
   DirectionOverviewScreen,
@@ -440,18 +441,24 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
     : 'border-slate-200/90 bg-white/96 backdrop-blur-md';
 
   const iconBtnClass = darkMode
-    ? 'inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-200 hover:bg-white/10 hover:text-white active:scale-95 transition-colors duration-150 motion-reduce:transition-none cursor-pointer'
-    : 'inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100 hover:text-slate-950 active:scale-95 transition-colors duration-150 motion-reduce:transition-none cursor-pointer';
+    ? 'inline-flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl text-slate-200 hover:bg-white/10 hover:text-white active:scale-95 transition-colors duration-150 motion-reduce:transition-none cursor-pointer'
+    : 'inline-flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100 hover:text-slate-950 active:scale-95 transition-colors duration-150 motion-reduce:transition-none cursor-pointer';
 
   const isMapTab = activeTab === 'scooters';
 
   return (
-    <div dir={dir} className={`min-h-dvh flex flex-col ${shellBg}`}>
+    <div
+      dir={dir}
+      className={`relative isolate min-h-dvh w-full min-w-0 overflow-x-clip flex flex-col ${
+        isMapTab ? shellBg : darkMode ? 'text-slate-50' : 'text-slate-950'
+      }`}
+    >
+      {!isMapTab ? <DirectionBackdrop isDark={darkMode} /> : null}
       {/* Responsive Sticky Top Bar: 3 clean zones on desktop (lg:), compact bar on mobile */}
       <header className={`sticky top-0 z-30 border-b pt-[env(safe-area-inset-top)] ${headerBg}`}>
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-3 sm:px-5 lg:h-16 lg:gap-8 lg:px-6">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-2.5 sm:gap-3 sm:px-5 lg:h-16 lg:gap-8 lg:px-6">
           {/* Zone 1: Brand + Context */}
-          <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5 lg:flex-initial">
             {isPreview && onExitPreview ? (
               <button
                 type="button"
@@ -629,8 +636,8 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
       <main
         className={
           isMapTab
-            ? 'w-full flex-1 pb-[calc(58px+env(safe-area-inset-bottom))] lg:pb-0'
-            : 'mx-auto w-full max-w-7xl flex-1 px-3.5 py-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:px-5 sm:py-5 lg:px-6 lg:py-6 lg:pb-8'
+            ? 'w-full min-w-0 flex-1 pb-[calc(58px+env(safe-area-inset-bottom))] lg:pb-0'
+            : 'mx-auto w-full min-w-0 max-w-7xl flex-1 px-3 py-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:px-5 sm:py-5 lg:px-6 lg:py-6 lg:pb-8'
         }
       >
         <Suspense fallback={<TabSkeleton isDark={darkMode} isMap={isMapTab} />}>

@@ -724,11 +724,12 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
               <button
                 key={chip.id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => {
                   setFilterMode(chip.id);
                   setSelectedSpotKey(null);
                 }}
-                className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-extrabold shadow-1 backdrop-blur-md transition cursor-pointer ${
+                className={`inline-flex min-h-10 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border px-3 text-xs font-extrabold shadow-1 backdrop-blur-md transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
                   active
                     ? chip.activeClass
                     : 'border-line bg-surface/92 text-ink hover:bg-surface'
@@ -747,20 +748,21 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
           })}
         </div>
 
-        {/* Second compact utility row: Search toggle + Scoped commune + No-GPS quick button */}
-        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
+        {/* Second compact utility row: single-line scrollable strip on narrow phones */}
+        <div className="pointer-events-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           <button
             type="button"
+            aria-expanded={searchOpen}
             onClick={() => setSearchOpen((v) => !v)}
             aria-label={isAr ? 'بحث' : 'Chercher'}
-            className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold shadow-1 backdrop-blur-md cursor-pointer ${
+            className={`inline-flex min-h-10 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border px-3 text-xs font-bold shadow-1 backdrop-blur-md transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
               searchOpen || searchQuery.trim()
                 ? 'border-primary bg-primary text-white'
                 : 'border-line bg-surface/92 text-ink hover:bg-surface'
             }`}
           >
-            <Search className="h-3.5 w-3.5" />
-            <span>
+            <Search className="h-3.5 w-3.5 shrink-0" />
+            <span className="max-w-[120px] truncate">
               {searchQuery.trim()
                 ? searchQuery.trim()
                 : isAr
@@ -777,7 +779,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
                 setCommuneFilter(e.target.value);
                 setSelectedSpotKey(null);
               }}
-              className="min-h-10 max-w-[165px] rounded-xl border border-line bg-surface/92 px-2.5 text-xs font-bold text-ink shadow-1 backdrop-blur-md focus:border-primary focus:outline-none"
+              className="min-h-10 max-w-[170px] shrink-0 rounded-xl border border-line bg-surface/92 px-2.5 text-xs font-bold text-ink shadow-1 backdrop-blur-md focus:border-primary focus:outline-none"
             >
               <option value="all">
                 {isAr
@@ -795,18 +797,19 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
           {ungeolocatedItems.length > 0 && (
             <button
               type="button"
+              aria-pressed={showNoGpsDrawer}
               onClick={() => {
                 setSelectedSpotKey(null);
                 setShowCreateMenu(false);
                 setShowNoGpsDrawer((v) => !v);
               }}
-              className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-extrabold shadow-1 backdrop-blur-md cursor-pointer ${
+              className={`inline-flex min-h-10 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border px-3 text-xs font-extrabold shadow-1 backdrop-blur-md transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
                 showNoGpsDrawer
                   ? 'border-amber bg-amber text-white'
                   : 'border-amber/40 bg-surface/95 text-amber hover:bg-surface'
               }`}
             >
-              <MapPin className="h-3.5 w-3.5" />
+              <MapPin className="h-3.5 w-3.5 shrink-0" />
               <span>
                 {isAr
                   ? `بدون GPS (${ungeolocatedItems.length})`
@@ -818,14 +821,15 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
           {counts.todo > 0 && (
             <button
               type="button"
+              aria-pressed={tourActive}
               onClick={() => setTourActive((v) => !v)}
-              className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-extrabold shadow-1 backdrop-blur-md cursor-pointer ${
+              className={`inline-flex min-h-10 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border px-3 text-xs font-extrabold shadow-1 backdrop-blur-md transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
                 tourActive
                   ? 'border-emerald bg-emerald text-white'
                   : 'border-line bg-surface/92 text-ink hover:bg-surface'
               }`}
             >
-              <Route className="h-3.5 w-3.5" />
+              <Route className="h-3.5 w-3.5 shrink-0" />
               <span>{isAr ? 'مسار الجولة' : 'Tournée GPS'}</span>
             </button>
           )}
@@ -833,7 +837,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
 
         {tourActive && tourPlan && (
           <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald/40 bg-surface/96 px-3 py-2 text-xs shadow-3 backdrop-blur-md">
-            <div className="font-bold text-ink tabular-nums">
+            <div className="font-mono-tabular font-bold text-ink">
               <span className="text-emerald">
                 {tourPlan.ordered.length} arrêt{tourPlan.ordered.length > 1 ? 's' : ''}
               </span>{' '}
@@ -844,7 +848,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
                 href={tourPlan.googleMapsUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-9 items-center gap-1 rounded-xl bg-emerald px-3 text-[11px] font-bold text-white hover:brightness-110"
+                className="inline-flex min-h-10 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl bg-emerald px-3 text-xs font-bold text-white transition-[filter,transform] duration-150 hover:brightness-110 active:scale-[0.98] motion-reduce:transition-none"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
                 <span>Lancer Google Maps</span>
@@ -853,7 +857,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
                 type="button"
                 onClick={() => setTourActive(false)}
                 aria-label="Fermer la tournée"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-muted hover:bg-canvas-soft cursor-pointer"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-canvas-soft cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -975,15 +979,19 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
 
         {/* Status Toast Notice */}
         {toastMsg && (
-          <div className="pointer-events-auto flex items-center justify-between gap-2 self-start rounded-xl border border-emerald/35 bg-surface/95 px-3 py-2 text-xs font-bold text-emerald shadow-2 backdrop-blur-md">
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-auto flex items-center justify-between gap-2 self-start rounded-xl border border-emerald/35 bg-surface/95 ps-3 pe-1 py-1 text-xs font-bold text-emerald shadow-2 backdrop-blur-md"
+          >
             <span>{toastMsg}</span>
             <button
               type="button"
               onClick={() => setToastMsg(null)}
               aria-label={t('close')}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg hover:bg-emerald/10 cursor-pointer"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg hover:bg-emerald/10 cursor-pointer"
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-4 w-4" />
             </button>
           </div>
         )}
@@ -991,7 +999,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
 
       {/* Right-Edge One-Handed Thumb Action Rail (44x44px+ targets) */}
       <div
-        className={`pointer-events-auto absolute end-2.5 z-[15] flex flex-col items-end gap-2 transition-all ${
+        className={`pointer-events-auto absolute end-2.5 z-[15] flex flex-col items-end gap-2 transition-[bottom,top] duration-150 motion-reduce:transition-none ${
           selectedSpot || showNoGpsDrawer
             ? 'hidden sm:flex sm:top-28'
             : carouselCollapsed
@@ -1006,7 +1014,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
           disabled={gpsBusy}
           title={isAr ? 'موقعي الحالي' : 'Ma position GPS'}
           aria-label={isAr ? 'موقعي الحالي' : 'Ma position GPS'}
-          className={`inline-flex h-12 w-12 items-center justify-center rounded-2xl border shadow-2 backdrop-blur-md transition cursor-pointer ${
+          className={`inline-flex h-12 w-12 items-center justify-center rounded-2xl border shadow-2 backdrop-blur-md transition-[colors,transform] duration-150 active:scale-95 motion-reduce:transition-none cursor-pointer ${
             liveGpsActive
               ? 'border-emerald bg-emerald text-white'
               : 'border-line bg-surface/95 text-primary hover:bg-surface'
@@ -1027,7 +1035,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
           onClick={handleFitAll}
           title={isAr ? 'عرض كل النقاط' : 'Voir tout mon secteur'}
           aria-label={isAr ? 'عرض كل النقاط' : 'Voir tout mon secteur'}
-          className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-line bg-surface/95 text-ink shadow-2 backdrop-blur-md hover:bg-surface cursor-pointer"
+          className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-line bg-surface/95 text-ink shadow-2 backdrop-blur-md transition-[colors,transform] duration-150 hover:bg-surface active:scale-95 motion-reduce:transition-none cursor-pointer"
         >
           <LocateFixed className="h-5 w-5" />
         </button>
@@ -1056,12 +1064,12 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
         {canCreate && (
           <div className="relative flex flex-col items-end gap-2">
             {showCreateMenu && (
-              <div className="flex flex-col gap-1.5 rounded-2xl border border-line bg-surface/98 p-2 shadow-4 backdrop-blur-md">
+              <div className="flex max-w-[calc(100vw-2rem)] flex-col gap-1.5 rounded-2xl border border-line bg-surface/98 p-2 shadow-4 backdrop-blur-md">
                 <button
                   type="button"
                   disabled={createGpsWorking}
                   onClick={() => void handleStartCreateAtCurrentGps()}
-                  className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl bg-emerald px-3.5 text-xs font-extrabold text-white hover:brightness-110 disabled:opacity-60 cursor-pointer"
+                  className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl bg-emerald px-3.5 text-xs font-extrabold text-white transition-[filter,transform] duration-150 hover:brightness-110 active:scale-[0.98] disabled:opacity-60 motion-reduce:transition-none cursor-pointer"
                 >
                   {createGpsWorking ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -1080,7 +1088,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
                     setShowNoGpsDrawer(false);
                     setPickMode('create');
                   }}
-                  className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl border border-line bg-canvas-soft px-3.5 text-xs font-extrabold text-ink hover:bg-surface cursor-pointer"
+                  className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl border border-line bg-canvas-soft px-3.5 text-xs font-extrabold text-ink transition-[colors,transform] duration-150 hover:bg-surface active:scale-[0.98] motion-reduce:transition-none cursor-pointer"
                 >
                   <Crosshair className="h-4 w-4 text-primary" />
                   <span>
@@ -1092,9 +1100,10 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
 
             <button
               type="button"
+              aria-expanded={showCreateMenu}
               onClick={() => setShowCreateMenu((v) => !v)}
               aria-label={isAr ? 'تبليغ جديد من الخريطة' : 'Signaler sur carte'}
-              className="inline-flex h-12 items-center gap-1.5 rounded-2xl bg-gradient-to-br from-emerald to-primary-solid-bright px-3.5 text-xs font-extrabold text-white shadow-3 hover:brightness-110 cursor-pointer"
+              className="inline-flex h-12 items-center gap-1.5 whitespace-nowrap rounded-2xl bg-gradient-to-br from-emerald to-primary-solid-bright px-3.5 text-xs font-extrabold text-white shadow-3 transition-[filter,transform] duration-150 hover:brightness-110 active:scale-95 motion-reduce:transition-none cursor-pointer"
             >
               {showCreateMenu ? (
                 <X className="h-4 w-4" />
@@ -1109,7 +1118,12 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
 
       {/* Un-geolocated Points Quick Pinning Drawer */}
       {showNoGpsDrawer && (
-        <div className="absolute inset-x-0 bottom-0 z-[25] flex max-h-[68%] flex-col rounded-t-3xl border-t border-line bg-surface/98 pb-[env(safe-area-inset-bottom)] shadow-4 backdrop-blur-md">
+        <div
+          role="region"
+          aria-label={isAr ? 'نقاط بدون GPS' : 'Points sans GPS'}
+          className="absolute inset-x-0 bottom-0 z-[25] flex max-h-[68%] flex-col rounded-t-3xl border-t border-line bg-surface/98 pb-[env(safe-area-inset-bottom)] shadow-4 backdrop-blur-md"
+        >
+          <div className="mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-line sm:hidden" />
           <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
             <div>
               <h3 className="font-display text-sm font-extrabold text-ink">
@@ -1127,7 +1141,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
               type="button"
               onClick={() => setShowNoGpsDrawer(false)}
               aria-label={t('close')}
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl text-muted hover:bg-canvas-soft cursor-pointer"
+              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-canvas-soft cursor-pointer"
             >
               <X className="h-5 w-5" />
             </button>
@@ -1203,7 +1217,11 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
 
       {/* Selected Spot Action Bottom Sheet */}
       {selectedSpot && activeSpotAnomaly && !showNoGpsDrawer && (
-        <div className="absolute inset-x-0 bottom-0 z-20 max-h-[66%] overflow-y-auto rounded-t-3xl border-t border-line bg-surface/98 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-4 backdrop-blur-md">
+        <div
+          role="region"
+          aria-label={activeSpotAnomaly.reference}
+          className="absolute inset-x-0 bottom-0 z-20 max-h-[66%] overflow-y-auto rounded-t-3xl border-t border-line bg-surface/98 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-4 backdrop-blur-md"
+        >
           <div className="mx-auto mb-2.5 h-1.5 w-10 rounded-full bg-line" />
 
           {/* Multi-anomaly cluster selector */}
@@ -1213,8 +1231,9 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
                 <button
                   key={spotItem.id}
                   type="button"
+                  aria-pressed={idx === selectedSpotIndex}
                   onClick={() => setSelectedSpotIndex(idx)}
-                  className={`min-h-9 shrink-0 rounded-xl border px-2.5 text-xs font-extrabold cursor-pointer ${
+                  className={`min-h-10 shrink-0 whitespace-nowrap rounded-xl border px-3 text-xs font-extrabold cursor-pointer ${
                     idx === selectedSpotIndex
                       ? 'border-primary bg-primary text-white'
                       : 'border-line bg-canvas-soft text-ink'
@@ -1248,7 +1267,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
                     />
                   ) : (
                     <div
-                      className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border-2 border-dashed ${
+                      className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-dashed ${
                         isInterception
                           ? 'border-amber/50 bg-amber/10 text-amber'
                           : 'border-line bg-canvas-soft text-muted'
@@ -1325,9 +1344,9 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
                     })}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-line bg-canvas-soft px-4 text-sm font-extrabold text-ink hover:bg-surface"
+                    className="inline-flex min-h-12 whitespace-nowrap items-center justify-center gap-2 rounded-xl border border-line bg-canvas-soft px-4 text-sm font-extrabold text-ink transition-[colors,transform] duration-150 hover:bg-surface active:scale-[0.98] motion-reduce:transition-none"
                   >
-                    <ExternalLink className="h-4 w-4 text-primary" />
+                    <ExternalLink className="h-4 w-4 shrink-0 text-primary" />
                     <span>{isAr ? 'الذهاب للموقع' : 'Y aller (GPS)'}</span>
                   </a>
 
@@ -1335,9 +1354,9 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenAnomaly(item.id)}
-                      className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-emerald/35 bg-emerald/12 px-4 text-sm font-extrabold text-emerald hover:bg-emerald/18 cursor-pointer"
+                      className="inline-flex min-h-12 whitespace-nowrap items-center justify-center gap-2 rounded-xl border border-emerald/35 bg-emerald/12 px-4 text-sm font-extrabold text-emerald transition-[colors,transform] duration-150 hover:bg-emerald/18 active:scale-[0.98] motion-reduce:transition-none cursor-pointer"
                     >
-                      <Camera className="h-4 w-4" />
+                      <Camera className="h-4 w-4 shrink-0" />
                       <span>{isAr ? 'عرض الصور' : 'Voir Avant / Après'}</span>
                     </button>
                   ) : isInterception ? (
@@ -1345,9 +1364,9 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
                       type="button"
                       disabled={!canQualify}
                       onClick={() => onOpenAnomaly(item.id)}
-                      className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-amber px-4 text-sm font-extrabold text-white shadow-sm hover:brightness-105 disabled:opacity-50 cursor-pointer"
+                      className="inline-flex min-h-12 whitespace-nowrap items-center justify-center gap-2 rounded-xl bg-amber px-4 text-sm font-extrabold text-white shadow-sm transition-[filter,transform] duration-150 hover:brightness-105 active:scale-[0.98] disabled:opacity-50 motion-reduce:transition-none cursor-pointer"
                     >
-                      <Camera className="h-4 w-4" />
+                      <Camera className="h-4 w-4 shrink-0" />
                       <span>
                         {isAr ? '1. صورة قبل + GPS' : '1. Photo avant + GPS'}
                       </span>
@@ -1356,9 +1375,9 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
                     <button
                       type="button"
                       onClick={() => runPrimaryAction(item)}
-                      className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-emerald px-4 text-sm font-extrabold text-white shadow-sm hover:brightness-110 cursor-pointer"
+                      className="inline-flex min-h-12 whitespace-nowrap items-center justify-center gap-2 rounded-xl bg-emerald px-4 text-sm font-extrabold text-white shadow-sm transition-[filter,transform] duration-150 hover:brightness-110 active:scale-[0.98] motion-reduce:transition-none cursor-pointer"
                     >
-                      <CheckCircle2 className="h-4 w-4" />
+                      <CheckCircle2 className="h-4 w-4 shrink-0" />
                       <span>
                         {isAr ? '2. إنهاء (صورة بعد)' : '2. Clôturer (Photo APRÈS)'}
                       </span>
@@ -1378,7 +1397,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
                           onClick={() =>
                             void handleAssignCurrentGpsToTarget(item)
                           }
-                          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-line bg-canvas-soft px-3 text-xs font-bold text-ink hover:bg-surface disabled:opacity-50 cursor-pointer"
+                          className="inline-flex min-h-11 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border border-line bg-canvas-soft px-3 text-xs font-bold text-ink hover:bg-surface disabled:opacity-50 cursor-pointer"
                         >
                           {isBusy ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1396,7 +1415,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
                             setSelectedSpotKey(null);
                             setPickMode('reposition');
                           }}
-                          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-line bg-canvas-soft px-3 text-xs font-bold text-ink hover:bg-surface cursor-pointer"
+                          className="inline-flex min-h-11 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border border-line bg-canvas-soft px-3 text-xs font-bold text-ink hover:bg-surface cursor-pointer"
                         >
                           <Crosshair className="h-3.5 w-3.5 text-primary" />
                           <span>
@@ -1410,7 +1429,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
                         href={item.sourceUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-line bg-canvas-soft px-3 text-xs font-bold text-primary hover:bg-surface"
+                        className="inline-flex min-h-11 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border border-line bg-canvas-soft px-3 text-xs font-bold text-primary hover:bg-surface"
                       >
                         <Share2 className="h-3.5 w-3.5" />
                         <span>{isAr ? 'المنشور' : 'Voir le post'}</span>
@@ -1430,8 +1449,9 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
           <div className="pointer-events-auto flex items-center gap-2">
             <button
               type="button"
+              aria-expanded={!carouselCollapsed}
               onClick={() => setCarouselCollapsed((v) => !v)}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-line bg-surface/95 px-3 text-xs font-extrabold text-ink shadow-2 backdrop-blur-md cursor-pointer"
+              className="inline-flex min-h-10 whitespace-nowrap items-center gap-1.5 rounded-xl border border-line bg-surface/95 px-3 text-xs font-extrabold text-ink shadow-2 backdrop-blur-md cursor-pointer"
             >
               {carouselCollapsed ? (
                 <ChevronUp className="h-4 w-4 text-primary" />
@@ -1479,7 +1499,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
                 return (
                   <div
                     key={spot.key}
-                    className="w-[270px] shrink-0 snap-start rounded-2xl border border-line bg-surface/96 p-3 shadow-3 backdrop-blur-md"
+                    className="w-[min(276px,calc(100vw-2.25rem))] shrink-0 snap-start rounded-2xl border border-line bg-surface/96 p-3 shadow-3 backdrop-blur-md"
                   >
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className={`font-extrabold ${statusColor}`}>
@@ -1504,15 +1524,15 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
                       <button
                         type="button"
                         onClick={() => focusSpot(spot)}
-                        className="inline-flex min-h-11 flex-1 items-center justify-center gap-1 rounded-xl border border-line bg-canvas-soft px-2.5 text-xs font-extrabold text-ink hover:bg-surface cursor-pointer"
+                        className="inline-flex min-h-11 flex-1 whitespace-nowrap items-center justify-center gap-1 rounded-xl border border-line bg-canvas-soft px-2.5 text-xs font-extrabold text-ink transition-[colors,transform] duration-150 hover:bg-surface active:scale-[0.98] motion-reduce:transition-none cursor-pointer"
                       >
-                        <MapPin className="h-3.5 w-3.5 text-primary" />
+                        <MapPin className="h-3.5 w-3.5 shrink-0 text-primary" />
                         <span>{isAr ? 'عرض' : 'Voir'}</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => runPrimaryAction(lead)}
-                        className={`inline-flex min-h-11 flex-1 items-center justify-center gap-1 rounded-xl px-2.5 text-xs font-extrabold text-white cursor-pointer ${
+                        className={`inline-flex min-h-11 flex-1 whitespace-nowrap items-center justify-center gap-1 rounded-xl px-2.5 text-xs font-extrabold text-white transition-[filter,transform] duration-150 hover:brightness-105 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
                           lead.status === 'treated'
                             ? 'bg-primary'
                             : isInterception
@@ -1520,7 +1540,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
                               : 'bg-emerald'
                         }`}
                       >
-                        <Camera className="h-3.5 w-3.5" />
+                        <Camera className="h-3.5 w-3.5 shrink-0" />
                         <span>
                           {lead.status === 'treated'
                             ? isAr

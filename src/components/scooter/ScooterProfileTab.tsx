@@ -103,178 +103,186 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Quick Visual Guide Banner */}
-      {onOpenGuide && (
-        <button
-          type="button"
-          onClick={onOpenGuide}
-          className="ui-card flex min-h-14 w-full items-center justify-between gap-3 border-primary/25 bg-primary/8 px-4 py-3 text-start hover:bg-primary/12 cursor-pointer"
-        >
-          <div className="flex items-center gap-3">
-            <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary text-white">
-              <BookOpen className="h-5 w-5" />
+      {/* Quick Help Banners */}
+      <div className={`grid gap-3 ${onOpenGuide ? 'lg:grid-cols-2' : ''}`}>
+        {/* Quick Visual Guide Banner */}
+        {onOpenGuide && (
+          <button
+            type="button"
+            onClick={onOpenGuide}
+            className="ui-card flex min-h-14 w-full items-center justify-between gap-3 border-primary/25 bg-primary/8 px-4 py-3 text-start transition-[colors,transform] duration-150 hover:bg-primary/12 active:scale-[0.99] motion-reduce:transition-none cursor-pointer"
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary text-white">
+                <BookOpen className="h-5 w-5" />
+              </span>
+              <div className="min-w-0">
+                <div className="truncate text-sm font-extrabold text-ink">
+                  {t('scooterGuideTitle')}
+                </div>
+                <div className="truncate text-xs text-muted">
+                  {isAr
+                    ? 'شرح مصوّر في 3 خطوات لاستعمال التطبيق'
+                    : 'Voir les 3 étapes simples : Photo, GPS, Envoyer'}
+                </div>
+              </div>
+            </div>
+            <span className="shrink-0 whitespace-nowrap text-xs font-extrabold text-primary">
+              {isAr ? 'فتح ←' : 'Ouvrir →'}
             </span>
-            <div>
-              <div className="text-sm font-extrabold text-ink">
-                {t('scooterGuideTitle')}
-              </div>
-              <div className="text-xs text-muted">
-                {isAr
-                  ? 'شرح مصوّر في 3 خطوات لاستعمال التطبيق'
-                  : 'Voir les 3 étapes simples : Photo, GPS, Envoyer'}
-              </div>
-            </div>
-          </div>
-          <span className="shrink-0 text-xs font-extrabold text-primary">
-            {isAr ? 'فتح ←' : 'Ouvrir →'}
-          </span>
-        </button>
-      )}
+          </button>
+        )}
 
-      {/* Canva Presentation Link */}
-      <a
-        href="https://canva.link/32j4nrdlrbmjo9u"
-        target="_blank"
-        rel="noopener noreferrer"
-        className="ui-card flex min-h-14 w-full items-center justify-between gap-3 border-emerald/25 bg-emerald/8 px-4 py-3 text-start hover:bg-emerald/12 transition-colors"
-      >
-        <div className="flex items-center gap-3 min-w-0">
-          <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald text-white">
-            <Presentation className="h-5 w-5" />
-          </span>
-          <div className="min-w-0">
-            <div className="text-sm font-extrabold text-ink">
-              {isAr
-                ? 'العرض التقديمي لشرح استعمال التطبيق'
-                : 'Présentation : comment utiliser l’application'}
-            </div>
-            <div className="truncate text-xs text-muted">
-              {isAr
-                ? 'فتح الدليل التفاعلي خطوة بخطوة (Canva)'
-                : 'Consulter le support de formation complet (Canva)'}
-            </div>
-          </div>
-        </div>
-        <span className="inline-flex shrink-0 items-center gap-1 text-xs font-extrabold text-emerald">
-          <span>{isAr ? 'عرض' : 'Voir'}</span>
-          <ExternalLink className="h-3.5 w-3.5" />
-        </span>
-      </a>
-
-      {/* Identity & Assigned Perimeter */}
-      <section className="ui-card p-4 sm:p-5">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <ScooterLogo size="lg" />
+        {/* Canva Presentation Link */}
+        <a
+          href="https://canva.link/32j4nrdlrbmjo9u"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="ui-card flex min-h-14 w-full items-center justify-between gap-3 border-emerald/25 bg-emerald/8 px-4 py-3 text-start transition-[colors,transform] duration-150 hover:bg-emerald/12 active:scale-[0.99] motion-reduce:transition-none"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald text-white">
+              <Presentation className="h-5 w-5" />
+            </span>
             <div className="min-w-0">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-emerald">
-                {user?.role === 'admin'
-                  ? t('roleAdmin')
-                  : user?.role === 'chef_section'
-                    ? t('roleChef')
-                    : t('roleScooter')}
-              </p>
-              <h2 className="truncate font-display text-base font-extrabold text-ink">
-                {user?.fullName}
-              </h2>
-              <p className="truncate text-xs text-muted">
-                @{user?.username}
-                {user?.sectionName ? ` · ${user.sectionName}` : ''}
-              </p>
+              <div className="truncate text-sm font-extrabold text-ink">
+                {isAr
+                  ? 'العرض التقديمي لشرح استعمال التطبيق'
+                  : 'Présentation : comment utiliser l’application'}
+              </div>
+              <div className="truncate text-xs text-muted">
+                {isAr
+                  ? 'فتح الدليل التفاعلي خطوة بخطوة (Canva)'
+                  : 'Consulter le support de formation complet (Canva)'}
+              </div>
             </div>
           </div>
-        </div>
+          <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 text-xs font-extrabold text-emerald">
+            <span>{isAr ? 'عرض' : 'Voir'}</span>
+            <ExternalLink className="h-3.5 w-3.5" />
+          </span>
+        </a>
+      </div>
 
-        <div className="mt-4 border-t border-line pt-3.5">
-          <div className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-ink">
-            <MapPin className="h-4 w-4 text-primary" strokeWidth={1.75} />
-            <span>{isAr ? 'منطقة العمل المخصّصة لك' : 'Vos communes d’intervention'}</span>
+      {/* Identity & Personal Activity */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        {/* Identity & Assigned Perimeter */}
+        <section className="ui-card flex flex-col justify-between p-4 sm:p-5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <ScooterLogo size="lg" />
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-emerald">
+                  {user?.role === 'admin'
+                    ? t('roleAdmin')
+                    : user?.role === 'chef_section'
+                      ? t('roleChef')
+                      : t('roleScooter')}
+                </p>
+                <h2 className="truncate font-display text-base font-extrabold text-ink">
+                  {user?.fullName}
+                </h2>
+                <p className="truncate text-xs text-muted">
+                  @{user?.username}
+                  {user?.sectionName ? ` · ${user.sectionName}` : ''}
+                </p>
+              </div>
+            </div>
           </div>
-          <p className="text-xs text-muted">
-            {scope?.all
-              ? 'Toutes les circonscriptions (14 CA · 57 communes)'
-              : `${circLabels.join(' · ') || 'Aucune CA'} — ${
-                  scope?.communes.length || 0
-                } commune(s)`}
-          </p>
-          {!scope?.all && (scope?.communes.length ?? 0) > 0 && (
-            <p className="mt-1.5 text-xs font-medium leading-relaxed text-ink">
-              {scope?.communes.join(' · ')}
+
+          <div className="mt-4 border-t border-line pt-3.5">
+            <div className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-ink">
+              <MapPin className="h-4 w-4 shrink-0 text-primary" strokeWidth={1.75} />
+              <span>{isAr ? 'منطقة العمل المخصّصة لك' : 'Vos communes d’intervention'}</span>
+            </div>
+            <p className="text-xs text-muted">
+              {scope?.all
+                ? 'Toutes les circonscriptions (14 CA · 57 communes)'
+                : `${circLabels.join(' · ') || 'Aucune CA'} — ${
+                    scope?.communes.length || 0
+                  } commune(s)`}
             </p>
-          )}
-        </div>
-      </section>
+            {!scope?.all && (scope?.communes.length ?? 0) > 0 && (
+              <p className="mt-1.5 text-xs font-medium leading-relaxed text-ink">
+                {scope?.communes.join(' · ')}
+              </p>
+            )}
+          </div>
+        </section>
 
-      {/* Personal Performance Snapshot */}
-      <section className="ui-card p-4 sm:p-5">
-        <h3 className="mb-3 text-xs font-bold uppercase tracking-wider text-muted">
-          {isAr ? 'حصيلة عملي الميداني' : 'Mon activité terrain'}
-        </h3>
-        {(() => {
-          const showChefCounters =
-            Boolean(settings?.validationRequired) ||
-            personalStats.pending > 0 ||
-            personalStats.rejected > 0;
-          return (
-            <div
-              className={`grid gap-2.5 ${
-                showChefCounters
-                  ? 'grid-cols-2 sm:grid-cols-4'
-                  : 'grid-cols-2'
-              }`}
-            >
-              <div className="rounded-xl border border-line bg-canvas-soft p-3">
-                <div className="font-mono-tabular text-2xl font-extrabold text-ink">
-                  {personalStats.treated}
-                </div>
-                <div className="text-xs font-semibold text-muted">
-                  {isAr ? 'تم إنهاؤها' : 'Terminées'}
-                </div>
-              </div>
-              <div className="rounded-xl border border-line bg-canvas-soft p-3">
-                <div className="font-mono-tabular text-2xl font-extrabold text-emerald">
-                  {personalStats.validated}
-                </div>
-                <div className="text-xs font-semibold text-muted">
-                  {isAr ? 'معتمدة' : 'Validées'}
-                </div>
-              </div>
-              {showChefCounters && (
-                <>
-                  <div className="rounded-xl border border-line bg-canvas-soft p-3">
-                    <div className="font-mono-tabular text-2xl font-extrabold text-amber">
-                      {personalStats.pending}
-                    </div>
-                    <div className="text-xs font-semibold text-muted">
-                      {isAr ? 'قيد المراجعة' : 'En attente'}
-                    </div>
+        {/* Personal Performance Snapshot */}
+        <section className="ui-card flex flex-col justify-between p-4 sm:p-5">
+          <h3 className="mb-3 text-sm font-bold text-ink">
+            {isAr ? 'حصيلة عملي الميداني' : 'Mon activité terrain'}
+          </h3>
+          {(() => {
+            const showChefCounters =
+              Boolean(settings?.validationRequired) ||
+              personalStats.pending > 0 ||
+              personalStats.rejected > 0;
+            return (
+              <div
+                className={`grid gap-2.5 ${
+                  showChefCounters
+                    ? 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-2'
+                    : 'grid-cols-2'
+                }`}
+              >
+                <div className="rounded-xl border border-line bg-canvas-soft p-3">
+                  <div className="font-mono-tabular text-2xl font-extrabold text-ink">
+                    {personalStats.treated}
                   </div>
-                  <div className="rounded-xl border border-line bg-canvas-soft p-3">
-                    <div className="font-mono-tabular text-2xl font-extrabold text-ruby">
-                      {personalStats.rejected}
-                    </div>
-                    <div className="text-xs font-semibold text-muted">
-                      {isAr ? 'تحتاج إعادة' : 'À refaire'}
-                    </div>
+                  <div className="text-xs font-semibold text-muted">
+                    {isAr ? 'تم إنهاؤها' : 'Terminées'}
                   </div>
-                </>
-              )}
-            </div>
-          );
-        })()}
-      </section>
+                </div>
+                <div className="rounded-xl border border-line bg-canvas-soft p-3">
+                  <div className="font-mono-tabular text-2xl font-extrabold text-emerald">
+                    {personalStats.validated}
+                  </div>
+                  <div className="text-xs font-semibold text-muted">
+                    {isAr ? 'معتمدة' : 'Validées'}
+                  </div>
+                </div>
+                {showChefCounters && (
+                  <>
+                    <div className="rounded-xl border border-line bg-canvas-soft p-3">
+                      <div className="font-mono-tabular text-2xl font-extrabold text-amber">
+                        {personalStats.pending}
+                      </div>
+                      <div className="text-xs font-semibold text-muted">
+                        {isAr ? 'قيد المراجعة' : 'En attente'}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-line bg-canvas-soft p-3">
+                      <div className="font-mono-tabular text-2xl font-extrabold text-ruby">
+                        {personalStats.rejected}
+                      </div>
+                      <div className="text-xs font-semibold text-muted">
+                        {isAr ? 'تحتاج إعادة' : 'À refaire'}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })()}
+        </section>
+      </div>
 
       {/* Display & Language Preferences (XL Sun Mode + Theme + Language) */}
       <section className="ui-card divide-y divide-line overflow-hidden">
         {onToggleXlMode && (
           <button
             type="button"
+            role="switch"
+            aria-checked={xlMode}
             onClick={onToggleXlMode}
-            className="flex min-h-16 w-full items-center justify-between gap-3 px-4 py-3 text-start hover:bg-canvas-soft cursor-pointer"
+            className="flex min-h-16 w-full items-center justify-between gap-3 px-4 py-3 text-start transition-colors duration-150 hover:bg-canvas-soft motion-reduce:transition-none cursor-pointer"
           >
-            <div className="flex items-center gap-3">
+            <div className="flex min-w-0 items-center gap-3">
               <span
-                className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors duration-150 motion-reduce:transition-none ${
                   xlMode
                     ? 'bg-amber text-white'
                     : 'bg-amber/15 text-amber'
@@ -282,21 +290,35 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
               >
                 <Eye className="h-5 w-5" />
               </span>
-              <div>
+              <div className="min-w-0">
                 <div className="text-sm font-extrabold text-ink">
                   {t('scooterXlMode')}
                 </div>
                 <div className="text-xs text-muted">{t('scooterXlDesc')}</div>
               </div>
             </div>
-            <span
-              className={`rounded-lg px-2.5 py-1 text-xs font-extrabold ${
-                xlMode
-                  ? 'bg-emerald text-white'
-                  : 'bg-canvas-soft text-muted'
-              }`}
-            >
-              {xlMode ? (isAr ? 'مفعّل' : 'Activé') : isAr ? 'عادي' : 'Normal'}
+            <span className="flex shrink-0 items-center gap-2">
+              <span className={`text-xs font-bold whitespace-nowrap ${xlMode ? 'text-emerald' : 'text-muted'}`}>
+                {xlMode ? (isAr ? 'مفعّل' : 'Activé') : isAr ? 'عادي' : 'Normal'}
+              </span>
+              <span
+                aria-hidden="true"
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-150 motion-reduce:transition-none ${
+                  xlMode ? 'bg-emerald' : 'bg-line'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4.5 w-4.5 rounded-full bg-white shadow-xs transition-transform duration-150 motion-reduce:transition-none ${
+                    xlMode
+                      ? isAr
+                        ? '-translate-x-5.5'
+                        : 'translate-x-5.5'
+                      : isAr
+                        ? '-translate-x-1'
+                        : 'translate-x-1'
+                  }`}
+                />
+              </span>
             </span>
           </button>
         )}
@@ -385,241 +407,244 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
         </button>
       </section>
 
-      {/* Offline Queue & Network Sync */}
-      <section className="ui-card p-4 sm:p-5">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <span
-              className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
-                online
-                  ? 'bg-emerald/10 text-emerald'
-                  : 'bg-amber/10 text-amber'
-              }`}
-            >
-              {online ? (
-                <Wifi className="h-5 w-5" />
-              ) : (
-                <WifiOff className="h-5 w-5" />
-              )}
-            </span>
-            <div>
-              <h3 className="text-sm font-bold text-ink">
-                {t('offlineQueueTitle')}
-              </h3>
-              <p className="text-xs text-muted">
-                {online ? t('online') : t('offline')} ·{' '}
-                <span className="font-mono-tabular font-bold text-ink">
-                  {pendingCount}
-                </span>{' '}
-                {isAr ? 'في انتظار الإرسال' : 'en attente d’envoi'}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            disabled={!online || isSyncing || pendingCount === 0}
-            onClick={() => void triggerSync()}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-white hover:brightness-110 disabled:opacity-45 cursor-pointer"
-          >
-            <RefreshCw
-              className={`h-4 w-4 ${isSyncing ? 'animate-spin' : ''}`}
-            />
-            <span>{t('syncNow')}</span>
-          </button>
-        </div>
-
-        {!allowOffline && (
-          <p className="mt-2.5 rounded-xl border border-amber/30 bg-amber/10 px-3 py-2 text-xs font-medium text-amber">
-            L’envoi sans connexion est désactivé par l’administration.
-          </p>
-        )}
-
-        {pendingOps.length > 0 && (
-          <ul className="mt-3 divide-y divide-line rounded-xl border border-line bg-canvas-soft">
-            {pendingOps.map((op) => (
-              <li
-                key={op.id}
-                className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="font-semibold text-ink truncate">
-                    {op.kind === 'create_anomaly'
-                      ? `Signalement · ${op.payload.commune}`
-                      : op.kind === 'qualify_interception'
-                        ? `Photo sur place · ${op.anomalyId}`
-                        : op.kind === 'patch_anomaly'
-                          ? `Mise à jour terrain · ${op.anomalyId}`
-                          : `Clôture · ${op.status}`}
-                  </div>
-                  <div className="text-[11px] text-muted truncate">
-                    {op.kind === 'create_anomaly'
-                      ? op.payload.location
-                      : op.kind === 'qualify_interception'
-                        ? op.location || 'Position enregistrée'
-                        : op.kind === 'patch_anomaly'
-                          ? op.patch?.location || op.comment || 'Position / photos enregistrées'
-                          : op.comment || op.anomalyId}
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <span className="font-mono-tabular text-[11px] text-muted">
-                    {new Date(op.createdAt).toLocaleTimeString('fr-FR', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void removeOfflineOp(op.id)}
-                    title="Supprimer de la file locale"
-                    aria-label="Supprimer de la file locale"
-                    className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-line bg-surface text-ruby hover:bg-ruby/10 cursor-pointer"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      {/* GPS & Active Phone Readiness */}
-      <section className="ui-card p-4 sm:p-5 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <SlidersHorizontal className="h-4 w-4 text-primary" />
-            <h3 className="text-sm font-bold text-ink">
-              {isAr ? 'حالة الهاتف و GPS' : 'État du téléphone & GPS'}
-            </h3>
-          </div>
-          {deviceTelemetry && (
-            <div className="flex items-center gap-2 text-xs font-mono-tabular font-bold">
-              {deviceTelemetry.batteryLevel !== null && (
-                <span
-                  className={`inline-flex items-center gap-1 ${
-                    deviceTelemetry.batteryLevel <= lowBatThreshold &&
-                    !deviceTelemetry.isCharging
-                      ? 'text-ruby'
-                      : 'text-emerald'
-                  }`}
-                >
-                  {deviceTelemetry.isCharging ? (
-                    <BatteryCharging className="h-4 w-4 text-primary" />
-                  ) : deviceTelemetry.batteryLevel <= lowBatThreshold ? (
-                    <BatteryLow className="h-4 w-4" />
-                  ) : (
-                    <BatteryFull className="h-4 w-4" />
-                  )}
-                  {deviceTelemetry.batteryLevel}%
-                </span>
-              )}
-              {deviceTelemetry.currentSpeedKmh !== null && (
-                <span className="inline-flex items-center gap-1 text-muted">
-                  <Gauge className="h-3.5 w-3.5" />
-                  {deviceTelemetry.currentSpeedKmh} km/h
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-
-        {deviceTelemetry && (
-          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-line bg-canvas-soft p-3 text-xs">
-            <div className="min-w-0">
-              <div className="font-bold text-ink">
-                {isAr ? 'تحديد الموقع GPS : ' : 'Position GPS : '}
-                <span
-                  className={
-                    deviceTelemetry.lat !== null
-                      ? 'text-emerald'
-                      : deviceTelemetry.gpsStatus === 'denied'
-                        ? 'text-ruby'
-                        : 'text-amber'
-                  }
-                >
-                  {deviceTelemetry.lat !== null
-                    ? isAr
-                      ? 'نشط وجاهز ✓'
-                      : 'Prêt et actif ✓'
-                    : deviceTelemetry.gpsStatus === 'denied'
-                      ? isAr
-                        ? 'مرفوض من الهاتف'
-                        : 'Autorisation bloquée'
-                      : isAr
-                        ? 'غير مفعّل'
-                        : 'En attente'}
-                </span>
-              </div>
-              {deviceTelemetry.accuracyMeters !== null && (
-                <div className="text-[11px] text-muted">
-                  Précision : ±{deviceTelemetry.accuracyMeters} m
-                </div>
-              )}
-              {deviceTelemetry.gpsError && (
-                <div className="mt-0.5 text-[11px] text-ruby">
-                  {deviceTelemetry.gpsError}
-                </div>
-              )}
-            </div>
-            <button
-              type="button"
-              disabled={deviceTelemetry.gpsRequesting}
-              onClick={() => void deviceTelemetry.requestGpsNow()}
-              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-bold text-white hover:brightness-110 disabled:opacity-60 cursor-pointer"
-            >
-              <MapPin className="h-4 w-4" />
-              <span>
-                {deviceTelemetry.gpsRequesting
-                  ? t('gpsLocating')
-                  : deviceTelemetry.lat !== null
-                    ? isAr
-                      ? 'تحديث GPS'
-                      : 'Actualiser GPS'
-                    : isAr
-                      ? 'تفعيل GPS'
-                      : 'Activer GPS'}
-              </span>
-            </button>
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs">
-          {[
-            {
-              label: isAr ? 'إرسال تبليغ جديد' : 'Créer un signalement',
-              enabled: settings?.scooterCanCreateAnomaly ?? true,
-            },
-            {
-              label: isAr ? 'التقاط صور الميدان' : 'Prendre photos sur place',
-              enabled: settings?.scooterCanQualifyInterception ?? true,
-            },
-            {
-              label: isAr ? 'تعديل العنوان يدوياً' : 'Modifier l’adresse',
-              enabled: settings?.scooterCanEditLocation ?? true,
-            },
-            {
-              label: isAr ? 'صورة "بعد" إجبارية' : 'Photo APRÈS obligatoire',
-              enabled: settings?.requireAfterPhoto ?? true,
-            },
-          ].map((rule) => (
-            <div
-              key={rule.label}
-              className="flex items-center justify-between rounded-xl border border-line bg-canvas-soft px-3 py-2.5"
-            >
-              <span className="text-ink font-medium">{rule.label}</span>
+      {/* Offline Queue & GPS Readiness */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        {/* Offline Queue & Network Sync */}
+        <section className="ui-card p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2.5">
               <span
-                className={`font-bold ${
-                  rule.enabled ? 'text-emerald' : 'text-muted'
+                className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
+                  online
+                    ? 'bg-emerald/10 text-emerald'
+                    : 'bg-amber/10 text-amber'
                 }`}
               >
-                {rule.enabled ? (isAr ? 'نعم' : 'Oui') : isAr ? 'لا' : 'Non'}
+                {online ? (
+                  <Wifi className="h-5 w-5" />
+                ) : (
+                  <WifiOff className="h-5 w-5" />
+                )}
               </span>
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-ink">
+                  {t('offlineQueueTitle')}
+                </h3>
+                <p className="text-xs text-muted">
+                  {online ? t('online') : t('offline')} ·{' '}
+                  <span className="font-mono-tabular font-bold text-ink">
+                    {pendingCount}
+                  </span>{' '}
+                  {isAr ? 'في انتظار الإرسال' : 'en attente d’envoi'}
+                </p>
+              </div>
             </div>
-          ))}
-        </div>
-      </section>
+
+            <button
+              type="button"
+              disabled={!online || isSyncing || pendingCount === 0}
+              onClick={() => void triggerSync()}
+              className="inline-flex min-h-11 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-white transition-[filter,transform] duration-150 hover:brightness-110 active:scale-[0.98] disabled:opacity-45 motion-reduce:transition-none cursor-pointer"
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${isSyncing ? 'animate-spin' : ''}`}
+              />
+              <span>{t('syncNow')}</span>
+            </button>
+          </div>
+
+          {!allowOffline && (
+            <p className="mt-2.5 rounded-xl border border-amber/30 bg-amber/10 px-3 py-2 text-xs font-medium text-amber">
+              L’envoi sans connexion est désactivé par l’administration.
+            </p>
+          )}
+
+          {pendingOps.length > 0 && (
+            <ul className="mt-3 divide-y divide-line rounded-xl border border-line bg-canvas-soft">
+              {pendingOps.map((op) => (
+                <li
+                  key={op.id}
+                  className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-semibold text-ink">
+                      {op.kind === 'create_anomaly'
+                        ? `Signalement · ${op.payload.commune}`
+                        : op.kind === 'qualify_interception'
+                          ? `Photo sur place · ${op.anomalyId}`
+                          : op.kind === 'patch_anomaly'
+                            ? `Mise à jour terrain · ${op.anomalyId}`
+                            : `Clôture · ${op.status}`}
+                    </div>
+                    <div className="truncate text-[11px] text-muted">
+                      {op.kind === 'create_anomaly'
+                        ? op.payload.location
+                        : op.kind === 'qualify_interception'
+                          ? op.location || 'Position enregistrée'
+                          : op.kind === 'patch_anomaly'
+                            ? op.patch?.location || op.comment || 'Position / photos enregistrées'
+                            : op.comment || op.anomalyId}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="font-mono-tabular text-[11px] text-muted">
+                      {new Date(op.createdAt).toLocaleTimeString('fr-FR', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void removeOfflineOp(op.id)}
+                      title="Supprimer de la file locale"
+                      aria-label="Supprimer de la file locale"
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-line bg-surface text-ruby hover:bg-ruby/10 cursor-pointer"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {/* GPS & Active Phone Readiness */}
+        <section className="ui-card space-y-3 p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <SlidersHorizontal className="h-4 w-4 shrink-0 text-primary" />
+              <h3 className="text-sm font-bold text-ink">
+                {isAr ? 'حالة الهاتف و GPS' : 'État du téléphone & GPS'}
+              </h3>
+            </div>
+            {deviceTelemetry && (
+              <div className="flex items-center gap-2 font-mono-tabular text-xs font-bold">
+                {deviceTelemetry.batteryLevel !== null && (
+                  <span
+                    className={`inline-flex items-center gap-1 whitespace-nowrap ${
+                      deviceTelemetry.batteryLevel <= lowBatThreshold &&
+                      !deviceTelemetry.isCharging
+                        ? 'text-ruby'
+                        : 'text-emerald'
+                    }`}
+                  >
+                    {deviceTelemetry.isCharging ? (
+                      <BatteryCharging className="h-4 w-4 text-primary" />
+                    ) : deviceTelemetry.batteryLevel <= lowBatThreshold ? (
+                      <BatteryLow className="h-4 w-4" />
+                    ) : (
+                      <BatteryFull className="h-4 w-4" />
+                    )}
+                    {deviceTelemetry.batteryLevel}%
+                  </span>
+                )}
+                {deviceTelemetry.currentSpeedKmh !== null && (
+                  <span className="inline-flex items-center gap-1 whitespace-nowrap text-muted">
+                    <Gauge className="h-3.5 w-3.5" />
+                    {deviceTelemetry.currentSpeedKmh} km/h
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+
+          {deviceTelemetry && (
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-line bg-canvas-soft p-3 text-xs">
+              <div className="min-w-0">
+                <div className="font-bold text-ink">
+                  {isAr ? 'تحديد الموقع GPS : ' : 'Position GPS : '}
+                  <span
+                    className={
+                      deviceTelemetry.lat !== null
+                        ? 'text-emerald'
+                        : deviceTelemetry.gpsStatus === 'denied'
+                          ? 'text-ruby'
+                          : 'text-amber'
+                    }
+                  >
+                    {deviceTelemetry.lat !== null
+                      ? isAr
+                        ? 'نشط وجاهز ✓'
+                        : 'Prêt et actif ✓'
+                      : deviceTelemetry.gpsStatus === 'denied'
+                        ? isAr
+                          ? 'مرفوض من الهاتف'
+                          : 'Autorisation bloquée'
+                        : isAr
+                          ? 'غير مفعّل'
+                          : 'En attente'}
+                  </span>
+                </div>
+                {deviceTelemetry.accuracyMeters !== null && (
+                  <div className="font-mono-tabular text-[11px] text-muted">
+                    Précision : ±{deviceTelemetry.accuracyMeters} m
+                  </div>
+                )}
+                {deviceTelemetry.gpsError && (
+                  <div className="mt-0.5 text-[11px] text-ruby">
+                    {deviceTelemetry.gpsError}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={deviceTelemetry.gpsRequesting}
+                onClick={() => void deviceTelemetry.requestGpsNow()}
+                className="inline-flex min-h-11 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-bold text-white transition-[filter,transform] duration-150 hover:brightness-110 active:scale-[0.98] disabled:opacity-60 motion-reduce:transition-none cursor-pointer"
+              >
+                <MapPin className="h-4 w-4" />
+                <span>
+                  {deviceTelemetry.gpsRequesting
+                    ? t('gpsLocating')
+                    : deviceTelemetry.lat !== null
+                      ? isAr
+                        ? 'تحديث GPS'
+                        : 'Actualiser GPS'
+                      : isAr
+                        ? 'تفعيل GPS'
+                        : 'Activer GPS'}
+                </span>
+              </button>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+            {[
+              {
+                label: isAr ? 'إرسال تبليغ جديد' : 'Créer un signalement',
+                enabled: settings?.scooterCanCreateAnomaly ?? true,
+              },
+              {
+                label: isAr ? 'التقاط صور الميدان' : 'Prendre photos sur place',
+                enabled: settings?.scooterCanQualifyInterception ?? true,
+              },
+              {
+                label: isAr ? 'تعديل العنوان يدوياً' : 'Modifier l’adresse',
+                enabled: settings?.scooterCanEditLocation ?? true,
+              },
+              {
+                label: isAr ? 'صورة "بعد" إجبارية' : 'Photo APRÈS obligatoire',
+                enabled: settings?.requireAfterPhoto ?? true,
+              },
+            ].map((rule) => (
+              <div
+                key={rule.label}
+                className="flex items-center justify-between gap-2 rounded-xl border border-line bg-canvas-soft px-3 py-2.5"
+              >
+                <span className="truncate font-medium text-ink">{rule.label}</span>
+                <span
+                  className={`shrink-0 font-bold whitespace-nowrap ${
+                    rule.enabled ? 'text-emerald' : 'text-muted'
+                  }`}
+                >
+                  {rule.enabled ? (isAr ? 'نعم' : 'Oui') : isAr ? 'لا' : 'Non'}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
 
       {/* PWA Mobile Installation (Android & iPhone/iPad) */}
       <section className="ui-card p-4 sm:p-5">
@@ -682,14 +707,14 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
       </section>
 
       {(onOpenLegal || onOpenCookieSettings) && (
-        <section className="ui-card px-4 py-3 text-xs text-muted">
-          <div className="flex flex-wrap items-center justify-center gap-4">
+        <section className="ui-card px-4 py-1.5 text-xs text-muted">
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
             {onOpenLegal && (
               <>
                 <button
                   type="button"
                   onClick={() => onOpenLegal('privacy')}
-                  className="inline-flex items-center gap-1.5 font-semibold hover:text-primary cursor-pointer"
+                  className="inline-flex min-h-11 shrink-0 whitespace-nowrap items-center gap-1.5 px-1.5 font-semibold hover:text-primary cursor-pointer"
                 >
                   <ShieldCheck className="h-3.5 w-3.5 text-emerald" />
                   <span>{isAr ? 'سياسة الخصوصية' : 'Confidentialité'}</span>
@@ -697,7 +722,7 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenLegal('terms')}
-                  className="inline-flex items-center gap-1.5 font-semibold hover:text-primary cursor-pointer"
+                  className="inline-flex min-h-11 shrink-0 whitespace-nowrap items-center gap-1.5 px-1.5 font-semibold hover:text-primary cursor-pointer"
                 >
                   <FileText className="h-3.5 w-3.5 text-primary" />
                   <span>{isAr ? 'الشروط العامة' : 'Conditions générales'}</span>
@@ -708,7 +733,7 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
               <button
                 type="button"
                 onClick={onOpenCookieSettings}
-                className="inline-flex items-center gap-1.5 font-semibold hover:text-primary cursor-pointer"
+                className="inline-flex min-h-11 shrink-0 whitespace-nowrap items-center gap-1.5 px-1.5 font-semibold hover:text-primary cursor-pointer"
               >
                 <Cookie className="h-3.5 w-3.5 text-amber" />
                 <span>

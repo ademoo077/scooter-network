@@ -547,7 +547,7 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
 
             {/* Balanced 2-col split: Weekly trend + Critical alerts */}
             <div className="grid items-stretch gap-4 lg:grid-cols-12">
-              <section className={`${cardClass} flex flex-col p-4 sm:p-5 lg:col-span-7 space-y-4`}>
+              <section className={`${cardClass} flex min-w-0 flex-col p-4 sm:p-5 lg:col-span-7 space-y-4`}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <div className="flex flex-wrap items-center gap-2.5">
@@ -607,7 +607,7 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
                   </p>
                 ) : (
                   <div
-                    className="mt-auto flex items-end justify-between gap-1.5 overflow-x-auto pt-2 sm:gap-2"
+                    className="no-scrollbar mt-auto flex min-w-0 max-w-full items-end justify-between gap-1.5 overflow-x-auto pt-2 sm:gap-2"
                     role="img"
                     aria-label={t('directionWeeklyTrend')}
                   >

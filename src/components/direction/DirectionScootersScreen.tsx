@@ -886,7 +886,7 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> =
       {/* Top Floating HUD Strip (compact, single-row, translucent) */}
       <div className="pointer-events-none absolute inset-x-3 top-3 z-[500] flex items-center justify-between gap-2 lg:start-[420px] lg:end-4">
         <div
-          className={`pointer-events-auto flex min-w-0 flex-nowrap items-center gap-1 overflow-x-auto rounded-2xl border p-1 ${floatingBtn}`}
+          className={`no-scrollbar pointer-events-auto flex min-w-0 max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-2xl border p-1 ${floatingBtn}`}
           role="group"
           aria-label={t('directionNavScooters')}
         >
