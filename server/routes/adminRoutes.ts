@@ -67,6 +67,13 @@ const createUserSchema = z.object({
 });
 
 const patchUserSchema = z.object({
+  username: z
+    .string()
+    .trim()
+    .min(3, 'Identifiant trop court (min. 3 caractères).')
+    .max(48, 'Identifiant trop long (max. 48 caractères).')
+    .regex(/^[a-zA-Z0-9._-]+$/, 'Identifiant alphanumérique (. _ - autorisés)')
+    .optional(),
   fullName: z.string().trim().min(2).max(100).optional(),
   role: z.enum(['admin', 'chef_section', 'scooter']).optional(),
   sectionId: z.number().int().positive().nullable().optional(),
@@ -529,7 +536,10 @@ export function createAdminRouter(
 
       const parsed = patchUserSchema.safeParse(req.body);
       if (!parsed.success) {
-        res.status(400).json({ code: 'VALIDATION_ERROR', error: 'Données invalides.' });
+        res.status(400).json({
+          code: 'VALIDATION_ERROR',
+          error: parsed.error.issues[0]?.message || 'Données invalides.',
+        });
         return;
       }
 
@@ -541,6 +551,24 @@ export function createAdminRouter(
         });
         return;
       }
+
+      const nextUsername =
+        d.username !== undefined ? d.username.toLowerCase() : existing.username;
+      const usernameChanged = nextUsername !== existing.username.toLowerCase();
+      if (usernameChanged) {
+        const taken = await db.get<{ id: number }>(
+          'SELECT id FROM users WHERE lower(username) = $1 AND id <> $2',
+          [nextUsername, targetId]
+        );
+        if (taken) {
+          res.status(409).json({
+            code: 'USERNAME_TAKEN',
+            error: 'Cet identifiant existe déjà.',
+          });
+          return;
+        }
+      }
+
       if (d.sectionId !== undefined && d.sectionId !== null) {
         const sec = await db.get<{ id: number }>(
           'SELECT id FROM sections WHERE id = $1',
@@ -555,19 +583,32 @@ export function createAdminRouter(
       const nextActive =
         d.active !== undefined ? (d.active ? 1 : 0) : existing.active;
 
-      await db.run(
-        `UPDATE users
-         SET full_name = $1, role = $2, section_id = $3, phone = $4, active = $5, updated_at = now()
-         WHERE id = $6`,
-        [
-          d.fullName ?? existing.full_name,
-          d.role ?? existing.role,
-          d.sectionId !== undefined ? d.sectionId : existing.section_id,
-          d.phone !== undefined ? d.phone : existing.phone,
-          nextActive,
-          targetId,
-        ]
-      );
+      try {
+        await db.run(
+          `UPDATE users
+           SET username = $1, full_name = $2, role = $3, section_id = $4, phone = $5, active = $6, updated_at = now()
+           WHERE id = $7`,
+          [
+            nextUsername,
+            d.fullName ?? existing.full_name,
+            d.role ?? existing.role,
+            d.sectionId !== undefined ? d.sectionId : existing.section_id,
+            d.phone !== undefined ? d.phone : existing.phone,
+            nextActive,
+            targetId,
+          ]
+        );
+      } catch (err) {
+        const pgErr = err as { code?: string };
+        if (pgErr?.code === '23505') {
+          res.status(409).json({
+            code: 'USERNAME_TAKEN',
+            error: 'Cet identifiant existe déjà.',
+          });
+          return;
+        }
+        throw err;
+      }
 
       if (nextActive === 0) {
         await revokeUserSessions(db, targetId);
@@ -581,11 +622,13 @@ export function createAdminRouter(
             : 'UPDATE_USER',
         entity: 'user',
         entityId: targetId,
-        details: d,
+        details: usernameChanged
+          ? { ...d, username: nextUsername, previousUsername: existing.username }
+          : d,
         ip: getClientIp(req),
       });
 
-      res.json({ ok: true });
+      res.json({ ok: true, username: nextUsername });
     })
   );
 

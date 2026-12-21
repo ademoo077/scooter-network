@@ -164,11 +164,13 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   const [userSearch, setUserSearch] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState<'all' | UserRole>('all');
   const [editingAccount, setEditingAccount] = useState<UserRecord | null>(null);
+  const [accUsername, setAccUsername] = useState('');
   const [accFullName, setAccFullName] = useState('');
   const [accPhone, setAccPhone] = useState('');
   const [accRole, setAccRole] = useState<UserRole>('scooter');
   const [accSectionId, setAccSectionId] = useState('');
   const [accActive, setAccActive] = useState(true);
+  const [accError, setAccError] = useState<string | null>(null);
 
   // Assignments editor state
   const [editUserId, setEditUserId] = useState<number | ''>('');
@@ -491,32 +493,59 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
 
   const openAccountEditModal = (u: UserRecord) => {
     setEditingAccount(u);
+    setAccUsername(u.username);
     setAccFullName(u.fullName);
     setAccPhone(u.phone || '');
     setAccRole(u.role);
     setAccSectionId(u.sectionId ? String(u.sectionId) : '');
     setAccActive(u.active);
+    setAccError(null);
   };
 
   const handleSaveAccountEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingAccount) return;
+    const normalizedUsername = accUsername.trim().toLowerCase();
+    if (
+      normalizedUsername.length < 3 ||
+      normalizedUsername.length > 48 ||
+      !/^[a-zA-Z0-9._-]+$/.test(normalizedUsername)
+    ) {
+      setAccError(
+        'Identifiant invalide : 3 à 48 caractères alphanumériques (. _ - autorisés).'
+      );
+      return;
+    }
+    const usernameChanged =
+      normalizedUsername !== editingAccount.username.toLowerCase();
+    setAccError(null);
     setBusy(true);
     try {
       await api.patchUser(editingAccount.id, {
+        ...(usernameChanged ? { username: normalizedUsername } : {}),
         fullName: accFullName.trim(),
         phone: accPhone.trim() || null,
         role: accRole,
         sectionId: accSectionId ? Number(accSectionId) : null,
         active: accActive,
       });
+      const editedId = editingAccount.id;
       setEditingAccount(null);
-      await Promise.all([loadAll(), onRefreshData()]);
-      setBanner(`Compte ${editingAccount.username} mis à jour.`);
-    } catch (err) {
+      await Promise.all([
+        loadAll(),
+        onRefreshData(),
+        editedId === currentUser?.id ? refreshMe() : Promise.resolve(true),
+      ]);
       setBanner(
-        err instanceof ApiError ? err.message : 'Mise à jour impossible.'
+        usernameChanged
+          ? `Compte mis à jour (nouvel identifiant : ${normalizedUsername}).`
+          : `Compte ${editingAccount.username} mis à jour.`
       );
+    } catch (err) {
+      const msg =
+        err instanceof ApiError ? err.message : 'Mise à jour impossible.';
+      setAccError(msg);
+      setBanner(msg);
     } finally {
       setBusy(false);
     }
@@ -2297,6 +2326,39 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               </button>
             </div>
             <form onSubmit={handleSaveAccountEdit} className="space-y-3 text-xs">
+              {accError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-700">
+                  {accError}
+                </div>
+              )}
+              <div>
+                <label className="mb-1 block font-semibold text-ink">
+                  Identifiant de connexion
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={3}
+                  maxLength={48}
+                  pattern="[a-zA-Z0-9._-]+"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  value={accUsername}
+                  onChange={(e) => {
+                    setAccUsername(e.target.value);
+                    if (accError) setAccError(null);
+                  }}
+                  placeholder="ex: scooter.bab"
+                  className="w-full min-h-10 rounded-xl border border-line bg-canvas-soft px-3 font-mono text-ink"
+                />
+                <p className="mt-1 text-[10.5px] text-muted">
+                  {accUsername.trim().toLowerCase() !==
+                  editingAccount.username.toLowerCase()
+                    ? "L'utilisateur devra saisir ce nouvel identifiant à sa prochaine connexion."
+                    : '3 à 48 caractères : lettres, chiffres, point, tiret ou souligné.'}
+                </p>
+              </div>
               <div>
                 <label className="mb-1 block font-semibold text-ink">
                   Nom complet

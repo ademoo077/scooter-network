@@ -734,6 +734,7 @@ export const api = {
   patchUser: (
     id: number,
     payload: {
+      username?: string;
       fullName?: string;
       role?: UserRole;
       sectionId?: number | null;
@@ -741,7 +742,7 @@ export const api = {
       active?: boolean;
     }
   ) =>
-    apiFetch<{ user: UserRecord }>(`/api/users/${id}`, {
+    apiFetch<{ ok?: boolean; username?: string; user?: UserRecord }>(`/api/users/${id}`, {
       method: 'PATCH',
       json: payload,
     }),
