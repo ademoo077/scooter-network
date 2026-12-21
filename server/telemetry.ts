@@ -21,7 +21,7 @@ export type TelemetryGpsStatus =
 
 export interface TelemetrySamplePoint {
   ts: string;
-  batteryLevel: number;
+  batteryLevel: number | null;
   currentSpeedKmh: number;
   avgSpeedKmh: number;
 }
@@ -36,7 +36,7 @@ export interface ScooterTelemetryUnit {
   active: boolean;
   circonscriptions: string[];
   communesCount: number;
-  batteryLevel: number;
+  batteryLevel: number | null;
   isCharging: boolean;
   avgSpeedKmh: number;
   currentSpeedKmh: number;
@@ -60,7 +60,7 @@ export interface ScooterTelemetrySummary {
   chargingCount: number;
   idleCount: number;
   offlineCount: number;
-  avgBatteryLevel: number;
+  avgBatteryLevel: number | null;
   avgSpeedKmh: number;
   lowBatteryCount: number;
 }
@@ -146,6 +146,13 @@ function clampNumber(value: unknown, min: number, max: number, fallback: number)
   return Math.max(min, Math.min(max, value));
 }
 
+export function normalizeBatteryLevel(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n)) return null;
+  return Math.round(Math.max(0, Math.min(100, n)));
+}
+
 function round1(n: number): number {
   return Math.round(n * 10) / 10;
 }
@@ -193,6 +200,7 @@ export function computeSummary(units: ScooterTelemetryUnit[]): ScooterTelemetryS
   let idleCount = 0;
   let offlineCount = 0;
   let batterySum = 0;
+  let batteryDivisor = 0;
   let speedSum = 0;
   let speedDivisor = 0;
   let lowBatteryCount = 0;
@@ -203,8 +211,11 @@ export function computeSummary(units: ScooterTelemetryUnit[]): ScooterTelemetryS
     else if (u.connectionState === 'idle') idleCount++;
     else offlineCount++;
 
-    batterySum += u.batteryLevel;
-    if (u.batteryLevel < 25) lowBatteryCount++;
+    if (typeof u.batteryLevel === 'number' && Number.isFinite(u.batteryLevel)) {
+      batterySum += u.batteryLevel;
+      batteryDivisor++;
+      if (u.batteryLevel < 25) lowBatteryCount++;
+    }
 
     if (u.connectionState !== 'offline' || u.avgSpeedKmh > 0) {
       speedSum += u.avgSpeedKmh;
@@ -220,7 +231,8 @@ export function computeSummary(units: ScooterTelemetryUnit[]): ScooterTelemetryS
     chargingCount,
     idleCount,
     offlineCount,
-    avgBatteryLevel: totalFleet > 0 ? Math.round(batterySum / totalFleet) : 0,
+    avgBatteryLevel:
+      batteryDivisor > 0 ? Math.round(batterySum / batteryDivisor) : null,
     avgSpeedKmh: speedDivisor > 0 ? round1(speedSum / speedDivisor) : 0,
     lowBatteryCount,
   };
@@ -520,7 +532,11 @@ export class TelemetryHub {
           const p = msg.payload;
           void this.recordHeartbeat(user.userId, {
             batteryLevel:
-              typeof p.batteryLevel === 'number' ? p.batteryLevel : undefined,
+              typeof p.batteryLevel === 'number'
+                ? p.batteryLevel
+                : p.batteryLevel === null
+                  ? null
+                  : undefined,
             isCharging:
               typeof p.isCharging === 'boolean' ? p.isCharging : undefined,
             currentSpeedKmh:
@@ -713,7 +729,7 @@ export class TelemetryHub {
           source: cachedUnit.source,
         }
       : await this.db.get<{
-          battery_level: number;
+          battery_level: number | null;
           is_charging: boolean;
           avg_speed_kmh: number;
           current_speed_kmh: number;
@@ -724,14 +740,12 @@ export class TelemetryHub {
           source: string;
         }>('SELECT * FROM scooter_telemetry WHERE user_id = $1', [userId]);
 
-    const batteryLevel = Math.round(
-      clampNumber(
-        input.batteryLevel,
-        0,
-        100,
-        existing?.battery_level ?? 100
-      )
-    );
+    const batteryLevel: number | null =
+      input.batteryLevel === null
+        ? null
+        : typeof input.batteryLevel === 'number' && Number.isFinite(input.batteryLevel)
+          ? normalizeBatteryLevel(input.batteryLevel)
+          : normalizeBatteryLevel(existing?.battery_level);
     const isCharging =
       typeof input.isCharging === 'boolean'
         ? input.isCharging
@@ -936,7 +950,7 @@ export class TelemetryHub {
 
     // Emit low-battery or overspeed alerts (15-min cooldown per alert type & unit)
     if (source === 'device') {
-      if (batteryLevel < 20 && !isCharging) {
+      if (batteryLevel !== null && batteryLevel < 20 && !isCharging) {
         await this.emitTelemetryAlertIfDue(
           userId,
           'telemetry_low_battery',
@@ -1235,7 +1249,7 @@ export class TelemetryHub {
 
     const telemetryRows = await this.db.all<{
       user_id: number;
-      battery_level: number;
+      battery_level: number | null;
       is_charging: boolean;
       avg_speed_kmh: number;
       current_speed_kmh: number;
@@ -1306,9 +1320,7 @@ export class TelemetryHub {
         connectionState = 'offline';
       }
 
-      const batteryLevel = Math.round(
-        clampNumber(Number(tel?.battery_level ?? 0), 0, 100, 0)
-      );
+      const batteryLevel = normalizeBatteryLevel(tel?.battery_level);
       const currentSpeedKmh =
         connectionState === 'offline'
           ? 0

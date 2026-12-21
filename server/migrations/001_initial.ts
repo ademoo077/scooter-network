@@ -583,5 +583,18 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
-];
+  {
+    version: 10,
+    name: '010_nullable_battery_level',
+    up: async (db) => {
+      await db.exec(`
+        ALTER TABLE scooter_telemetry ALTER COLUMN battery_level DROP DEFAULT;
+        ALTER TABLE scooter_telemetry ALTER COLUMN battery_level DROP NOT NULL;
+        UPDATE scooter_telemetry SET battery_level = NULL;
 
+        ALTER TABLE scooter_gps_tracks ALTER COLUMN battery_level DROP DEFAULT;
+        ALTER TABLE scooter_gps_tracks ALTER COLUMN battery_level DROP NOT NULL;
+      `);
+    },
+  },
+];

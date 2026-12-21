@@ -144,7 +144,7 @@ export function createTelemetryRouter(
         lng: number;
         speed_kmh: number;
         accuracy_m: number | null;
-        battery_level: number;
+        battery_level: number | null;
         recorded_at: Date | string;
       }>(
         `SELECT id, user_id, lat, lng, speed_kmh, accuracy_m, battery_level, recorded_at
@@ -164,7 +164,12 @@ export function createTelemetryRouter(
           r.accuracy_m !== null && r.accuracy_m !== undefined
             ? Number(r.accuracy_m)
             : null,
-        batteryLevel: Number(r.battery_level ?? 100),
+        batteryLevel:
+          r.battery_level !== null &&
+          r.battery_level !== undefined &&
+          Number.isFinite(Number(r.battery_level))
+            ? Number(r.battery_level)
+            : null,
         recordedAt: toIso(r.recorded_at),
       }));
 

@@ -118,7 +118,7 @@ const TABLE_SCHEMAS: Record<string, TableSchema> = {
   },
   scooter_telemetry: {
     defaults: {
-      battery_level: () => 100,
+      battery_level: () => null,
       is_charging: () => false,
       avg_speed_kmh: () => 0,
       current_speed_kmh: () => 0,
@@ -146,7 +146,7 @@ const TABLE_SCHEMAS: Record<string, TableSchema> = {
     defaults: {
       speed_kmh: () => 0,
       accuracy_m: () => null,
-      battery_level: () => 100,
+      battery_level: () => null,
       recorded_at: () => new Date(),
     },
   },

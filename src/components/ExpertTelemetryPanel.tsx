@@ -108,11 +108,12 @@ function BatteryStatusIcon({
   charging,
   className = 'h-4 w-4',
 }: {
-  level: number;
+  level: number | null;
   charging: boolean;
   className?: string;
 }) {
   if (charging) return <BatteryCharging className={`${className} text-primary`} />;
+  if (level === null) return <BatteryMedium className={`${className} text-muted`} />;
   if (level < 25) return <BatteryLow className={`${className} text-ruby`} />;
   if (level < 60) return <BatteryMedium className={`${className} text-amber`} />;
   return <BatteryFull className={`${className} text-emerald`} />;
@@ -124,7 +125,7 @@ function Sparkline({
   strokeClass,
   fillClass,
 }: {
-  points: number[];
+  points: (number | null)[];
   maxValue: number;
   strokeClass: string;
   fillClass: string;
@@ -132,7 +133,18 @@ function Sparkline({
   const width = 220;
   const height = 48;
   const pad = 4;
-  const safePoints = points.length >= 2 ? points : [points[0] ?? 0, points[0] ?? 0];
+  const numericPoints = points.filter(
+    (v): v is number => typeof v === 'number' && Number.isFinite(v)
+  );
+  if (numericPoints.length === 0) {
+    return (
+      <div className="flex h-12 w-full items-center justify-center rounded border border-dashed border-line text-[11px] text-muted">
+        —
+      </div>
+    );
+  }
+  const safePoints =
+    numericPoints.length >= 2 ? numericPoints : [numericPoints[0], numericPoints[0]];
   const denom = Math.max(1, maxValue);
   const coords = safePoints.map((v, idx) => {
     const x =
@@ -365,7 +377,10 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
       if (stateFilter === 'connected' && u.connectionState === 'offline') {
         return false;
       }
-      if (stateFilter === 'low_battery' && u.batteryLevel >= 25) {
+      if (
+        stateFilter === 'low_battery' &&
+        (u.batteryLevel === null || u.batteryLevel >= 25)
+      ) {
         return false;
       }
       if (
@@ -398,7 +413,9 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
     };
     sorted.sort((a, b) => {
       if (sortMode === 'battery_asc') {
-        return a.batteryLevel - b.batteryLevel;
+        const ba = a.batteryLevel ?? Number.POSITIVE_INFINITY;
+        const bb = b.batteryLevel ?? Number.POSITIVE_INFINITY;
+        return ba - bb;
       }
       if (sortMode === 'speed_desc') {
         return b.currentSpeedKmh - a.currentSpeedKmh;
@@ -409,7 +426,9 @@ export const ExpertTelemetryPanel: React.FC<ExpertTelemetryPanelProps> = ({
       const sa = stateWeight[a.connectionState] ?? 9;
       const sb = stateWeight[b.connectionState] ?? 9;
       if (sa !== sb) return sa - sb;
-      return b.batteryLevel - a.batteryLevel;
+      const ba = a.batteryLevel ?? -1;
+      const bb = b.batteryLevel ?? -1;
+      return bb - ba;
     });
     return sorted;
   }, [units, stateFilter, sortMode, search, circLabelById]);
@@ -584,11 +603,20 @@ ${trkpts}
           />
           <StatCard
             label="Batterie moyenne"
-            value={`${summary?.avgBatteryLevel ?? 0}%`}
+            value={
+              summary?.avgBatteryLevel !== null &&
+              summary?.avgBatteryLevel !== undefined
+                ? `${summary.avgBatteryLevel}%`
+                : '—'
+            }
             hint="Moyenne de la flotte active"
             icon={<BatteryFull className="h-4 w-4" />}
             tone={
-              (summary?.avgBatteryLevel ?? 0) < 30 ? 'amber' : 'primary'
+              summary?.avgBatteryLevel !== null &&
+              summary?.avgBatteryLevel !== undefined &&
+              summary.avgBatteryLevel < 30
+                ? 'amber'
+                : 'primary'
             }
             active={sortMode === 'battery_asc'}
             onClick={() =>
@@ -725,11 +753,13 @@ ${trkpts}
                   const batColor =
                     unit.isCharging
                       ? 'bg-primary'
-                      : unit.batteryLevel < 25
-                        ? 'bg-ruby'
-                        : unit.batteryLevel < 60
-                          ? 'bg-amber'
-                          : 'bg-emerald';
+                      : unit.batteryLevel === null
+                        ? 'bg-line'
+                        : unit.batteryLevel < 25
+                          ? 'bg-ruby'
+                          : unit.batteryLevel < 60
+                            ? 'bg-amber'
+                            : 'bg-emerald';
                   return (
                     <div
                       key={unit.userId}
@@ -812,7 +842,9 @@ ${trkpts}
                                   charging={unit.isCharging}
                                   className="h-3.5 w-3.5"
                                 />
-                                {unit.batteryLevel}%
+                                {unit.batteryLevel !== null
+                                  ? `${unit.batteryLevel}%`
+                                  : '—'}
                               </span>
                               <span className="text-[10px] font-medium text-muted">
                                 {unit.isCharging ? 'Charge' : 'Batterie'}
@@ -821,7 +853,7 @@ ${trkpts}
                             <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-line">
                               <div
                                 className={`h-full rounded-full transition-all duration-300 ${batColor}`}
-                                style={{ width: `${unit.batteryLevel}%` }}
+                                style={{ width: `${unit.batteryLevel ?? 0}%` }}
                               />
                             </div>
                           </div>
@@ -897,14 +929,18 @@ ${trkpts}
                       />
                     </div>
                     <div className="mt-1 text-lg font-extrabold tabular-nums text-ink">
-                      {selectedUnit.batteryLevel}%
+                      {selectedUnit.batteryLevel !== null
+                        ? `${selectedUnit.batteryLevel}%`
+                        : '—'}
                     </div>
                     <div className="text-[10px] text-muted">
                       {selectedUnit.isCharging
                         ? 'En charge secteur'
-                        : selectedUnit.batteryLevel < 25
-                          ? 'Niveau critique'
-                          : 'Autonomie correcte'}
+                        : selectedUnit.batteryLevel === null
+                          ? 'Non communiqué'
+                          : selectedUnit.batteryLevel < 25
+                            ? 'Niveau critique'
+                            : 'Autonomie correcte'}
                     </div>
                   </div>
 
@@ -929,7 +965,9 @@ ${trkpts}
                         Historique batterie ({historyPoints.length} relevés)
                       </span>
                       <span className="tabular-nums text-ink">
-                        {selectedUnit.batteryLevel}%
+                        {selectedUnit.batteryLevel !== null
+                          ? `${selectedUnit.batteryLevel}%`
+                          : '—'}
                       </span>
                     </div>
                     <Sparkline
@@ -1172,7 +1210,10 @@ ${trkpts}
                                   })}
                                 </span>
                                 <span>
-                                  {pt.speedKmh.toFixed(1)} km/h · {pt.batteryLevel}% bat.
+                                  {pt.speedKmh.toFixed(1)} km/h ·{' '}
+                                  {pt.batteryLevel !== null
+                                    ? `${pt.batteryLevel}% bat.`
+                                    : '— bat.'}
                                 </span>
                                 <span>
                                   {Math.min(replayIndex + 1, trackData.points.length)}/

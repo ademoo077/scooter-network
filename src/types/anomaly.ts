@@ -536,7 +536,7 @@ export type TelemetryGpsStatus =
 
 export interface TelemetrySamplePoint {
   ts: string;
-  batteryLevel: number;
+  batteryLevel: number | null;
   currentSpeedKmh: number;
   avgSpeedKmh: number;
 }
@@ -551,7 +551,7 @@ export interface ScooterTelemetryUnit {
   active: boolean;
   circonscriptions: string[];
   communesCount: number;
-  batteryLevel: number;
+  batteryLevel: number | null;
   isCharging: boolean;
   avgSpeedKmh: number;
   currentSpeedKmh: number;
@@ -575,7 +575,7 @@ export interface ScooterTelemetrySummary {
   chargingCount: number;
   idleCount: number;
   offlineCount: number;
-  avgBatteryLevel: number;
+  avgBatteryLevel: number | null;
   avgSpeedKmh: number;
   lowBatteryCount: number;
 }
@@ -639,7 +639,7 @@ export interface ScooterGpsTrackPoint {
   lng: number;
   speedKmh: number;
   accuracyM: number | null;
-  batteryLevel: number;
+  batteryLevel: number | null;
   recordedAt: string;
 }
 

@@ -77,7 +77,7 @@ import {
   readImageAsCompressedDataUrl,
 } from '../utils/imageUpload';
 import { enqueueOfflineOp, useOfflineQueue } from '../utils/offlineQueue';
-import { buildDirectionsUrl } from '../utils/platform';
+import { buildDirectionsUrl, getDevicePlatform } from '../utils/platform';
 import {
   formatOsmStreet,
   isInAlgiers,
@@ -235,10 +235,14 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
   const allowOfflineQueue = settings?.allowOfflineQueue ?? true;
   const lowBatteryAlertPct = settings?.lowBatteryAlertPct ?? 20;
 
+  const platform = useMemo(() => getDevicePlatform(), []);
   const deviceTelemetry = useScooterTelemetryReporter(
     user?.role === 'scooter' && (settings?.telemetryEnabled ?? true),
     settings?.telemetryIntervalSec ?? 25
   );
+  const isInsecureGpsContext =
+    deviceTelemetry.isInsecureContext ||
+    (typeof window !== 'undefined' && window.isSecureContext === false);
 
   const [internalTab, setInternalTab] = useState<ScooterTab>('todo');
   const tab = activeTab ?? internalTab;
@@ -1926,21 +1930,27 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   className={`inline-flex items-center gap-1.5 ${
                     deviceTelemetry.lat !== null || userGps
                       ? 'text-emerald'
-                      : deviceTelemetry.gpsStatus === 'denied'
-                        ? 'text-ruby'
-                        : 'text-amber'
+                      : isInsecureGpsContext
+                        ? 'text-amber'
+                        : deviceTelemetry.gpsStatus === 'denied'
+                          ? 'text-ruby'
+                          : 'text-amber'
                   }`}
                 >
                   <Compass className="h-4 w-4" />
                   {deviceTelemetry.lat !== null || userGps
                     ? t('gpsActive')
-                    : deviceTelemetry.gpsStatus === 'denied'
+                    : isInsecureGpsContext
                       ? isAr
-                        ? 'GPS مرفوض'
-                        : 'GPS bloqué'
-                      : isAr
-                        ? 'GPS غير مفعّل'
-                        : 'GPS à activer'}
+                        ? 'يتطلب HTTPS'
+                        : 'HTTPS requis'
+                      : deviceTelemetry.gpsStatus === 'denied'
+                        ? isAr
+                          ? 'GPS مرفوض'
+                          : 'GPS bloqué'
+                        : isAr
+                          ? 'GPS غير مفعّل'
+                          : 'GPS à activer'}
                 </span>
 
                 {deviceTelemetry.batteryLevel !== null && (
@@ -1999,65 +2009,110 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   role="region"
                   aria-label="Activation du suivi GPS en direct"
                   className={`flex flex-col gap-2.5 rounded-2xl border p-3.5 sm:flex-row sm:items-center sm:justify-between ${
-                    deviceTelemetry.gpsStatus === 'denied'
-                      ? 'border-ruby/30 bg-ruby/10'
-                      : 'border-primary/25 bg-primary/8'
+                    isInsecureGpsContext
+                      ? 'border-amber/30 bg-amber/10'
+                      : deviceTelemetry.gpsStatus === 'denied'
+                        ? 'border-ruby/30 bg-ruby/10'
+                        : 'border-primary/25 bg-primary/8'
                   }`}
                 >
                   <div className="flex items-start gap-2.5">
                     <Navigation
                       className={`mt-0.5 h-5 w-5 shrink-0 ${
-                        deviceTelemetry.gpsStatus === 'denied'
-                          ? 'text-ruby'
-                          : 'text-primary'
+                        isInsecureGpsContext
+                          ? 'text-amber'
+                          : deviceTelemetry.gpsStatus === 'denied'
+                            ? 'text-ruby'
+                            : 'text-primary'
                       }`}
                     />
                     <div className="text-xs">
                       <div className="font-extrabold text-ink">
-                        {deviceTelemetry.gpsStatus === 'denied'
+                        {isInsecureGpsContext
                           ? isAr
-                            ? 'GPS مرفوض في الهاتف'
-                            : 'GPS bloqué sur votre téléphone'
-                          : isAr
-                            ? 'فعّل GPS لإظهار النقاط القريبة منك'
-                            : 'Activez votre GPS pour voir les points les plus proches'}
+                            ? 'يتطلب HTTPS لتفعيل GPS'
+                            : 'HTTPS requis pour activer le GPS'
+                          : deviceTelemetry.gpsStatus === 'denied'
+                            ? isAr
+                              ? 'GPS مرفوض في الهاتف'
+                              : 'GPS bloqué sur votre téléphone'
+                            : isAr
+                              ? 'فعّل GPS لإظهار النقاط القريبة منك'
+                              : 'Activez votre GPS pour voir les points les plus proches'}
                       </div>
                       <p className="mt-0.5 text-xs leading-relaxed text-muted">
-                        {deviceTelemetry.gpsStatus === 'denied'
+                        {isInsecureGpsContext
                           ? isAr
-                            ? 'اسمح للموقع من إعدادات المتصفح ثم اضغط إعادة المحاولة.'
-                            : 'Autorisez la position dans votre téléphone puis appuyez sur Réessayer.'
-                          : isAr
-                            ? 'يساعدك في ترتيب المهام حسب المسافة وفتح المسار بسرعة.'
-                            : 'Permet de classer vos missions du plus proche au plus loin.'}
+                            ? 'افتح التطبيق عبر رابط آمن HTTPS لاستخدام خدمة تحديد الموقع.'
+                            : 'Ouvrez l’application en HTTPS sécurisé pour autoriser la géolocalisation.'
+                          : deviceTelemetry.gpsStatus === 'denied'
+                            ? platform.isIOS
+                              ? isAr
+                                ? platform.isStandalone
+                                  ? 'الإعدادات > الخصوصية والأمن > خدمات الموقع > مواقع Safari (أو تطبيق الشاشة الرئيسية) > « أثناء استخدام التطبيق » + الموقع الدقيق، ثم أعد تحميل التطبيق.'
+                                  : 'الإعدادات > الخصوصية والأمن > خدمات الموقع > مواقع Safari > « أثناء استخدام التطبيق » + الموقع الدقيق، ثم أعد تحميل الصفحة.'
+                                : platform.isStandalone
+                                  ? 'Réglages > Confidentialité et sécurité > Service de localisation > Sites web Safari (ou app sur l’écran d’accueil) > « Lorsque l’app est active » + Position exacte, puis rechargez.'
+                                  : 'Réglages > Confidentialité et sécurité > Service de localisation > Sites web Safari > « Lorsque l’app est active » + Position exacte, puis rechargez.'
+                              : isAr
+                                ? 'اسمح للموقع من إعدادات المتصفح ثم اضغط إعادة المحاولة.'
+                                : 'Autorisez la position dans votre téléphone puis appuyez sur Réessayer.'
+                            : isAr
+                              ? 'يساعدك في ترتيب المهام حسب المسافة وفتح المسار بسرعة.'
+                              : 'Permet de classer vos missions du plus proche au plus loin.'}
                       </p>
+                      {!isInsecureGpsContext &&
+                        deviceTelemetry.gpsStatus === 'denied' &&
+                        platform.isIOS && (
+                          <p className="mt-1 text-[11px] font-medium leading-relaxed text-ink/80">
+                            {isAr
+                              ? 'Réglages > Confidentialité et sécurité > Service de localisation > Sites web Safari > « Lorsque l’app est active » + Position exacte'
+                              : 'الإعدادات > الخصوصية والأمن > خدمات الموقع > مواقع Safari > « أثناء استخدام التطبيق » + الموقع الدقيق'}
+                          </p>
+                        )}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void activateLiveGps({ sortByNearest: true })}
-                    disabled={gpsBusy || deviceTelemetry.gpsRequesting}
-                    className={`inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-white shadow-xs transition hover:brightness-110 disabled:opacity-60 cursor-pointer ${
-                      deviceTelemetry.gpsStatus === 'denied'
-                        ? 'bg-ruby'
-                        : 'bg-primary'
-                    }`}
-                  >
-                    {gpsBusy || deviceTelemetry.gpsRequesting ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Crosshair className="h-4 w-4" />
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {!isInsecureGpsContext &&
+                      deviceTelemetry.gpsStatus === 'denied' &&
+                      platform.isIOS && (
+                        <button
+                          type="button"
+                          onClick={() => window.location.reload()}
+                          className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl border border-ruby/40 bg-surface px-4 text-sm font-bold text-ruby shadow-xs transition hover:bg-ruby/5 cursor-pointer"
+                        >
+                          <RefreshCw className="h-4 w-4" />
+                          <span>{isAr ? 'إعادة التحميل' : 'Recharger'}</span>
+                        </button>
+                      )}
+                    {!isInsecureGpsContext && (
+                      <button
+                        type="button"
+                        onClick={() => void activateLiveGps({ sortByNearest: true })}
+                        disabled={gpsBusy || deviceTelemetry.gpsRequesting}
+                        className={`inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-white shadow-xs transition hover:brightness-110 disabled:opacity-60 cursor-pointer ${
+                          deviceTelemetry.gpsStatus === 'denied'
+                            ? 'bg-ruby'
+                            : 'bg-primary'
+                        }`}
+                      >
+                        {gpsBusy || deviceTelemetry.gpsRequesting ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Crosshair className="h-4 w-4" />
+                        )}
+                        <span>
+                          {deviceTelemetry.gpsStatus === 'denied'
+                            ? isAr
+                              ? 'إعادة المحاولة'
+                              : 'Réessayer GPS'
+                            : isAr
+                              ? 'تفعيل GPS الآن'
+                              : 'Activer mon GPS'}
+                        </span>
+                      </button>
                     )}
-                    <span>
-                      {deviceTelemetry.gpsStatus === 'denied'
-                        ? isAr
-                          ? 'إعادة المحاولة'
-                          : 'Réessayer GPS'
-                        : isAr
-                          ? 'تفعيل GPS الآن'
-                          : 'Activer mon GPS'}
-                    </span>
-                  </button>
+                  </div>
                 </div>
               )}
 

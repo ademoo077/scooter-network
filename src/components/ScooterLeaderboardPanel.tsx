@@ -1017,7 +1017,7 @@ export const ScooterLeaderboardPanel: React.FC<ScooterLeaderboardPanelProps> = (
                     <Radio className="h-3 w-3" />
                     {inspectedTelemetry.connectionState === 'offline'
                       ? 'Hors ligne'
-                      : `En ligne · ${inspectedTelemetry.batteryLevel}%`}
+                      : `En ligne · ${inspectedTelemetry.batteryLevel !== null ? `${inspectedTelemetry.batteryLevel}%` : '—'}`}
                   </span>
                 )}
               </div>

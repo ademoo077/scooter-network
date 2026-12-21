@@ -5,6 +5,7 @@ import {
   TelemetrySignalQuality,
 } from '../types/anomaly';
 import { api } from '../utils/api';
+import { getDevicePlatform } from '../utils/platform';
 
 interface BatteryManagerLike extends EventTarget {
   level: number;
@@ -31,7 +32,89 @@ export interface LocalScooterDeviceTelemetry {
   gpsStatus: TelemetryGpsStatus;
   gpsError: string | null;
   gpsRequesting: boolean;
+  isInsecureContext: boolean;
   requestGpsNow: () => Promise<{ lat: number; lng: number } | null>;
+}
+
+export function isInsecureWindowContext(): boolean {
+  return typeof window !== 'undefined' && window.isSecureContext === false;
+}
+
+/**
+ * Decides whether to automatically request GPS on mount after permissions.query.
+ * - Never trust `denied` from permissions.query: only GeolocationPositionError code 1 confirms refusal.
+ * - On iOS, only auto-request if state is explicitly `granted`; otherwise wait for user click.
+ */
+export function resolvePermissionQueryAction(
+  state: PermissionState | 'unknown',
+  isIOS: boolean
+): 'request' | 'idle' {
+  if (state === 'granted') return 'request';
+  if (isIOS) return 'idle';
+  return 'request';
+}
+
+export function clearGpsWatch(
+  watchIdRef: { current: number | null },
+  geolocation?: Pick<Geolocation, 'clearWatch'> | null
+): void {
+  if (watchIdRef.current !== null && geolocation) {
+    try {
+      geolocation.clearWatch(watchIdRef.current);
+    } catch {
+      // ignore clearWatch errors on unsupported/stale handles
+    }
+  }
+  watchIdRef.current = null;
+}
+
+export function formatGeolocationError(err: Pick<GeolocationPositionError, 'code'>): {
+  status: TelemetryGpsStatus;
+  message: string;
+} {
+  if (err.code === 1) {
+    return {
+      status: 'denied',
+      message:
+        'Permission GPS refusée par le navigateur. Autorisez la localisation dans les paramètres du site pour le suivi en direct.',
+    };
+  }
+  if (err.code === 2) {
+    return {
+      status: 'prompt',
+      message:
+        'Signal GPS temporairement indisponible. Vérifiez que la localisation de l’appareil est activée.',
+    };
+  }
+  return {
+    status: 'prompt',
+    message:
+      'Délai de localisation dépassé. Appuyez sur « Activer ma position GPS » pour relancer.',
+  };
+}
+
+export function requestPositionWithFallback(
+  geolocation: Pick<Geolocation, 'getCurrentPosition'>,
+  callbacks: {
+    onSuccess: (pos: GeolocationPosition, usedHighAccuracy: boolean) => void;
+    onError: (err: GeolocationPositionError, usedFallback: boolean) => void;
+  }
+): void {
+  geolocation.getCurrentPosition(
+    (pos) => callbacks.onSuccess(pos, true),
+    (err) => {
+      if (err.code === 2 || err.code === 3) {
+        geolocation.getCurrentPosition(
+          (fallbackPos) => callbacks.onSuccess(fallbackPos, false),
+          (fallbackErr) => callbacks.onError(fallbackErr, true),
+          { enableHighAccuracy: false, maximumAge: 60000, timeout: 20000 }
+        );
+        return;
+      }
+      callbacks.onError(err, false);
+    },
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
+  );
 }
 
 function haversineMeters(
@@ -61,31 +144,6 @@ function detectSignalQuality(): TelemetrySignalQuality {
   return 'good';
 }
 
-function formatGeolocationError(err: GeolocationPositionError): {
-  status: TelemetryGpsStatus;
-  message: string;
-} {
-  if (err.code === 1) {
-    return {
-      status: 'denied',
-      message:
-        'Permission GPS refusée par le navigateur. Autorisez la localisation dans les paramètres du site pour le suivi en direct.',
-    };
-  }
-  if (err.code === 2) {
-    return {
-      status: 'prompt',
-      message:
-        'Signal GPS temporairement indisponible. Vérifiez que la localisation de l’appareil est activée.',
-    };
-  }
-  return {
-    status: 'prompt',
-    message:
-      'Délai de localisation dépassé. Appuyez sur « Activer ma position GPS » pour relancer.',
-  };
-}
-
 export function useScooterTelemetryReporter(
   enabled: boolean,
   intervalSec = 25
@@ -94,10 +152,15 @@ export function useScooterTelemetryReporter(
   const clampedIntervalMs =
     Math.max(10, Math.min(120, Math.round(intervalSec || 25))) * 1000;
 
-  const initialGpsStatus: TelemetryGpsStatus =
-    typeof navigator !== 'undefined' && 'geolocation' in navigator
+  const isInsecureContext = isInsecureWindowContext();
+  const initialGpsStatus: TelemetryGpsStatus = isInsecureContext
+    ? 'unavailable'
+    : typeof navigator !== 'undefined' && 'geolocation' in navigator
       ? 'prompt'
       : 'unavailable';
+  const initialGpsError = isInsecureContext
+    ? 'HTTPS requis pour activer la géolocalisation.'
+    : null;
 
   const [deviceSnapshot, setDeviceSnapshot] = useState<
     Omit<LocalScooterDeviceTelemetry, 'requestGpsNow'>
@@ -111,8 +174,9 @@ export function useScooterTelemetryReporter(
     accuracyMeters: null,
     lastGpsAt: null,
     gpsStatus: initialGpsStatus,
-    gpsError: null,
+    gpsError: initialGpsError,
     gpsRequesting: false,
+    isInsecureContext,
   });
 
   const stateRef = useRef<{
@@ -127,6 +191,7 @@ export function useScooterTelemetryReporter(
     gpsStatus: TelemetryGpsStatus;
     gpsError: string | null;
     gpsRequesting: boolean;
+    isInsecureContext: boolean;
     lastFix: { lat: number; lng: number; ts: number } | null;
     lastSentAt: number;
   }>({
@@ -139,8 +204,9 @@ export function useScooterTelemetryReporter(
     accuracyMeters: null,
     lastGpsAt: null,
     gpsStatus: initialGpsStatus,
-    gpsError: null,
+    gpsError: initialGpsError,
     gpsRequesting: false,
+    isInsecureContext,
     lastFix: null,
     lastSentAt: 0,
   });
@@ -148,6 +214,15 @@ export function useScooterTelemetryReporter(
   const watchIdRef = useRef<number | null>(null);
   const sendHeartbeatRef = useRef<(force?: boolean) => void>(() => {});
   const syncLocalStateRef = useRef<() => void>(() => {});
+
+  const stopWatch = useCallback(() => {
+    clearGpsWatch(
+      watchIdRef,
+      typeof navigator !== 'undefined' && 'geolocation' in navigator
+        ? navigator.geolocation
+        : null
+    );
+  }, []);
 
   const ingestPosition = useCallback((pos: GeolocationPosition, forcePush = false) => {
     const { latitude, longitude, speed, accuracy } = pos.coords;
@@ -201,27 +276,61 @@ export function useScooterTelemetryReporter(
     sendHeartbeatRef.current(forcePush || !hadCoordsBefore || movedMeters >= 15);
   }, []);
 
-  const startWatchIfNeeded = useCallback(() => {
-    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) return;
-    if (watchIdRef.current !== null) return;
-    watchIdRef.current = navigator.geolocation.watchPosition(
-      (pos) => ingestPosition(pos, false),
-      (err) => {
-        const formatted = formatGeolocationError(err);
-        stateRef.current.gpsStatus = formatted.status;
-        stateRef.current.gpsError = formatted.message;
-        stateRef.current.gpsRequesting = false;
-        syncLocalStateRef.current();
-        sendHeartbeatRef.current(false);
-      },
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
-    );
-  }, [ingestPosition]);
+  const startWatchIfNeeded = useCallback(
+    (enableHighAccuracy = true) => {
+      if (isInsecureWindowContext()) return;
+      if (typeof navigator === 'undefined' || !('geolocation' in navigator)) return;
+      if (watchIdRef.current !== null) return;
+      watchIdRef.current = navigator.geolocation.watchPosition(
+        (pos) => ingestPosition(pos, false),
+        (err) => {
+          if (err.code === 1) {
+            stopWatch();
+            const formatted = formatGeolocationError(err);
+            stateRef.current.gpsStatus = formatted.status;
+            stateRef.current.gpsError = formatted.message;
+            stateRef.current.gpsRequesting = false;
+            syncLocalStateRef.current();
+            sendHeartbeatRef.current(false);
+            return;
+          }
+          if ((err.code === 2 || err.code === 3) && enableHighAccuracy) {
+            stopWatch();
+            startWatchIfNeeded(false);
+            return;
+          }
+          const formatted = formatGeolocationError(err);
+          stateRef.current.gpsStatus =
+            stateRef.current.lat !== null ? 'granted' : formatted.status;
+          stateRef.current.gpsError = formatted.message;
+          stateRef.current.gpsRequesting = false;
+          syncLocalStateRef.current();
+          sendHeartbeatRef.current(false);
+        },
+        {
+          enableHighAccuracy,
+          maximumAge: enableHighAccuracy ? 5000 : 60000,
+          timeout: enableHighAccuracy ? 15000 : 20000,
+        }
+      );
+    },
+    [ingestPosition, stopWatch]
+  );
 
   const requestGpsNow = useCallback((): Promise<{
     lat: number;
     lng: number;
   } | null> => {
+    if (isInsecureWindowContext()) {
+      stopWatch();
+      stateRef.current.isInsecureContext = true;
+      stateRef.current.gpsStatus = 'unavailable';
+      stateRef.current.gpsError = 'HTTPS requis pour activer la géolocalisation.';
+      stateRef.current.gpsRequesting = false;
+      syncLocalStateRef.current();
+      return Promise.resolve(null);
+    }
+
     if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
       stateRef.current.gpsStatus = 'unavailable';
       stateRef.current.gpsError =
@@ -235,28 +344,35 @@ export function useScooterTelemetryReporter(
     syncLocalStateRef.current();
 
     return new Promise((resolve) => {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
+      requestPositionWithFallback(navigator.geolocation, {
+        onSuccess: (pos, usedHighAccuracy) => {
           ingestPosition(pos, true);
-          startWatchIfNeeded();
+          startWatchIfNeeded(usedHighAccuracy);
           resolve({
             lat: pos.coords.latitude,
             lng: pos.coords.longitude,
           });
         },
-        (err) => {
+        onError: (err) => {
+          if (err.code === 1) {
+            stopWatch();
+          }
           const formatted = formatGeolocationError(err);
-          stateRef.current.gpsStatus = formatted.status;
+          stateRef.current.gpsStatus =
+            err.code === 1
+              ? 'denied'
+              : stateRef.current.lat !== null
+                ? 'granted'
+                : 'prompt';
           stateRef.current.gpsError = formatted.message;
           stateRef.current.gpsRequesting = false;
           syncLocalStateRef.current();
           sendHeartbeatRef.current(true);
           resolve(null);
         },
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
-      );
+      });
     });
-  }, [ingestPosition, startWatchIfNeeded]);
+  }, [ingestPosition, startWatchIfNeeded, stopWatch]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -283,6 +399,7 @@ export function useScooterTelemetryReporter(
         gpsStatus: s.gpsStatus,
         gpsError: s.gpsError,
         gpsRequesting: s.gpsRequesting,
+        isInsecureContext: s.isInsecureContext,
       });
     };
     syncLocalStateRef.current = syncLocalState;
@@ -441,60 +558,61 @@ export function useScooterTelemetryReporter(
         });
     }
 
-    // Monitor Geolocation permission state cleanly across iOS Safari, iOS PWA, and Android
+    // Monitor Geolocation permission state cleanly across iOS Safari, iOS PWA, and Android.
+    // Never mark gpsStatus as 'denied' from permissions.query: only error code 1 from the
+    // Geolocation API confirms refusal. On iOS, do not auto-prompt on mount unless 'granted'.
+    const { isIOS } = getDevicePlatform();
     const onPermissionChange = () => {
-      if (!permissionStatus || cancelled) return;
+      if (!permissionStatus || cancelled || isInsecureWindowContext()) return;
       const st = permissionStatus.state;
       if (st === 'granted') {
         stateRef.current.gpsStatus = 'granted';
         stateRef.current.gpsError = null;
         syncLocalState();
         void requestGpsNow();
-      } else if (st === 'denied') {
-        stateRef.current.gpsStatus = 'denied';
-        stateRef.current.gpsError =
-          'Permission GPS bloquée dans le navigateur. Activez la localisation dans les réglages (Safari / Chrome) pour transmettre votre position.';
-        syncLocalState();
-        sendHeartbeat(true);
-      } else {
-        stateRef.current.gpsStatus = 'prompt';
+      } else if (st === 'prompt') {
+        stateRef.current.gpsStatus = stateRef.current.lat !== null ? 'granted' : 'prompt';
         syncLocalState();
       }
+      // Intentionally ignore st === 'denied' here: only a real Geolocation error code 1 confirms refusal.
     };
 
-    if ('geolocation' in navigator) {
+    if (isInsecureWindowContext()) {
+      stateRef.current.isInsecureContext = true;
+      stateRef.current.gpsStatus = 'unavailable';
+      stateRef.current.gpsError = 'HTTPS requis pour activer la géolocalisation.';
+      syncLocalState();
+    } else if ('geolocation' in navigator) {
       if (navigator.permissions && typeof navigator.permissions.query === 'function') {
         void navigator.permissions
           .query({ name: 'geolocation' })
           .then((status) => {
             if (cancelled) return;
             permissionStatus = status;
-            if (status.state === 'denied') {
-              stateRef.current.gpsStatus = 'denied';
-              stateRef.current.gpsError =
-                'Permission GPS refusée. Autorisez la géolocalisation dans les réglages du navigateur ou Réglages iOS → Confidentialité → Service de localisation.';
-              syncLocalState();
-              sendHeartbeat(true);
-            } else if (status.state === 'granted') {
+            const action = resolvePermissionQueryAction(status.state, isIOS);
+            if (status.state === 'granted') {
               stateRef.current.gpsStatus = 'granted';
+              stateRef.current.gpsError = null;
               syncLocalState();
               void requestGpsNow();
-              startWatchIfNeeded();
             } else {
-              // Avoid firing watchPosition and getCurrentPosition concurrently on iOS prompt;
-              // requestGpsNow calls startWatchIfNeeded automatically once user grants access.
               stateRef.current.gpsStatus = 'prompt';
+              stateRef.current.gpsError = null;
               syncLocalState();
-              void requestGpsNow();
+              if (action === 'request') {
+                void requestGpsNow();
+              }
             }
             if (typeof status.addEventListener === 'function') {
               status.addEventListener('change', onPermissionChange);
             }
           })
           .catch(() => {
-            void requestGpsNow();
+            if (!isIOS) {
+              void requestGpsNow();
+            }
           });
-      } else {
+      } else if (!isIOS) {
         void requestGpsNow();
       }
     } else {
@@ -504,12 +622,15 @@ export function useScooterTelemetryReporter(
       syncLocalState();
     }
 
-    const onVisibilityOrOnline = () => {
+    const onVisibilityOrOnline = (event?: Event) => {
       if (cancelled) return;
+      const isVisible = document.visibilityState === 'visible';
+      const isForegroundEvent =
+        event?.type === 'visibilitychange' || event?.type === 'pageshow';
       const ws = wsRef.current;
       if (
         navigator.onLine &&
-        document.visibilityState === 'visible' &&
+        isVisible &&
         (!ws ||
           ws.readyState === WebSocket.CLOSED ||
           ws.readyState === WebSocket.CLOSING)
@@ -520,6 +641,15 @@ export function useScooterTelemetryReporter(
         }
         backoffMs = 2000;
         connectWs();
+      }
+      if (
+        isForegroundEvent &&
+        isVisible &&
+        stateRef.current.gpsStatus === 'denied' &&
+        !stateRef.current.gpsRequesting &&
+        !isInsecureWindowContext()
+      ) {
+        void requestGpsNow();
       }
       syncLocalState();
       sendHeartbeat(true);
@@ -538,10 +668,7 @@ export function useScooterTelemetryReporter(
       cancelled = true;
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
       if (keepaliveTimer !== null) window.clearInterval(keepaliveTimer);
-      if (watchIdRef.current !== null && 'geolocation' in navigator) {
-        navigator.geolocation.clearWatch(watchIdRef.current);
-        watchIdRef.current = null;
-      }
+      stopWatch();
       if (permissionStatus && typeof permissionStatus.removeEventListener === 'function') {
         permissionStatus.removeEventListener('change', onPermissionChange);
       }
@@ -562,7 +689,7 @@ export function useScooterTelemetryReporter(
         wsRef.current = null;
       }
     };
-  }, [enabled, clampedIntervalMs, requestGpsNow, startWatchIfNeeded]);
+  }, [enabled, clampedIntervalMs, requestGpsNow, startWatchIfNeeded, stopWatch]);
 
   return {
     ...deviceSnapshot,

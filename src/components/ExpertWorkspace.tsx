@@ -150,7 +150,7 @@ export const ExpertWorkspace: React.FC<ExpertWorkspaceProps> = ({
           id: `scooter-${u.userId}`,
           lat: u.coordinates.lat,
           lng: u.coordinates.lng,
-          label: `Scooter ${u.fullName} · ${u.batteryLevel}% · ${u.avgSpeedKmh.toFixed(1)} km/h${
+          label: `Scooter ${u.fullName} · ${u.batteryLevel !== null ? `${u.batteryLevel}%` : '—'} · ${u.avgSpeedKmh.toFixed(1)} km/h${
             u.gpsAccuracyM ? ` · GPS ±${u.gpsAccuracyM} m` : ''
           }`,
           color: u.connectionState === 'offline' ? 'amber' : 'blue',

@@ -71,11 +71,12 @@ function BatteryIndicator({
   charging,
   lowThreshold,
 }: {
-  level: number;
+  level: number | null;
   charging: boolean;
   lowThreshold: number;
 }) {
   if (charging) return <BatteryCharging className="h-4 w-4 text-primary" />;
+  if (level === null) return <BatteryMedium className="h-4 w-4 text-muted" />;
   if (level <= lowThreshold) return <BatteryLow className="h-4 w-4 text-ruby" />;
   if (level < 60) return <BatteryMedium className="h-4 w-4 text-amber" />;
   return <BatteryFull className="h-4 w-4 text-emerald" />;
@@ -153,7 +154,13 @@ export const AdminScooterFleetPanel: React.FC<AdminScooterFleetPanelProps> = ({
       if (u.active) activeCount++;
       const tel = telemetryByUserId.get(u.id);
       if (tel && tel.connectionState !== 'offline') onlineCount++;
-      if (tel && tel.batteryLevel <= lowBatteryThreshold) lowBatteryCount++;
+      if (
+        tel &&
+        tel.batteryLevel !== null &&
+        tel.batteryLevel <= lowBatteryThreshold
+      ) {
+        lowBatteryCount++;
+      }
       openWorkCount += u.openAssignedCount ?? 0;
     }
     return {
@@ -170,7 +177,9 @@ export const AdminScooterFleetPanel: React.FC<AdminScooterFleetPanelProps> = ({
     return scooters.filter((u) => {
       const tel = telemetryByUserId.get(u.id);
       const isOnline = Boolean(tel && tel.connectionState !== 'offline');
-      const isLowBattery = Boolean(tel && tel.batteryLevel <= lowBatteryThreshold);
+      const isLowBattery = Boolean(
+        tel && tel.batteryLevel !== null && tel.batteryLevel <= lowBatteryThreshold
+      );
 
       if (filter === 'online' && !isOnline) return false;
       if (filter === 'offline' && isOnline) return false;
@@ -517,13 +526,15 @@ export const AdminScooterFleetPanel: React.FC<AdminScooterFleetPanelProps> = ({
                 <div className="grid grid-cols-2 gap-2 border-y border-line py-2.5 sm:grid-cols-4">
                   <div className="flex items-center gap-2">
                     <BatteryIndicator
-                      level={tel?.batteryLevel ?? 0}
+                      level={tel?.batteryLevel ?? null}
                       charging={Boolean(tel?.isCharging)}
                       lowThreshold={lowBatteryThreshold}
                     />
                     <div>
                       <div className="font-mono-tabular text-xs font-bold text-ink">
-                        {tel ? `${tel.batteryLevel}%` : '—'}
+                        {tel && tel.batteryLevel !== null
+                          ? `${tel.batteryLevel}%`
+                          : '—'}
                       </div>
                       <div className="text-[10px] text-muted">Batterie</div>
                     </div>
