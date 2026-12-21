@@ -223,7 +223,7 @@ export interface EffectiveScopePayload {
 export interface AuthMeResponse {
   user: UserRecord;
   scope: EffectiveScopePayload;
-  settings: AppSettings;
+  settings: AppSettings | null;
 }
 
 export interface BootstrapStatusResponse {
@@ -488,6 +488,15 @@ export const api = {
     }
   },
   me: () => apiFetch<AuthMeResponse>('/api/auth/me'),
+  refreshSession: async () => {
+    const res = await apiFetch<{
+      ok: boolean;
+      sessionToken?: string;
+      expiresInHours?: number;
+    }>('/api/auth/refresh', { method: 'POST' });
+    if (res.sessionToken) setFallbackSessionToken(res.sessionToken);
+    return res;
+  },
   changePassword: async (currentPassword: string, newPassword: string) => {
     const res = await apiFetch<{ ok: boolean; sessionToken?: string }>(
       '/api/auth/change-password',
@@ -988,15 +997,40 @@ export const api = {
     title: string;
     message: string;
     priority: 'urgent' | 'normal' | 'info';
-    targetType: 'all' | 'section' | 'circonscription';
+    targetType: 'all' | 'section' | 'circonscription' | 'commune' | 'scooter';
     targetSectionId?: number | null;
     targetCirconscription?: CirconscriptionId | null;
+    targetCommunes?: { circonscriptionId: CirconscriptionId; commune: string }[];
+    targetUserIds?: number[];
     expiresInHours?: number | null;
   }) =>
     apiFetch<{ broadcast: import('../types/anomaly').FleetBroadcastRecord }>(
       '/api/admin/broadcasts',
       { method: 'POST', json: payload }
     ),
+
+  ackBroadcast: (id: number) =>
+    apiFetch<{
+      ok: boolean;
+      receivedAt: string | null;
+      readAt: string | null;
+      receiptSummary: import('../types/anomaly').FleetBroadcastReceiptSummary;
+    }>(`/api/broadcasts/${id}/ack`, { method: 'POST' }),
+
+  markBroadcastRead: (id: number) =>
+    apiFetch<{
+      ok: boolean;
+      receivedAt: string | null;
+      readAt: string | null;
+      receiptSummary: import('../types/anomaly').FleetBroadcastReceiptSummary;
+    }>(`/api/broadcasts/${id}/read`, { method: 'POST' }),
+
+  getBroadcastReceipts: (id: number) =>
+    apiFetch<{
+      broadcastId: number;
+      receiptSummary: import('../types/anomaly').FleetBroadcastReceiptSummary;
+      receipts: import('../types/anomaly').FleetBroadcastReceiptRecord[];
+    }>(`/api/admin/broadcasts/${id}/receipts`),
 
   toggleBroadcast: (id: number, active: boolean) =>
     apiFetch<{ broadcast: import('../types/anomaly').FleetBroadcastRecord }>(

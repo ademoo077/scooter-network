@@ -28,6 +28,7 @@ const EXTENDED_BACKUP_TABLES = [
   'taxonomy_domains',
   'taxonomy_subtypes',
   'fleet_broadcasts',
+  'fleet_broadcast_receipts',
   'scooter_gps_tracks',
   'notifications',
 ] as const;
@@ -258,12 +259,17 @@ const TABLE_SPECS: Record<string, TableSpec> = {
       'target_type',
       'target_section_id',
       'target_circonscription',
+      'target_communes_json',
+      'target_user_ids_json',
       'active',
       'expires_at',
       'created_by',
       'created_at',
     ],
     hasSerialId: true,
+  },
+  fleet_broadcast_receipts: {
+    columns: ['broadcast_id', 'user_id', 'received_at', 'read_at'],
   },
   scooter_gps_tracks: {
     columns: [
@@ -561,6 +567,7 @@ export async function restoreBackupFromZipBuffer(
     'notifications',
     'scooter_gps_tracks',
     'scooter_telemetry',
+    'fleet_broadcast_receipts',
     'fleet_broadcasts',
     'anomaly_events',
     'photos',
@@ -652,6 +659,7 @@ export async function restoreBackupFromZipBuffer(
       'audit_log',
       'app_settings',
       'fleet_broadcasts',
+      'fleet_broadcast_receipts',
       'scooter_gps_tracks',
       'notifications',
     ];

@@ -382,7 +382,12 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
         username: newUsername.trim(),
         fullName: newFullName.trim(),
         role: newRole,
-        sectionId: newSectionId ? Number(newSectionId) : null,
+        sectionId:
+          newRole === 'responsable_general'
+            ? null
+            : newSectionId
+              ? Number(newSectionId)
+              : null,
         phone: newPhone.trim() || null,
       });
       setOneTimeSecret({
@@ -531,7 +536,12 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
         fullName: accFullName.trim(),
         phone: accPhone.trim() || null,
         role: accRole,
-        sectionId: accSectionId ? Number(accSectionId) : null,
+        sectionId:
+          accRole === 'responsable_general'
+            ? null
+            : accSectionId
+              ? Number(accSectionId)
+              : null,
         active: accActive,
       });
       const editedId = editingAccount.id;
@@ -1284,6 +1294,9 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
         });
         const formatPerimeter = (u: UserRecord) => {
           if (u.role === 'admin') return '14 CA / 57 communes';
+          if (u.role === 'responsable_general') {
+            return '14 CA / 57 communes · /direction';
+          }
           if (u.role === 'scooter' || u.role === 'chef_section') {
             const assignments = u.activeAssignments || [];
             const caCount = new Set(
@@ -1296,6 +1309,12 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             }`;
           }
           return 'Section complète';
+        };
+        const formatRoleLabel = (role: UserRole) => {
+          if (role === 'admin') return 'Admin';
+          if (role === 'responsable_general') return 'Direction';
+          if (role === 'chef_section') return 'Chef de section';
+          return 'Scooter';
         };
         return (
         <div className="grid gap-5 lg:grid-cols-12">
@@ -1323,25 +1342,40 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               />
               <select
                 value={newRole}
-                onChange={(e) => setNewRole(e.target.value as UserRole)}
+                onChange={(e) => {
+                  const next = e.target.value as UserRole;
+                  setNewRole(next);
+                  if (next === 'responsable_general') setNewSectionId('');
+                }}
                 className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-surface px-3 text-base sm:text-xs text-ink"
               >
                 <option value="scooter">Inspecteur Scooter</option>
                 <option value="chef_section">Chef de Section</option>
+                <option value="responsable_general">
+                  Responsable Général (Direction)
+                </option>
                 <option value="admin">Administrateur</option>
               </select>
-              <select
-                value={newSectionId}
-                onChange={(e) => setNewSectionId(e.target.value)}
-                className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-surface px-3 text-base sm:text-xs text-ink"
-              >
-                <option value="">-- Section (optionnel) --</option>
-                {sections.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
+              {newRole === 'responsable_general' ? (
+                <p className="rounded-xl border border-primary/25 bg-primary/8 px-3 py-2 text-[11px] leading-snug text-ink">
+                  Accès lecture seule sur les 14 CA / 57 communes et gestion des
+                  diffusions. Aucun accès aux comptes, sauvegardes ou paramètres.
+                  Connexion directe vers <strong>/direction</strong>.
+                </p>
+              ) : (
+                <select
+                  value={newSectionId}
+                  onChange={(e) => setNewSectionId(e.target.value)}
+                  className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-surface px-3 text-base sm:text-xs text-ink"
+                >
+                  <option value="">-- Section (optionnel) --</option>
+                  {sections.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              )}
               <input
                 type="text"
                 placeholder="Téléphone"
@@ -1386,6 +1420,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   <option value="all">Tous rôles</option>
                   <option value="scooter">Scooters</option>
                   <option value="chef_section">Chefs de section</option>
+                  <option value="responsable_general">Direction</option>
                   <option value="admin">Admins</option>
                 </select>
               </div>
@@ -1414,8 +1449,14 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                         @{u.username} {u.phone ? `· ${u.phone}` : ''}
                       </div>
                     </div>
-                    <span className="shrink-0 rounded bg-surface border border-line px-1.5 py-0.5 text-[10px] font-bold uppercase text-ink">
-                      {u.role}
+                    <span
+                      className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                        u.role === 'responsable_general'
+                          ? 'border-primary/35 bg-primary/10 text-primary'
+                          : 'border-line bg-surface text-ink'
+                      }`}
+                    >
+                      {formatRoleLabel(u.role)}
                     </span>
                   </div>
                   <div className="text-[11px] text-muted">
@@ -1503,8 +1544,14 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                         </div>
                       </td>
                       <td className="py-2.5 pr-2">
-                        <span className="rounded bg-canvas-soft px-1.5 py-0.5 text-[11px] font-semibold uppercase text-ink">
-                          {u.role}
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[11px] font-semibold uppercase ${
+                            u.role === 'responsable_general'
+                              ? 'bg-primary/10 text-primary'
+                              : 'bg-canvas-soft text-ink'
+                          }`}
+                        >
+                          {formatRoleLabel(u.role)}
                         </span>
                         {u.sectionName && (
                           <div className="mt-0.5 text-[11px] text-muted">
@@ -2427,11 +2474,18 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   </label>
                   <select
                     value={accRole}
-                    onChange={(e) => setAccRole(e.target.value as UserRole)}
+                    onChange={(e) => {
+                      const next = e.target.value as UserRole;
+                      setAccRole(next);
+                      if (next === 'responsable_general') setAccSectionId('');
+                    }}
                     className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-surface px-3 text-base sm:text-xs text-ink"
                   >
                     <option value="scooter">Inspecteur Scooter</option>
                     <option value="chef_section">Chef de Section</option>
+                    <option value="responsable_general">
+                      Responsable Général (Direction)
+                    </option>
                     <option value="admin">Administrateur</option>
                   </select>
                 </div>
@@ -2440,11 +2494,16 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                     Section
                   </label>
                   <select
-                    value={accSectionId}
+                    value={accRole === 'responsable_general' ? '' : accSectionId}
+                    disabled={accRole === 'responsable_general'}
                     onChange={(e) => setAccSectionId(e.target.value)}
-                    className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-surface px-3 text-base sm:text-xs text-ink"
+                    className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-surface px-3 text-base sm:text-xs text-ink disabled:opacity-50"
                   >
-                    <option value="">Aucune</option>
+                    <option value="">
+                      {accRole === 'responsable_general'
+                        ? 'Wilaya entière (14 CA)'
+                        : 'Aucune'}
+                    </option>
                     {sections.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name}

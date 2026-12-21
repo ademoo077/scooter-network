@@ -141,15 +141,29 @@ function isEmbeddedIframeContext(req: Request): boolean {
   return false;
 }
 
+export const DIRECTION_SESSION_HOURS = 24 * 30; // 30-day sliding window for executive PWA
+
 export async function issueSessionCookie(
   db: QueryableDb,
   req: Request,
   res: Response,
   userId: number,
-  existingJti?: string
+  existingJti?: string,
+  options?: { role?: string }
 ): Promise<string> {
   const settings = await getAppSettings(db);
-  const ttlHours = Math.max(1, Math.min(24, settings.sessionHours || 8));
+  let resolvedRole = options?.role;
+  if (!resolvedRole) {
+    const userRoleRow = await db.get<{ role: string }>(
+      'SELECT role FROM users WHERE id = $1',
+      [userId]
+    );
+    resolvedRole = userRoleRow?.role;
+  }
+  const ttlHours =
+    resolvedRole === 'responsable_general'
+      ? DIRECTION_SESSION_HOURS
+      : Math.max(1, Math.min(24, settings.sessionHours || 8));
   const ttlMs = ttlHours * 60 * 60 * 1000;
   const expiresAtIso = new Date(Date.now() + ttlMs).toISOString();
   const jti = existingJti || crypto.randomUUID();
@@ -423,7 +437,7 @@ export function createAuthMiddleware(db: QueryableDb) {
           id: number;
           username: string;
           full_name: string;
-          role: 'admin' | 'chef_section' | 'scooter';
+          role: 'admin' | 'chef_section' | 'scooter' | 'responsable_general';
           section_id: number | null;
           phone: string | null;
           must_change_password: number;
@@ -473,7 +487,7 @@ export function createAuthMiddleware(db: QueryableDb) {
 
         const remainingMs = expiresMs - Date.now();
         if (remainingMs < 4 * 60 * 60 * 1000) {
-          await issueSessionCookie(db, req, res, userRow.id, jti);
+          await issueSessionCookie(db, req, res, userRow.id, jti, { role: userRow.role });
         }
 
         next();
@@ -505,7 +519,9 @@ export function createAuthMiddleware(db: QueryableDb) {
   };
 }
 
-export function requireRole(...roles: ('admin' | 'chef_section' | 'scooter')[]) {
+export function requireRole(
+  ...roles: ('admin' | 'chef_section' | 'scooter' | 'responsable_general')[]
+) {
   return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     if (!req.authUser) {
       res.status(401).json({

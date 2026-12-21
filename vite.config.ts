@@ -245,6 +245,19 @@ export default defineConfig(() => {
                 },
               ],
             },
+            {
+              name: 'Direction Wilaya',
+              short_name: 'Direction',
+              description: 'Tableau de commandement mobile de la Direction',
+              url: '/direction',
+              icons: [
+                {
+                  src: '/pwa-192x192.png',
+                  sizes: '192x192',
+                  type: 'image/png',
+                },
+              ],
+            },
           ],
           icons: [
             {

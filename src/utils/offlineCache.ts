@@ -14,7 +14,7 @@ const TAXONOMY_SNAPSHOT_KEY = 'wilaya_offline_taxonomy_v1';
 export interface OfflineAuthSnapshot {
   user: UserRecord;
   scope: EffectiveScopePayload;
-  settings: AppSettings;
+  settings: AppSettings | null;
   savedAt: string;
 }
 
@@ -34,8 +34,16 @@ export function loadOfflineAuthSnapshot(): OfflineAuthSnapshot | null {
     const raw = window.localStorage.getItem(AUTH_SNAPSHOT_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<OfflineAuthSnapshot>;
-    if (!parsed?.user || !parsed?.scope || !parsed?.settings) return null;
-    return parsed as OfflineAuthSnapshot;
+    if (!parsed?.user || !parsed?.scope) return null;
+    if (parsed.user.role !== 'responsable_general' && !parsed.settings) {
+      return null;
+    }
+    return {
+      user: parsed.user,
+      scope: parsed.scope,
+      settings: parsed.settings ?? null,
+      savedAt: parsed.savedAt ?? '',
+    };
   } catch {
     return null;
   }
@@ -163,6 +171,32 @@ export async function loadOfflineSocialPages(
 ): Promise<SocialPageRecord[]> {
   const data = await getDataset<SocialPageRecord[]>(`socialPages:${userId}`);
   return Array.isArray(data) ? data : [];
+}
+
+export interface DirectionOfflineRecord<T> {
+  value: T;
+  updatedAt: string;
+}
+
+export async function saveDirectionCache<T>(
+  userId: number,
+  slice: string,
+  value: T
+): Promise<string> {
+  const updatedAt = new Date().toISOString();
+  await putDataset(`direction:${userId}:${slice}`, { value, updatedAt });
+  return updatedAt;
+}
+
+export async function loadDirectionCache<T>(
+  userId: number,
+  slice: string
+): Promise<DirectionOfflineRecord<T> | null> {
+  const data = await getDataset<DirectionOfflineRecord<T>>(
+    `direction:${userId}:${slice}`
+  );
+  if (!data || data.value === undefined) return null;
+  return data;
 }
 
 export async function clearOfflineDataCache(): Promise<void> {

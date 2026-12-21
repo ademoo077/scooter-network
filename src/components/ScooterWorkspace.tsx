@@ -328,6 +328,8 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     }
   );
 
+  const ackedBroadcastIdsRef = useRef<Set<number>>(new Set());
+
   useEffect(() => {
     let active = true;
     const loadBroadcasts = async () => {
@@ -343,6 +345,19 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
           );
         } catch {
           // ignore storage quota errors
+        }
+        // Automatically acknowledge delivery for newly received broadcasts
+        for (const b of res.broadcasts) {
+          if (
+            b.active &&
+            !b.myReceivedAt &&
+            !ackedBroadcastIdsRef.current.has(b.id)
+          ) {
+            ackedBroadcastIdsRef.current.add(b.id);
+            void api.ackBroadcast(b.id).catch(() => {
+              ackedBroadcastIdsRef.current.delete(b.id);
+            });
+          }
         }
       } catch {
         // keep cached broadcasts offline
@@ -378,6 +393,11 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
   }, [broadcasts, dismissedBroadcastIds]);
 
   const dismissBroadcast = (id: number) => {
+    if (navigator.onLine) {
+      void api.markBroadcastRead(id).catch(() => {
+        // best-effort read receipt
+      });
+    }
     setDismissedBroadcastIds((prev) => {
       const next = prev.includes(id) ? prev : [...prev, id].slice(-40);
       try {
@@ -1614,7 +1634,11 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                           ? 'Flotte générale'
                           : b.targetType === 'section'
                             ? b.targetSectionName || 'Section'
-                            : b.targetCirconscription || 'Secteur'}
+                            : b.targetType === 'commune'
+                              ? 'Communes ciblées'
+                              : b.targetType === 'scooter'
+                                ? 'Message direct'
+                                : b.targetCirconscription || 'Secteur'}
                       </span>
                     </div>
                     <p className="mt-0.5 text-xs leading-snug text-ink/90">

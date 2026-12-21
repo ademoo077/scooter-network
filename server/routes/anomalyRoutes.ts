@@ -552,6 +552,13 @@ export function createAnomalyRouter(
     '/anomalies',
     requireAuth,
     asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (req.authUser!.role === 'responsable_general') {
+        res.status(403).json({
+          code: 'FORBIDDEN',
+          error: 'Accès en lecture seule : création de signalement non autorisée.',
+        });
+        return;
+      }
       const parsed = createAnomalySchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({
@@ -949,6 +956,13 @@ export function createAnomalyRouter(
     '/anomalies/:id',
     requireAuth,
     asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (req.authUser!.role === 'responsable_general') {
+        res.status(403).json({
+          code: 'FORBIDDEN',
+          error: 'Accès en lecture seule : modification non autorisée.',
+        });
+        return;
+      }
       const row = await db.get<RawAnomalyRow>(
         'SELECT * FROM anomalies WHERE id = $1 AND deleted_at IS NULL',
         [req.params.id]
@@ -1242,6 +1256,13 @@ export function createAnomalyRouter(
     '/anomalies/:id/status',
     requireAuth,
     asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (req.authUser!.role === 'responsable_general') {
+        res.status(403).json({
+          code: 'FORBIDDEN',
+          error: 'Accès en lecture seule : changement de statut non autorisé.',
+        });
+        return;
+      }
       const row = await db.get<RawAnomalyRow>(
         'SELECT * FROM anomalies WHERE id = $1 AND deleted_at IS NULL',
         [req.params.id]
@@ -1406,6 +1427,13 @@ export function createAnomalyRouter(
     '/anomalies/:id/qualify',
     requireAuth,
     asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (req.authUser!.role === 'responsable_general') {
+        res.status(403).json({
+          code: 'FORBIDDEN',
+          error: 'Accès en lecture seule : qualification non autorisée.',
+        });
+        return;
+      }
       const row = await db.get<RawAnomalyRow>(
         'SELECT * FROM anomalies WHERE id = $1 AND deleted_at IS NULL',
         [req.params.id]
@@ -1624,6 +1652,13 @@ export function createAnomalyRouter(
     requireAuth,
     upload.single('photo'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (req.authUser!.role === 'responsable_general') {
+        res.status(403).json({
+          code: 'FORBIDDEN',
+          error: 'Accès en lecture seule : ajout de photo non autorisé.',
+        });
+        return;
+      }
       const row = await db.get<RawAnomalyRow>(
         'SELECT * FROM anomalies WHERE id = $1 AND deleted_at IS NULL',
         [req.params.id]
@@ -2053,7 +2088,8 @@ export function createAnomalyRouter(
       );
 
       const visibleScooters =
-        req.authUser!.role === 'admin'
+        req.authUser!.role === 'admin' ||
+        req.authUser!.role === 'responsable_general'
           ? scooterUsers
           : scooterUsers.filter((s) => scope.sectionScooterIds.has(s.id));
 

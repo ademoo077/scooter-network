@@ -623,5 +623,37 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 12,
+    name: '012_direction_role_and_broadcast_receipts',
+    up: async (db) => {
+      await db.exec(`
+        ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+        ALTER TABLE users ADD CONSTRAINT users_role_check
+          CHECK (role IN ('admin', 'chef_section', 'scooter', 'responsable_general'));
+
+        ALTER TABLE fleet_broadcasts DROP CONSTRAINT IF EXISTS fleet_broadcasts_target_type_check;
+        ALTER TABLE fleet_broadcasts ADD CONSTRAINT fleet_broadcasts_target_type_check
+          CHECK (target_type IN ('all', 'section', 'circonscription', 'commune', 'scooter'));
+
+        ALTER TABLE fleet_broadcasts
+          ADD COLUMN IF NOT EXISTS target_communes_json TEXT NULL;
+        ALTER TABLE fleet_broadcasts
+          ADD COLUMN IF NOT EXISTS target_user_ids_json TEXT NULL;
+
+        CREATE TABLE IF NOT EXISTS fleet_broadcast_receipts (
+          broadcast_id INTEGER NOT NULL REFERENCES fleet_broadcasts(id) ON DELETE CASCADE,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          received_at TIMESTAMPTZ NULL,
+          read_at TIMESTAMPTZ NULL,
+          PRIMARY KEY (broadcast_id, user_id)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_fleet_broadcast_receipts_user
+          ON fleet_broadcast_receipts(user_id, broadcast_id);
+      `);
+    },
+  },
 ];
+
 

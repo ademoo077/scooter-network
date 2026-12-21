@@ -127,6 +127,11 @@ const ExpertWorkspace = lazy(() =>
     default: m.ExpertWorkspace,
   }))
 );
+const DirectionApp = lazy(() =>
+  import('./components/direction/DirectionApp').then((m) => ({
+    default: m.DirectionApp,
+  }))
+);
 const LegalDocumentView = lazy(() =>
   import('./components/LegalDocumentView').then((m) => ({
     default: m.LegalDocumentView,
@@ -348,8 +353,9 @@ export default function App() {
 
   const isPrivacyRoute = pathname === '/confidentialite';
   const isTermsRoute = pathname === '/conditions';
+  const isDirectionRoute = pathname === '/direction';
   const isKnownPublicRoute =
-    pathname === '/' || isPrivacyRoute || isTermsRoute;
+    pathname === '/' || isPrivacyRoute || isTermsRoute || isDirectionRoute;
 
   useEffect(() => {
     const isAr = lang === 'ar';
@@ -594,7 +600,7 @@ export default function App() {
   const hasAutoSelectedWeekRef = useRef(false);
 
   const refreshData = useCallback(async () => {
-    if (!user) return;
+    if (!user || user.role === 'responsable_general') return;
     setDataLoading(true);
     try {
       const [anomRes, pagesRes] = await Promise.all([
@@ -823,16 +829,39 @@ export default function App() {
   }, [user, refreshData]);
 
   useEffect(() => {
-    if (user?.role === 'admin' && activeTab === 'chef') {
+    if (!user) return;
+    if (
+      user.role === 'responsable_general' &&
+      !isDirectionRoute &&
+      !isPrivacyRoute &&
+      !isTermsRoute
+    ) {
+      if (window.location.pathname !== '/direction') {
+        window.history.replaceState({}, '', '/direction');
+      }
+      setPathname('/direction');
+      return;
+    }
+    if (
+      isDirectionRoute &&
+      user.role !== 'responsable_general' &&
+      user.role !== 'admin'
+    ) {
+      if (window.location.pathname !== '/') {
+        window.history.replaceState({}, '', '/');
+      }
+      setPathname('/');
+      return;
+    }
+    if (user.role === 'admin' && activeTab === 'chef') {
       setActiveTab('admin');
     } else if (
-      user &&
       user.role !== 'admin' &&
       (activeTab === 'expert' || activeTab === 'admin')
     ) {
       setActiveTab('report');
     }
-  }, [user?.role, activeTab]);
+  }, [user, activeTab, isDirectionRoute, isPrivacyRoute, isTermsRoute]);
 
   useEffect(() => {
     applyPrintPageStyle(paperFormat);
@@ -1578,7 +1607,10 @@ export default function App() {
             >
               <div className="font-bold text-slate-900">{acc.fullName}</div>
               <div className="text-[11px] text-slate-500">
-                {acc.username} · {acc.role}
+                {acc.username} ·{' '}
+                {acc.role === 'responsable_general'
+                  ? 'Direction (/direction)'
+                  : acc.role}
               </div>
               {acc.temporaryPassword && (
                 <div className="mt-1 font-mono text-xs font-bold text-rose-700 select-all">
@@ -1591,6 +1623,27 @@ export default function App() {
       </div>
     </div>
   );
+
+  // Gate 3.5: Direction Command-Center Mobile PWA (/direction)
+  if (
+    user.role === 'responsable_general' ||
+    (isDirectionRoute && user.role === 'admin')
+  ) {
+    return (
+      <>
+        <Suspense fallback={routeFallback}>
+          <DirectionApp
+            darkMode={darkMode}
+            onToggleTheme={() => setDarkMode((prev) => !prev)}
+            onExitPreview={
+              user.role === 'admin' ? () => navigatePath('/') : undefined
+            }
+          />
+        </Suspense>
+        {cookieBannerNode}
+      </>
+    );
+  }
 
   // Gate 4: Dedicated Mobile Scooter App Shell (for scooter, chef_section, or admin preview)
   if (
@@ -1837,6 +1890,11 @@ export default function App() {
                 icon: Settings,
               },
               {
+                id: 'direction_mobile',
+                label: t('modeDirection'),
+                icon: LayoutDashboard,
+              },
+              {
                 id: 'scooter_mobile',
                 label: t('modeMobileScooter'),
                 icon: Smartphone,
@@ -1857,6 +1915,10 @@ export default function App() {
         groups={managementSidebarGroups}
         activeId={activeTab}
         onNavigate={(id) => {
+          if (id === 'direction_mobile') {
+            navigatePath('/direction');
+            return;
+          }
           if (id === 'scooter_mobile') {
             setScooterMobileMode(true);
             return;

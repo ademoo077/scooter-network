@@ -7,7 +7,7 @@ import { buildInitialAnomalies, CIRCONSCRIPTIONS } from './referentiel';
 export interface SeededAccountSummary {
   username: string;
   fullName: string;
-  role: 'admin' | 'chef_section' | 'scooter';
+  role: 'admin' | 'chef_section' | 'scooter' | 'responsable_general';
   temporaryPassword?: string;
 }
 
@@ -198,6 +198,28 @@ export async function seedDemoDataset(
       "SELECT id FROM users WHERE role = 'admin' LIMIT 1"
     );
     adminId = anyAdmin?.id ?? null;
+  }
+
+  // 1b. Responsable Général (Direction — /direction, 14 CA / 57 communes, no settings/admin access)
+  const existingDirection = await db.get<{ id: number }>(
+    'SELECT id FROM users WHERE username = $1',
+    ['direction']
+  );
+  if (!existingDirection) {
+    const pwd = generateTempPwd();
+    const hash = await hashPassword(pwd);
+    await db.get<{ id: number }>(
+      `INSERT INTO users (username, full_name, role, section_id, phone, password_hash, must_change_password, active)
+       VALUES ($1, $2, 'responsable_general', NULL, $3, $4, 1, 1)
+       RETURNING id`,
+      ['direction', 'Responsable Général Wilaya', '021 00 00 01', hash]
+    );
+    createdAccounts.push({
+      username: 'direction',
+      fullName: 'Responsable Général Wilaya',
+      role: 'responsable_general',
+      temporaryPassword: pwd,
+    });
   }
 
   // 2. Two Sections covering 14 CA

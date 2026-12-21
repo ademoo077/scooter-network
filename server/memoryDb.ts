@@ -136,9 +136,17 @@ const TABLE_SCHEMAS: Record<string, TableSchema> = {
       target_type: () => 'all',
       target_section_id: () => null,
       target_circonscription: () => null,
+      target_communes_json: () => null,
+      target_user_ids_json: () => null,
       active: () => true,
       expires_at: () => null,
       created_at: () => new Date(),
+    },
+  },
+  fleet_broadcast_receipts: {
+    defaults: {
+      received_at: () => null,
+      read_at: () => null,
     },
   },
   scooter_gps_tracks: {
@@ -1015,7 +1023,26 @@ export function createMemoryDatabase(): AppDatabase {
         const col = assign.slice(0, eqIdx).trim();
         const valExpr = assign.slice(eqIdx + 1).trim();
         const stripped = valExpr.replace(/::[a-zA-Z0-9_\[\]]+$/i, '').trim();
-        if (
+        const coalesceMatch = /^COALESCE\((.+)\)$/i.exec(stripped);
+        if (coalesceMatch) {
+          const args = splitTopLevel(coalesceMatch[1], ',');
+          let resolved: unknown = null;
+          for (const arg of args) {
+            const aClean = arg.replace(/::[a-zA-Z0-9_\[\]]+$/i, '').trim();
+            const v =
+              !/^'/.test(aClean) &&
+              !/^\$/.test(aClean) &&
+              !/^(null|true|false|now\(\)|-?\d+(\.\d+)?)$/i.test(aClean) &&
+              colIn(row, aClean)
+                ? row[aClean]
+                : parseLiteral(arg, params);
+            if (v !== null && v !== undefined) {
+              resolved = v;
+              break;
+            }
+          }
+          row[col] = resolved;
+        } else if (
           !/^'/.test(stripped) &&
           !/^\$/.test(stripped) &&
           !/^(null|true|false|now\(\)|-?\d+(\.\d+)?)$/i.test(stripped) &&
@@ -1083,12 +1110,24 @@ export function createMemoryDatabase(): AppDatabase {
         'notifications',
         getTable('notifications').filter((n) => !deletedIds.has(n.user_id))
       );
+      tables.set(
+        'fleet_broadcast_receipts',
+        getTable('fleet_broadcast_receipts').filter((r) => !deletedIds.has(r.user_id))
+      );
       for (const anom of getTable('anomalies')) {
         if (deletedIds.has(anom.created_by)) anom.created_by = null;
         if (deletedIds.has(anom.assigned_to)) anom.assigned_to = null;
         if (deletedIds.has(anom.treated_by)) anom.treated_by = null;
         if (deletedIds.has(anom.validated_by)) anom.validated_by = null;
       }
+    }
+
+    if (tableName === 'fleet_broadcasts' && deleted.length > 0) {
+      const deletedIds = new Set(deleted.map((r) => r.id));
+      tables.set(
+        'fleet_broadcast_receipts',
+        getTable('fleet_broadcast_receipts').filter((r) => !deletedIds.has(r.broadcast_id))
+      );
     }
 
     return { rows: [], rowCount: deleted.length };

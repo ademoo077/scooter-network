@@ -91,7 +91,7 @@ interface WsAuthIdentity {
   userId: number;
   username: string;
   fullName: string;
-  role: 'admin' | 'chef_section' | 'scooter';
+  role: 'admin' | 'chef_section' | 'scooter' | 'responsable_general';
   sectionId: number | null;
 }
 
@@ -375,7 +375,11 @@ export class TelemetryHub {
         ws.on('pong', () => {
           this.wsAlive.set(ws, true);
         });
-        if (identity.role === 'admin' || identity.role === 'chef_section') {
+        if (
+          identity.role === 'admin' ||
+          identity.role === 'responsable_general' ||
+          identity.role === 'chef_section'
+        ) {
           this.handleDashboardConnection(ws, identity);
           return;
         }
@@ -445,7 +449,7 @@ export class TelemetryHub {
         id: number;
         username: string;
         full_name: string;
-        role: 'admin' | 'chef_section' | 'scooter';
+        role: 'admin' | 'chef_section' | 'scooter' | 'responsable_general';
         section_id: number | null;
         must_change_password: number;
         active: number;
@@ -1161,6 +1165,36 @@ export class TelemetryHub {
     }
   }
 
+  notifyBroadcastReceipt(payload: {
+    broadcastId: number;
+    userId: number;
+    receivedAt: string | null;
+    readAt: string | null;
+    receiptSummary: {
+      totalTargets: number;
+      receivedCount: number;
+      readCount: number;
+    };
+  }): void {
+    const serialized = JSON.stringify({
+      type: 'fleet:broadcast_receipt',
+      payload,
+    });
+    for (const client of this.dashboardClients) {
+      if (
+        client.ws.readyState === WebSocket.OPEN &&
+        (client.user.role === 'admin' ||
+          client.user.role === 'responsable_general')
+      ) {
+        try {
+          client.ws.send(serialized);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
   notifySettingsUpdated(settings: unknown): void {
     const serialized = JSON.stringify({
       type: 'settings:updated',
@@ -1178,6 +1212,7 @@ export class TelemetryHub {
       }
     }
     for (const client of this.dashboardClients) {
+      if (client.user.role === 'responsable_general') continue;
       if (client.ws.readyState === WebSocket.OPEN) {
         try {
           client.ws.send(serialized);

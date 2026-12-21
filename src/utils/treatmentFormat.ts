@@ -1,7 +1,12 @@
 import type { UserRole } from '../types/anomaly';
 
 type RoleTranslator = (
-  key: 'roleAdmin' | 'roleScooter' | 'roleChef' | 'roleSystem'
+  key:
+    | 'roleAdmin'
+    | 'roleScooter'
+    | 'roleChef'
+    | 'roleResponsableGeneral'
+    | 'roleSystem'
 ) => string;
 
 export function formatTreatmentRole(
@@ -9,6 +14,7 @@ export function formatTreatmentRole(
   t: RoleTranslator
 ): string {
   if (role === 'admin') return t('roleAdmin');
+  if (role === 'responsable_general') return t('roleResponsableGeneral');
   if (role === 'scooter') return t('roleScooter');
   if (role === 'chef_section') return t('roleChef');
   return t('roleSystem');

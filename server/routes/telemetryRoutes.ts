@@ -54,7 +54,7 @@ export function createTelemetryRouter(
   router.get(
     '/telemetry/scooters',
     requireAuth,
-    requireRole('admin', 'chef_section'),
+    requireRole('admin', 'responsable_general', 'chef_section'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
       const sectionFilter =
         req.authUser?.role === 'chef_section'
@@ -68,7 +68,7 @@ export function createTelemetryRouter(
   router.get(
     '/telemetry/scooters/:userId/tracks',
     requireAuth,
-    requireRole('admin', 'chef_section', 'scooter'),
+    requireRole('admin', 'responsable_general', 'chef_section', 'scooter'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
       const targetUserId = Number(req.params.userId);
       if (!Number.isInteger(targetUserId) || targetUserId <= 0) {
@@ -260,7 +260,7 @@ export function createTelemetryRouter(
   router.post(
     '/telemetry/ping',
     requireAuth,
-    requireRole('admin', 'chef_section'),
+    requireRole('admin', 'responsable_general', 'chef_section'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
       const result = await telemetryHub.pingConnectedScooters(req.authUser!.id);
       const snapshot =

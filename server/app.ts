@@ -412,11 +412,11 @@ export async function createApp(options: CreateAppOptions = {}) {
   app.use('/api/auth', createAuthRouter(db));
   app.use('/api', createAnalyticsRouter(db));
   app.use('/api', createReferentielRouter(db));
-  app.use('/api/admin', createTaxonomyRouter(db));
   app.post('/api/anomalies/:id/photos', photoUploadLimiter);
   app.use('/api', createAnomalyRouter(db, telemetryHub));
   app.post('/api/admin/restore', restoreLimiter);
   app.use('/api', createAdminRouter(db, telemetryHub));
+  app.use('/api/admin', createTaxonomyRouter(db));
   app.use('/api', createTelemetryRouter(db, telemetryHub));
   app.use('/api', createNotificationRouter(db, telemetryHub));
 

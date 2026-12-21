@@ -52,6 +52,7 @@ export async function resolveScopedRecipients(
   options: {
     circonscription?: string | null;
     commune?: string | null;
+    communes?: { circonscriptionId: string; commune: string }[] | null;
     sectionId?: number | null;
     includeAdmins?: boolean;
     includeChefs?: boolean;
@@ -90,21 +91,43 @@ export async function resolveScopedRecipients(
     }
   }
 
+  const communeTargets =
+    options.communes && options.communes.length > 0
+      ? new Set(options.communes.map((c) => `${c.circonscriptionId}::${c.commune}`))
+      : null;
+
+  const hasTerritoryFilter = Boolean(options.circonscription || communeTargets);
+  const activeAssignments =
+    hasTerritoryFilter && (options.includeChefs || options.includeScooters)
+      ? await db.all<{
+          user_id: number;
+          circonscription_id: string;
+          commune: string;
+        }>(
+          'SELECT user_id, circonscription_id, commune FROM assignments WHERE active_to IS NULL'
+        )
+      : [];
+
+  const assignmentMatches = (a: { circonscription_id: string; commune: string }) => {
+    if (communeTargets) {
+      return communeTargets.has(`${a.circonscription_id}::${a.commune}`);
+    }
+    if (options.circonscription) {
+      if (a.circonscription_id !== options.circonscription) return false;
+      if (options.commune && a.commune !== options.commune) return false;
+      return true;
+    }
+    return false;
+  };
+
   if (options.includeChefs) {
     const matchingSectionIds = new Set<number>();
     if (typeof options.sectionId === 'number' && Number.isInteger(options.sectionId)) {
       matchingSectionIds.add(options.sectionId);
     }
-    if (options.circonscription) {
-      const activeAssignments = await db.all<{
-        user_id: number;
-        circonscription_id: string;
-        commune: string;
-      }>('SELECT user_id, circonscription_id, commune FROM assignments WHERE active_to IS NULL');
-
+    if (hasTerritoryFilter) {
       for (const a of activeAssignments) {
-        if (a.circonscription_id !== options.circonscription) continue;
-        if (options.commune && a.commune !== options.commune) continue;
+        if (!assignmentMatches(a)) continue;
         const assignedUser = activeById.get(a.user_id);
         if (assignedUser?.section_id !== null && assignedUser?.section_id !== undefined) {
           matchingSectionIds.add(assignedUser.section_id);
@@ -114,7 +137,7 @@ export async function resolveScopedRecipients(
 
     for (const u of allActiveUsers) {
       if (u.role !== 'chef_section') continue;
-      if (matchingSectionIds.size === 0 && !options.circonscription && options.sectionId == null) {
+      if (matchingSectionIds.size === 0 && !hasTerritoryFilter && options.sectionId == null) {
         recipientIds.add(u.id);
       } else if (u.section_id !== null && matchingSectionIds.has(u.section_id)) {
         recipientIds.add(u.id);
@@ -123,16 +146,9 @@ export async function resolveScopedRecipients(
   }
 
   if (options.includeScooters) {
-    if (options.circonscription) {
-      const activeAssignments = await db.all<{
-        user_id: number;
-        circonscription_id: string;
-        commune: string;
-      }>('SELECT user_id, circonscription_id, commune FROM assignments WHERE active_to IS NULL');
-
+    if (hasTerritoryFilter) {
       for (const a of activeAssignments) {
-        if (a.circonscription_id !== options.circonscription) continue;
-        if (options.commune && a.commune !== options.commune) continue;
+        if (!assignmentMatches(a)) continue;
         const u = activeById.get(a.user_id);
         if (u && u.role === 'scooter') {
           recipientIds.add(u.id);

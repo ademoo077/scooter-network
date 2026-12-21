@@ -9,6 +9,7 @@ import {
   clearLoginFailures,
   clearSessionCookie,
   createAuthMiddleware,
+  DIRECTION_SESSION_HOURS,
   getClientIp,
   hashPassword,
   issueSessionCookie,
@@ -277,7 +278,7 @@ export function createAuthRouter(db: AppDatabase): Router {
         id: number;
         username: string;
         full_name: string;
-        role: 'admin' | 'chef_section' | 'scooter';
+        role: 'admin' | 'chef_section' | 'scooter' | 'responsable_general';
         section_id: number | null;
         phone: string | null;
         password_hash: string;
@@ -349,7 +350,9 @@ export function createAuthRouter(db: AppDatabase): Router {
         [userRow.id]
       );
 
-      const sessionToken = await issueSessionCookie(db, req, res, userRow.id);
+      const sessionToken = await issueSessionCookie(db, req, res, userRow.id, undefined, {
+        role: userRow.role,
+      });
 
       await writeAuditLog(db, {
         userId: userRow.id,
@@ -382,7 +385,10 @@ export function createAuthRouter(db: AppDatabase): Router {
           circonscriptions: Array.from(scope.circonscriptions),
           communes: Array.from(scope.communes),
         },
-        settings: await getAppSettings(db),
+        settings:
+          userRow.role === 'responsable_general'
+            ? null
+            : await getAppSettings(db),
         sessionToken,
       });
     })
@@ -473,7 +479,14 @@ export function createAuthRouter(db: AppDatabase): Router {
       );
 
       await revokeUserSessions(db, req.authUser!.id);
-      const sessionToken = await issueSessionCookie(db, req, res, req.authUser!.id);
+      const sessionToken = await issueSessionCookie(
+        db,
+        req,
+        res,
+        req.authUser!.id,
+        undefined,
+        { role: req.authUser!.role }
+      );
 
       await writeAuditLog(db, {
         userId: req.authUser!.id,
@@ -484,6 +497,28 @@ export function createAuthRouter(db: AppDatabase): Router {
       });
 
       res.json({ ok: true, sessionToken });
+    })
+  );
+
+  // Sliding session renewal: extends active HttpOnly cookie & in-memory token without forcing re-login
+  router.post(
+    '/refresh',
+    requireAuth,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const user = req.authUser!;
+      const sessionToken = await issueSessionCookie(
+        db,
+        req,
+        res,
+        user.id,
+        req.authJti,
+        { role: user.role }
+      );
+      const expiresInHours =
+        user.role === 'responsable_general'
+          ? DIRECTION_SESSION_HOURS
+          : Math.max(1, Math.min(24, (await getAppSettings(db)).sessionHours || 8));
+      res.json({ ok: true, sessionToken, expiresInHours });
     })
   );
 
@@ -538,7 +573,10 @@ export function createAuthRouter(db: AppDatabase): Router {
           circonscriptions: Array.from(scope.circonscriptions),
           communes: Array.from(scope.communes),
         },
-        settings: await getAppSettings(db),
+        settings:
+          user.role === 'responsable_general'
+            ? null
+            : await getAppSettings(db),
       });
     })
   );

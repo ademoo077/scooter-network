@@ -4,7 +4,7 @@ export type AnomalyStatus = 'untreated' | 'in_progress' | 'treated';
 
 export type AnomalyPriority = 'critique' | 'haute' | 'normale';
 
-export type UserRole = 'admin' | 'chef_section' | 'scooter';
+export type UserRole = 'admin' | 'chef_section' | 'scooter' | 'responsable_general';
 
 export type ValidationStatus = 'en_attente' | 'valide' | 'rejete' | 'na';
 
@@ -637,7 +637,34 @@ export interface ScooterTelemetrySnapshot {
 }
 
 export type FleetBroadcastPriority = 'urgent' | 'normal' | 'info';
-export type FleetBroadcastTargetType = 'all' | 'section' | 'circonscription';
+export type FleetBroadcastTargetType =
+  | 'all'
+  | 'section'
+  | 'circonscription'
+  | 'commune'
+  | 'scooter';
+
+export interface FleetBroadcastCommuneTarget {
+  circonscriptionId: CirconscriptionId;
+  commune: string;
+}
+
+export interface FleetBroadcastReceiptSummary {
+  totalTargets: number;
+  receivedCount: number;
+  readCount: number;
+}
+
+export interface FleetBroadcastReceiptRecord {
+  broadcastId: number;
+  userId: number;
+  username: string;
+  fullName: string;
+  sectionId: number | null;
+  sectionName: string | null;
+  receivedAt: string | null;
+  readAt: string | null;
+}
 
 export interface FleetBroadcastRecord {
   id: number;
@@ -648,11 +675,16 @@ export interface FleetBroadcastRecord {
   targetSectionId: number | null;
   targetSectionName?: string | null;
   targetCirconscription: CirconscriptionId | null;
+  targetCommunes?: FleetBroadcastCommuneTarget[];
+  targetUserIds?: number[];
   active: boolean;
   expiresAt: string | null;
   createdBy: number | null;
   createdByName?: string | null;
   createdAt: string;
+  receiptSummary?: FleetBroadcastReceiptSummary;
+  myReceivedAt?: string | null;
+  myReadAt?: string | null;
 }
 
 export interface DuplicateClusterRecord {

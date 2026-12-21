@@ -60,7 +60,7 @@ const createUserSchema = z.object({
     .max(48)
     .regex(/^[a-zA-Z0-9._-]+$/, 'Identifiant alphanumérique (. _ - autorisés)'),
   fullName: z.string().trim().min(2).max(100),
-  role: z.enum(['admin', 'chef_section', 'scooter']),
+  role: z.enum(['admin', 'chef_section', 'scooter', 'responsable_general']),
   sectionId: z.number().int().positive().nullable().optional(),
   phone: z.string().trim().max(32).nullable().optional(),
   temporaryPassword: z.string().min(6).max(200).optional(),
@@ -75,7 +75,7 @@ const patchUserSchema = z.object({
     .regex(/^[a-zA-Z0-9._-]+$/, 'Identifiant alphanumérique (. _ - autorisés)')
     .optional(),
   fullName: z.string().trim().min(2).max(100).optional(),
-  role: z.enum(['admin', 'chef_section', 'scooter']).optional(),
+  role: z.enum(['admin', 'chef_section', 'scooter', 'responsable_general']).optional(),
   sectionId: z.number().int().positive().nullable().optional(),
   phone: z.string().trim().max(32).nullable().optional(),
   active: z.boolean().optional(),
@@ -220,14 +220,28 @@ const bulkAssignSchema = z.object({
   assignedTo: z.number().int().positive().nullable(),
 });
 
+const broadcastCommuneTargetSchema = z.object({
+  circonscriptionId: z
+    .string()
+    .trim()
+    .refine((c) => ALL_CIRCONSCRIPTION_IDS.has(c as CirconscriptionId), {
+      message: 'Circonscription invalide.',
+    }),
+  commune: z.string().trim().min(1).max(80),
+});
+
 const createBroadcastSchema = z
   .object({
     title: z.string().trim().min(3).max(120),
     message: z.string().trim().min(5).max(800),
     priority: z.enum(['urgent', 'normal', 'info']).default('normal'),
-    targetType: z.enum(['all', 'section', 'circonscription']).default('all'),
+    targetType: z
+      .enum(['all', 'section', 'circonscription', 'commune', 'scooter'])
+      .default('all'),
     targetSectionId: z.number().int().positive().nullable().optional(),
     targetCirconscription: z.string().trim().nullable().optional(),
+    targetCommunes: z.array(broadcastCommuneTargetSchema).max(60).optional(),
+    targetUserIds: z.array(z.number().int().positive()).max(200).optional(),
     expiresInHours: z.number().int().min(1).max(720).nullable().optional(),
   })
   .superRefine((data, ctx) => {
@@ -248,6 +262,40 @@ const createBroadcastSchema = z
         message: 'Veuillez sélectionner une circonscription valide.',
         path: ['targetCirconscription'],
       });
+    }
+    if (data.targetType === 'commune') {
+      if (!data.targetCommunes || data.targetCommunes.length === 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Veuillez sélectionner au moins une commune cible.',
+          path: ['targetCommunes'],
+        });
+      } else {
+        for (const item of data.targetCommunes) {
+          if (
+            !isValidCommuneInCirc(
+              item.circonscriptionId as CirconscriptionId,
+              item.commune
+            )
+          ) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              message: `Commune invalide : ${item.commune}.`,
+              path: ['targetCommunes'],
+            });
+            break;
+          }
+        }
+      }
+    }
+    if (data.targetType === 'scooter') {
+      if (!data.targetUserIds || data.targetUserIds.length === 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Veuillez sélectionner au moins un scooter cible.',
+          path: ['targetUserIds'],
+        });
+      }
     }
   });
 
@@ -680,7 +728,7 @@ export function createAdminRouter(
         id: number;
         username: string;
         full_name: string;
-        role: 'admin' | 'chef_section' | 'scooter';
+        role: 'admin' | 'chef_section' | 'scooter' | 'responsable_general';
         section_id: number | null;
         phone: string | null;
         must_change_password: number;
@@ -837,6 +885,9 @@ export function createAdminRouter(
         return;
       }
 
+      const effectiveSectionId =
+        d.role === 'responsable_general' ? null : (d.sectionId ?? null);
+
       const hash = await hashPassword(rawPassword);
       const inserted = await db.get<{ id: number }>(
         `INSERT INTO users (username, full_name, role, section_id, phone, password_hash, must_change_password, active)
@@ -846,17 +897,17 @@ export function createAdminRouter(
           username,
           d.fullName,
           d.role,
-          d.sectionId ?? null,
+          effectiveSectionId,
           d.phone ?? null,
           hash,
         ]
       );
 
       const newId = inserted!.id;
-      if (d.role === 'chef_section' && d.sectionId) {
+      if (d.role === 'chef_section' && effectiveSectionId) {
         await db.run('UPDATE sections SET chef_user_id = $1 WHERE id = $2', [
           newId,
-          d.sectionId,
+          effectiveSectionId,
         ]);
       }
 
@@ -865,7 +916,7 @@ export function createAdminRouter(
         action: 'CREATE_USER',
         entity: 'user',
         entityId: newId,
-        details: { username, role: d.role, sectionId: d.sectionId ?? null },
+        details: { username, role: d.role, sectionId: effectiveSectionId },
         ip: getClientIp(req),
       });
 
@@ -875,7 +926,7 @@ export function createAdminRouter(
           username,
           fullName: d.fullName,
           role: d.role,
-          sectionId: d.sectionId ?? null,
+          sectionId: effectiveSectionId,
           phone: d.phone ?? null,
           mustChangePassword: true,
           active: true,
@@ -958,6 +1009,13 @@ export function createAdminRouter(
 
       const nextActive =
         d.active !== undefined ? (d.active ? 1 : 0) : existing.active;
+      const nextRole = d.role ?? existing.role;
+      const nextSectionId =
+        nextRole === 'responsable_general'
+          ? null
+          : d.sectionId !== undefined
+            ? d.sectionId
+            : existing.section_id;
 
       try {
         await db.run(
@@ -967,13 +1025,19 @@ export function createAdminRouter(
           [
             nextUsername,
             d.fullName ?? existing.full_name,
-            d.role ?? existing.role,
-            d.sectionId !== undefined ? d.sectionId : existing.section_id,
+            nextRole,
+            nextSectionId,
             d.phone !== undefined ? d.phone : existing.phone,
             nextActive,
             targetId,
           ]
         );
+        if (existing.role === 'chef_section' && nextRole !== 'chef_section') {
+          await db.run(
+            'UPDATE sections SET chef_user_id = NULL WHERE chef_user_id = $1',
+            [targetId]
+          );
+        }
       } catch (err) {
         const pgErr = err as { code?: string };
         if (pgErr?.code === '23505') {
@@ -1555,7 +1619,7 @@ export function createAdminRouter(
   router.get(
     '/assignments/coverage',
     requireAuth,
-    requireRole('admin', 'chef_section'),
+    requireRole('admin', 'responsable_general', 'chef_section'),
     asyncHandler(async (_req, res) => {
       const rows = await db.all<{
         circonscription_id: CirconscriptionId;
@@ -1624,7 +1688,7 @@ export function createAdminRouter(
   router.get(
     '/sections',
     requireAuth,
-    requireRole('admin', 'chef_section'),
+    requireRole('admin', 'responsable_general', 'chef_section'),
     asyncHandler(async (_req, res) => {
       const rows = await db.all<{
         id: number;
@@ -2151,7 +2215,14 @@ export function createAdminRouter(
   router.get(
     '/settings',
     requireAuth,
-    asyncHandler(async (_req, res) => {
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (req.authUser!.role === 'responsable_general') {
+        res.status(403).json({
+          code: 'FORBIDDEN',
+          error: 'Accès aux paramètres non autorisé pour ce rôle.',
+        });
+        return;
+      }
       res.json({ settings: await getAppSettings(db) });
     })
   );
@@ -2558,21 +2629,154 @@ export function createAdminRouter(
   );
 
   // ── Fleet Broadcasts (consignes ciblées vers les scooters) ──
-  const mapBroadcastRow = (r: {
+  type BroadcastTargetType =
+    | 'all'
+    | 'section'
+    | 'circonscription'
+    | 'commune'
+    | 'scooter';
+
+  interface BroadcastRow {
     id: number;
     title: string;
     message: string;
     priority: 'urgent' | 'normal' | 'info';
-    target_type: 'all' | 'section' | 'circonscription';
+    target_type: BroadcastTargetType;
     target_section_id: number | null;
     target_section_name?: string | null;
     target_circonscription: string | null;
+    target_communes_json?: string | null;
+    target_user_ids_json?: string | null;
     active: boolean;
     expires_at: Date | string | null;
     created_by: number | null;
     created_by_name?: string | null;
     created_at: Date | string;
-  }) => ({
+  }
+
+  const parseTargetCommunes = (
+    raw: string | null | undefined
+  ): { circonscriptionId: CirconscriptionId; commune: string }[] => {
+    if (!raw) return [];
+    try {
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(
+        (item): item is { circonscriptionId: CirconscriptionId; commune: string } =>
+          Boolean(
+            item &&
+              typeof item.circonscriptionId === 'string' &&
+              typeof item.commune === 'string'
+          )
+      );
+    } catch {
+      return [];
+    }
+  };
+
+  const parseTargetUserIds = (raw: string | null | undefined): number[] => {
+    if (!raw) return [];
+    try {
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return Array.from(
+        new Set(
+          parsed
+            .map((v) => Number(v))
+            .filter((n) => Number.isInteger(n) && n > 0)
+        )
+      );
+    } catch {
+      return [];
+    }
+  };
+
+  const loadReceiptSummaryMap = async (broadcastIds: number[]) => {
+    const map = new Map<
+      number,
+      { totalTargets: number; receivedCount: number; readCount: number }
+    >();
+    if (broadcastIds.length === 0) return map;
+    for (const id of broadcastIds) {
+      map.set(id, { totalTargets: 0, receivedCount: 0, readCount: 0 });
+    }
+    const rows = await db.all<{
+      broadcast_id: number;
+      received_at: Date | string | null;
+      read_at: Date | string | null;
+    }>(
+      `SELECT broadcast_id, received_at, read_at
+       FROM fleet_broadcast_receipts
+       WHERE broadcast_id = ANY($1::int[])`,
+      [broadcastIds]
+    );
+    for (const r of rows) {
+      const bucket = map.get(Number(r.broadcast_id));
+      if (!bucket) continue;
+      bucket.totalTargets += 1;
+      if (r.received_at) bucket.receivedCount += 1;
+      if (r.read_at) bucket.readCount += 1;
+    }
+    return map;
+  };
+
+  const getBroadcastReceiptSummary = async (broadcastId: number) => {
+    const map = await loadReceiptSummaryMap([broadcastId]);
+    return (
+      map.get(broadcastId) ?? {
+        totalTargets: 0,
+        receivedCount: 0,
+        readCount: 0,
+      }
+    );
+  };
+
+  const isBroadcastRowTargetingUser = (
+    r: BroadcastRow,
+    user: { id: number; role: string; sectionId: number | null },
+    scope: { circonscriptions: Set<CirconscriptionId>; communes: Set<string> },
+    userCommuneKeys: Set<string>,
+    receiptBroadcastIds?: Set<number>
+  ): boolean => {
+    if (user.role === 'admin' || user.role === 'responsable_general') return true;
+    if (receiptBroadcastIds?.has(r.id)) return true;
+    if (r.target_type === 'all') return true;
+    if (r.target_type === 'section') {
+      return (
+        r.target_section_id !== null && user.sectionId === r.target_section_id
+      );
+    }
+    if (r.target_type === 'circonscription') {
+      return (
+        Boolean(r.target_circonscription) &&
+        scope.circonscriptions.has(r.target_circonscription as CirconscriptionId)
+      );
+    }
+    if (r.target_type === 'commune') {
+      const targets = parseTargetCommunes(r.target_communes_json);
+      return targets.some((t) =>
+        userCommuneKeys.has(`${t.circonscriptionId}::${t.commune}`)
+      );
+    }
+    if (r.target_type === 'scooter') {
+      const targetIds = parseTargetUserIds(r.target_user_ids_json);
+      return targetIds.includes(user.id);
+    }
+    return false;
+  };
+
+  const mapBroadcastRow = (
+    r: BroadcastRow,
+    extras?: {
+      receiptSummary?: {
+        totalTargets: number;
+        receivedCount: number;
+        readCount: number;
+      };
+      myReceivedAt?: string | null;
+      myReadAt?: string | null;
+    }
+  ) => ({
     id: r.id,
     title: r.title,
     message: r.message,
@@ -2582,11 +2786,18 @@ export function createAdminRouter(
     targetSectionName: r.target_section_name ?? null,
     targetCirconscription:
       (r.target_circonscription as CirconscriptionId | null) ?? null,
+    targetCommunes: parseTargetCommunes(r.target_communes_json),
+    targetUserIds: parseTargetUserIds(r.target_user_ids_json),
     active: Boolean(r.active),
     expiresAt: toIsoNullable(r.expires_at),
     createdBy: r.created_by ?? null,
     createdByName: r.created_by_name ?? null,
     createdAt: toIso(r.created_at),
+    ...(extras?.receiptSummary ? { receiptSummary: extras.receiptSummary } : {}),
+    ...(extras?.myReceivedAt !== undefined
+      ? { myReceivedAt: extras.myReceivedAt }
+      : {}),
+    ...(extras?.myReadAt !== undefined ? { myReadAt: extras.myReadAt } : {}),
   });
 
   // Active targeted broadcasts visible to current authenticated user
@@ -2596,21 +2807,7 @@ export function createAdminRouter(
     asyncHandler(async (req: AuthenticatedRequest, res) => {
       const user = req.authUser!;
       const scope = req.authScope!;
-      const rows = await db.all<{
-        id: number;
-        title: string;
-        message: string;
-        priority: 'urgent' | 'normal' | 'info';
-        target_type: 'all' | 'section' | 'circonscription';
-        target_section_id: number | null;
-        target_section_name: string | null;
-        target_circonscription: string | null;
-        active: boolean;
-        expires_at: Date | string | null;
-        created_by: number | null;
-        created_by_name: string | null;
-        created_at: Date | string;
-      }>(
+      const rows = await db.all<BroadcastRow>(
         `SELECT fb.*, s.name AS target_section_name, u.full_name AS created_by_name
          FROM fleet_broadcasts fb
          LEFT JOIN sections s ON s.id = fb.target_section_id
@@ -2618,36 +2815,67 @@ export function createAdminRouter(
          ORDER BY fb.created_at DESC`
       );
 
+      const userAssignments =
+        user.role === 'admin' || user.role === 'responsable_general'
+          ? []
+          : await db.all<{ circonscription_id: string; commune: string }>(
+              'SELECT circonscription_id, commune FROM assignments WHERE user_id = $1 AND active_to IS NULL',
+              [user.id]
+            );
+      const userCommuneKeys = new Set(
+        userAssignments.map((a) => `${a.circonscription_id}::${a.commune}`)
+      );
+
+      const myReceipts =
+        user.role === 'scooter'
+          ? await db.all<{
+              broadcast_id: number;
+              received_at: Date | string | null;
+              read_at: Date | string | null;
+            }>(
+              'SELECT broadcast_id, received_at, read_at FROM fleet_broadcast_receipts WHERE user_id = $1',
+              [user.id]
+            )
+          : [];
+      const myReceiptMap = new Map(
+        myReceipts.map((mr) => [Number(mr.broadcast_id), mr])
+      );
+
       const nowMs = Date.now();
-      const filtered = rows
-        .filter((r) => {
-          if (!r.active) return false;
-          if (r.expires_at) {
-            const expMs =
-              r.expires_at instanceof Date
-                ? r.expires_at.getTime()
-                : Date.parse(String(r.expires_at));
-            if (Number.isFinite(expMs) && expMs <= nowMs) return false;
-          }
-          if (user.role === 'admin') return true;
-          if (r.target_type === 'all') return true;
-          if (r.target_type === 'section') {
-            return (
-              r.target_section_id !== null &&
-              user.sectionId === r.target_section_id
-            );
-          }
-          if (r.target_type === 'circonscription') {
-            return (
-              Boolean(r.target_circonscription) &&
-              scope.circonscriptions.has(
-                r.target_circonscription as CirconscriptionId
-              )
-            );
-          }
-          return false;
-        })
-        .map(mapBroadcastRow);
+      const filteredRows = rows.filter((r) => {
+        if (!r.active) return false;
+        if (r.expires_at) {
+          const expMs =
+            r.expires_at instanceof Date
+              ? r.expires_at.getTime()
+              : Date.parse(String(r.expires_at));
+          if (Number.isFinite(expMs) && expMs <= nowMs) return false;
+        }
+        return isBroadcastRowTargetingUser(
+          r,
+          user,
+          scope,
+          userCommuneKeys,
+          new Set(myReceiptMap.keys())
+        );
+      });
+
+      const receiptSummaryMap =
+        user.role === 'admin' || user.role === 'responsable_general'
+          ? await loadReceiptSummaryMap(filteredRows.map((r) => r.id))
+          : new Map<
+              number,
+              { totalTargets: number; receivedCount: number; readCount: number }
+            >();
+
+      const filtered = filteredRows.map((r) => {
+        const mr = myReceiptMap.get(r.id);
+        return mapBroadcastRow(r, {
+          receiptSummary: receiptSummaryMap.get(r.id),
+          myReceivedAt: mr ? toIsoNullable(mr.received_at) : null,
+          myReadAt: mr ? toIsoNullable(mr.read_at) : null,
+        });
+      });
 
       const priorityRank: Record<'urgent' | 'normal' | 'info', number> = {
         urgent: 0,
@@ -2664,42 +2892,225 @@ export function createAdminRouter(
     })
   );
 
-  // Admin: list all broadcasts (active, inactive, expired)
+  // Scooter: acknowledge delivery (received) or read of a targeted broadcast
+  const recordBroadcastReceipt = async (
+    req: AuthenticatedRequest,
+    res: import('express').Response,
+    mode: 'ack' | 'read'
+  ) => {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      res.status(400).json({ code: 'INVALID_ID', error: 'Identifiant invalide.' });
+      return;
+    }
+
+    const row = await db.get<BroadcastRow>(
+      'SELECT * FROM fleet_broadcasts WHERE id = $1',
+      [id]
+    );
+    if (!row) {
+      res.status(404).json({ code: 'NOT_FOUND', error: 'Consigne introuvable.' });
+      return;
+    }
+
+    const user = req.authUser!;
+    const scope = req.authScope!;
+
+    const existingReceipt = await db.get<{
+      broadcast_id: number;
+      user_id: number;
+      received_at: Date | string | null;
+      read_at: Date | string | null;
+    }>(
+      'SELECT broadcast_id, user_id, received_at, read_at FROM fleet_broadcast_receipts WHERE broadcast_id = $1 AND user_id = $2',
+      [id, user.id]
+    );
+
+    const userAssignments = await db.all<{
+      circonscription_id: string;
+      commune: string;
+    }>(
+      'SELECT circonscription_id, commune FROM assignments WHERE user_id = $1 AND active_to IS NULL',
+      [user.id]
+    );
+    const userCommuneKeys = new Set(
+      userAssignments.map((a) => `${a.circonscription_id}::${a.commune}`)
+    );
+
+    const receiptSet = existingReceipt ? new Set([id]) : new Set<number>();
+    if (
+      !isBroadcastRowTargetingUser(row, user, scope, userCommuneKeys, receiptSet)
+    ) {
+      res.status(403).json({
+        code: 'FORBIDDEN',
+        error: 'Cette consigne ne vous est pas destinée.',
+      });
+      return;
+    }
+
+    const now = new Date();
+    if (!existingReceipt) {
+      await db.run(
+        `INSERT INTO fleet_broadcast_receipts (broadcast_id, user_id, received_at, read_at)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (broadcast_id, user_id) DO NOTHING`,
+        [id, user.id, now, mode === 'read' ? now : null]
+      );
+    } else if (mode === 'ack') {
+      await db.run(
+        `UPDATE fleet_broadcast_receipts
+         SET received_at = COALESCE(received_at, $1)
+         WHERE broadcast_id = $2 AND user_id = $3`,
+        [now, id, user.id]
+      );
+    } else {
+      await db.run(
+        `UPDATE fleet_broadcast_receipts
+         SET received_at = COALESCE(received_at, $1),
+             read_at = COALESCE(read_at, $1)
+         WHERE broadcast_id = $2 AND user_id = $3`,
+        [now, id, user.id]
+      );
+    }
+
+    const updated = await db.get<{
+      received_at: Date | string | null;
+      read_at: Date | string | null;
+    }>(
+      'SELECT received_at, read_at FROM fleet_broadcast_receipts WHERE broadcast_id = $1 AND user_id = $2',
+      [id, user.id]
+    );
+
+    const receiptSummary = await getBroadcastReceiptSummary(id);
+    const receivedAt = toIsoNullable(updated?.received_at ?? null);
+    const readAt = toIsoNullable(updated?.read_at ?? null);
+
+    telemetryHub?.notifyBroadcastReceipt({
+      broadcastId: id,
+      userId: user.id,
+      receivedAt,
+      readAt,
+      receiptSummary,
+    });
+
+    res.json({ ok: true, receivedAt, readAt, receiptSummary });
+  };
+
+  router.post(
+    '/broadcasts/:id/ack',
+    requireAuth,
+    requireRole('scooter'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      await recordBroadcastReceipt(req, res, 'ack');
+    })
+  );
+
+  router.post(
+    '/broadcasts/:id/read',
+    requireAuth,
+    requireRole('scooter'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      await recordBroadcastReceipt(req, res, 'read');
+    })
+  );
+
+  // Admin & Direction: list all broadcasts (active, inactive, expired) with receipt summaries
   router.get(
     '/admin/broadcasts',
     requireAuth,
-    requireRole('admin'),
+    requireRole('admin', 'responsable_general'),
     asyncHandler(async (_req: AuthenticatedRequest, res) => {
-      const rows = await db.all<{
-        id: number;
-        title: string;
-        message: string;
-        priority: 'urgent' | 'normal' | 'info';
-        target_type: 'all' | 'section' | 'circonscription';
-        target_section_id: number | null;
-        target_section_name: string | null;
-        target_circonscription: string | null;
-        active: boolean;
-        expires_at: Date | string | null;
-        created_by: number | null;
-        created_by_name: string | null;
-        created_at: Date | string;
-      }>(
+      const rows = await db.all<BroadcastRow>(
         `SELECT fb.*, s.name AS target_section_name, u.full_name AS created_by_name
          FROM fleet_broadcasts fb
          LEFT JOIN sections s ON s.id = fb.target_section_id
          LEFT JOIN users u ON u.id = fb.created_by
          ORDER BY fb.created_at DESC`
       );
-      res.json({ broadcasts: rows.map(mapBroadcastRow) });
+      const summaryMap = await loadReceiptSummaryMap(rows.map((r) => r.id));
+      res.json({
+        broadcasts: rows.map((r) =>
+          mapBroadcastRow(r, {
+            receiptSummary: summaryMap.get(r.id) ?? {
+              totalTargets: 0,
+              receivedCount: 0,
+              readCount: 0,
+            },
+          })
+        ),
+      });
     })
   );
 
-  // Admin: create a targeted broadcast & push via WebSocket
+  // Admin & Direction: per-scooter receipt details for a broadcast
+  router.get(
+    '/admin/broadcasts/:id/receipts',
+    requireAuth,
+    requireRole('admin', 'responsable_general'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        res.status(400).json({ code: 'INVALID_ID', error: 'Identifiant invalide.' });
+        return;
+      }
+
+      const exists = await db.get<{ id: number }>(
+        'SELECT id FROM fleet_broadcasts WHERE id = $1',
+        [id]
+      );
+      if (!exists) {
+        res.status(404).json({ code: 'NOT_FOUND', error: 'Consigne introuvable.' });
+        return;
+      }
+
+      const rows = await db.all<{
+        broadcast_id: number;
+        user_id: number;
+        username: string;
+        full_name: string;
+        section_id: number | null;
+        section_name: string | null;
+        received_at: Date | string | null;
+        read_at: Date | string | null;
+      }>(
+        `SELECT r.broadcast_id, r.user_id, u.username, u.full_name, u.section_id,
+                s.name AS section_name, r.received_at, r.read_at
+         FROM fleet_broadcast_receipts r
+         JOIN users u ON u.id = r.user_id
+         LEFT JOIN sections s ON s.id = u.section_id
+         WHERE r.broadcast_id = $1
+         ORDER BY u.full_name ASC`,
+        [id]
+      );
+
+      const summary = {
+        totalTargets: rows.length,
+        receivedCount: rows.filter((r) => Boolean(r.received_at)).length,
+        readCount: rows.filter((r) => Boolean(r.read_at)).length,
+      };
+
+      res.json({
+        broadcastId: id,
+        receiptSummary: summary,
+        receipts: rows.map((r) => ({
+          broadcastId: Number(r.broadcast_id),
+          userId: Number(r.user_id),
+          username: r.username,
+          fullName: r.full_name,
+          sectionId: r.section_id ?? null,
+          sectionName: r.section_name ?? null,
+          receivedAt: toIsoNullable(r.received_at),
+          readAt: toIsoNullable(r.read_at),
+        })),
+      });
+    })
+  );
+
+  // Admin & Direction: create a targeted broadcast, snapshot scooter receipts, & push via WebSocket
   router.post(
     '/admin/broadcasts',
     requireAuth,
-    requireRole('admin'),
+    requireRole('admin', 'responsable_general'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
       const parsed = createBroadcastSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -2713,6 +3124,8 @@ export function createAdminRouter(
       const d = parsed.data;
       let targetSectionId: number | null = null;
       let targetCirconscription: string | null = null;
+      let targetCommunes: { circonscriptionId: CirconscriptionId; commune: string }[] = [];
+      let targetUserIds: number[] = [];
 
       if (d.targetType === 'section') {
         targetSectionId = d.targetSectionId ?? null;
@@ -2729,6 +3142,32 @@ export function createAdminRouter(
         }
       } else if (d.targetType === 'circonscription') {
         targetCirconscription = d.targetCirconscription ?? null;
+      } else if (d.targetType === 'commune') {
+        const seen = new Set<string>();
+        for (const c of d.targetCommunes ?? []) {
+          const key = `${c.circonscriptionId}::${c.commune}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          targetCommunes.push({
+            circonscriptionId: c.circonscriptionId as CirconscriptionId,
+            commune: c.commune,
+          });
+        }
+      } else if (d.targetType === 'scooter') {
+        const requestedIds = Array.from(new Set(d.targetUserIds ?? []));
+        const validRows = await db.all<{ id: number }>(
+          `SELECT id FROM users
+           WHERE id = ANY($1::int[]) AND role = 'scooter' AND active = 1`,
+          [requestedIds]
+        );
+        if (validRows.length === 0) {
+          res.status(404).json({
+            code: 'SCOOTER_NOT_FOUND',
+            error: 'Aucun scooter actif valide sélectionné.',
+          });
+          return;
+        }
+        targetUserIds = validRows.map((r) => Number(r.id));
       }
 
       const expiresAt =
@@ -2739,8 +3178,8 @@ export function createAdminRouter(
       const inserted = await db.get<{ id: number }>(
         `INSERT INTO fleet_broadcasts (
            title, message, priority, target_type, target_section_id, target_circonscription,
-           active, expires_at, created_by
-         ) VALUES ($1, $2, $3, $4, $5, $6, true, $7, $8)
+           target_communes_json, target_user_ids_json, active, expires_at, created_by
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, $9, $10)
          RETURNING id`,
         [
           d.title,
@@ -2749,26 +3188,36 @@ export function createAdminRouter(
           d.targetType,
           targetSectionId,
           targetCirconscription,
+          targetCommunes.length > 0 ? JSON.stringify(targetCommunes) : null,
+          targetUserIds.length > 0 ? JSON.stringify(targetUserIds) : null,
           expiresAt,
           req.authUser!.id,
         ]
       );
 
-      const fullRow = await db.get<{
-        id: number;
-        title: string;
-        message: string;
-        priority: 'urgent' | 'normal' | 'info';
-        target_type: 'all' | 'section' | 'circonscription';
-        target_section_id: number | null;
-        target_section_name: string | null;
-        target_circonscription: string | null;
-        active: boolean;
-        expires_at: Date | string | null;
-        created_by: number | null;
-        created_by_name: string | null;
-        created_at: Date | string;
-      }>(
+      // Snapshot exact targeted active scooter IDs for accurate X/Y receipt tracking
+      const snapshotScooterIds =
+        d.targetType === 'scooter'
+          ? targetUserIds
+          : await resolveScopedRecipients(db, {
+              includeScooters: true,
+              includeChefs: false,
+              sectionId: d.targetType === 'section' ? targetSectionId : null,
+              circonscription:
+                d.targetType === 'circonscription' ? targetCirconscription : null,
+              communes: d.targetType === 'commune' ? targetCommunes : null,
+            });
+
+      for (const scooterId of Array.from(new Set(snapshotScooterIds))) {
+        await db.run(
+          `INSERT INTO fleet_broadcast_receipts (broadcast_id, user_id, received_at, read_at)
+           VALUES ($1, $2, NULL, NULL)
+           ON CONFLICT (broadcast_id, user_id) DO NOTHING`,
+          [inserted!.id, scooterId]
+        );
+      }
+
+      const fullRow = await db.get<BroadcastRow>(
         `SELECT fb.*, s.name AS target_section_name, u.full_name AS created_by_name
          FROM fleet_broadcasts fb
          LEFT JOIN sections s ON s.id = fb.target_section_id
@@ -2777,7 +3226,12 @@ export function createAdminRouter(
         [inserted!.id]
       );
 
-      const broadcast = mapBroadcastRow(fullRow!);
+      const receiptSummary = {
+        totalTargets: new Set(snapshotScooterIds).size,
+        receivedCount: 0,
+        readCount: 0,
+      };
+      const broadcast = mapBroadcastRow(fullRow!, { receiptSummary });
 
       await writeAuditLog(db, {
         userId: req.authUser!.id,
@@ -2790,22 +3244,32 @@ export function createAdminRouter(
           targetType: broadcast.targetType,
           targetSectionId: broadcast.targetSectionId,
           targetCirconscription: broadcast.targetCirconscription,
+          targetCommunesCount: targetCommunes.length,
+          targetScootersCount: snapshotScooterIds.length,
         },
         ip: getClientIp(req),
       });
 
       telemetryHub?.notifyFleetBroadcast('fleet:broadcast', broadcast);
 
-      const broadcastRecipients = await resolveScopedRecipients(db, {
-        includeScooters: true,
-        includeChefs: true,
-        sectionId: broadcast.targetType === 'section' ? broadcast.targetSectionId : null,
-        circonscription:
-          broadcast.targetType === 'circonscription'
-            ? broadcast.targetCirconscription
-            : null,
-        excludeUserId: req.authUser!.id,
-      });
+      const broadcastRecipients =
+        broadcast.targetType === 'scooter'
+          ? targetUserIds
+          : await resolveScopedRecipients(db, {
+              includeScooters: true,
+              includeChefs: true,
+              sectionId:
+                broadcast.targetType === 'section'
+                  ? broadcast.targetSectionId
+                  : null,
+              circonscription:
+                broadcast.targetType === 'circonscription'
+                  ? broadcast.targetCirconscription
+                  : null,
+              communes:
+                broadcast.targetType === 'commune' ? targetCommunes : null,
+              excludeUserId: req.authUser!.id,
+            });
       await createAndPushNotifications(db, telemetryHub, {
         userIds: broadcastRecipients,
         kind: 'fleet_broadcast',
@@ -2824,11 +3288,11 @@ export function createAdminRouter(
     })
   );
 
-  // Admin: toggle broadcast active state
+  // Admin & Direction: toggle broadcast active state
   router.patch(
     '/admin/broadcasts/:id',
     requireAuth,
-    requireRole('admin'),
+    requireRole('admin', 'responsable_general'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
       const id = parsePositiveInt(req.params.id);
       if (!id) {
@@ -2856,21 +3320,7 @@ export function createAdminRouter(
         id,
       ]);
 
-      const fullRow = await db.get<{
-        id: number;
-        title: string;
-        message: string;
-        priority: 'urgent' | 'normal' | 'info';
-        target_type: 'all' | 'section' | 'circonscription';
-        target_section_id: number | null;
-        target_section_name: string | null;
-        target_circonscription: string | null;
-        active: boolean;
-        expires_at: Date | string | null;
-        created_by: number | null;
-        created_by_name: string | null;
-        created_at: Date | string;
-      }>(
+      const fullRow = await db.get<BroadcastRow>(
         `SELECT fb.*, s.name AS target_section_name, u.full_name AS created_by_name
          FROM fleet_broadcasts fb
          LEFT JOIN sections s ON s.id = fb.target_section_id
@@ -2879,7 +3329,8 @@ export function createAdminRouter(
         [id]
       );
 
-      const broadcast = mapBroadcastRow(fullRow!);
+      const receiptSummary = await getBroadcastReceiptSummary(id);
+      const broadcast = mapBroadcastRow(fullRow!, { receiptSummary });
 
       await writeAuditLog(db, {
         userId: req.authUser!.id,
@@ -2896,11 +3347,11 @@ export function createAdminRouter(
     })
   );
 
-  // Admin: delete broadcast
+  // Admin & Direction: delete broadcast
   router.delete(
     '/admin/broadcasts/:id',
     requireAuth,
-    requireRole('admin'),
+    requireRole('admin', 'responsable_general'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
       const id = parsePositiveInt(req.params.id);
       if (!id) {

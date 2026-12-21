@@ -124,20 +124,63 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     void refreshMe();
   }, [refreshMe]);
 
+  // Silent sliding session keep-alive: keeps executive & active sessions connected
+  useEffect(() => {
+    if (!user) return;
+    let lastRefreshMs = Date.now();
+    const MIN_GAP_MS = 5 * 60 * 1000;
+    const INTERVAL_MS = 15 * 60 * 1000;
+
+    const silentRenew = () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      if (Date.now() - lastRefreshMs < MIN_GAP_MS) return;
+      lastRefreshMs = Date.now();
+      void api.refreshSession().catch((err) => {
+        if (err instanceof ApiError && err.status === 401) {
+          void refreshMe();
+        }
+      });
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        silentRenew();
+      }
+    };
+    const onOnline = () => {
+      silentRenew();
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onOnline);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        silentRenew();
+      }
+    }, INTERVAL_MS);
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onOnline);
+      window.clearInterval(timer);
+    };
+  }, [user, refreshMe]);
+
   const hydrateFromVerifiedAuth = useCallback(
     (payload: {
       user: UserRecord;
       scope: EffectiveScopePayload;
-      settings?: AppSettings;
+      settings?: AppSettings | null;
     }) => {
       setUser(payload.user);
       setScope(payload.scope);
-      if (payload.settings) {
-        setSettings(payload.settings);
+      const nextSettings = payload.settings ?? null;
+      setSettings(nextSettings);
+      if (nextSettings || payload.user.role === 'responsable_general') {
         saveOfflineAuthSnapshot({
           user: payload.user,
           scope: payload.scope,
-          settings: payload.settings,
+          settings: nextSettings,
           savedAt: new Date().toISOString(),
         });
       }
