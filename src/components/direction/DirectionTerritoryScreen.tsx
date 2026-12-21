@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -21,6 +21,12 @@ import type {
   CirconscriptionId,
   WeekId,
 } from '../../types/anomaly';
+import {
+  CONTENT_VISIBILITY_ITEM_STYLE,
+  formatShortDate,
+  getDirectionInputClass,
+  getDirectionSurfaceClass,
+} from './directionHelpers';
 
 export interface DirectionCoverageEntry {
   circonscriptionId: CirconscriptionId;
@@ -85,23 +91,23 @@ interface CaMetric {
   communes: CommuneMetric[];
 }
 
-export const DirectionTerritoryScreen: React.FC<
-  DirectionTerritoryScreenProps
-> = ({
-  isDark,
-  anomalies,
-  currentWeek,
-  coverage,
-  loading,
-  error,
-  onRetry,
-}) => {
-  const { t, lang, dir } = useI18n();
-  const isAr = lang === 'ar';
-  const { anomalyTypes, epics } = useTaxonomy();
+export const DirectionTerritoryScreen: React.FC<DirectionTerritoryScreenProps> =
+  React.memo(function DirectionTerritoryScreen({
+    isDark,
+    anomalies,
+    currentWeek,
+    coverage,
+    loading,
+    error,
+    onRetry,
+  }) {
+    const { t, lang, dir } = useI18n();
+    const isAr = lang === 'ar';
+    const { anomalyTypes, epics } = useTaxonomy();
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [filtersOpen, setFiltersOpen] = useState(false);
+    const [searchQuery, setSearchQuery] = useState('');
+    const deferredSearch = useDeferredValue(searchQuery);
+    const [filtersOpen, setFiltersOpen] = useState(false);
   const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('');
   const [epicFilter, setEpicFilter] = useState<string>('');
@@ -304,7 +310,7 @@ export const DirectionTerritoryScreen: React.FC<
       };
     });
 
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     const searched = q
       ? metrics.filter((ca) => {
           const caMatch =
@@ -334,19 +340,17 @@ export const DirectionTerritoryScreen: React.FC<
       if (b.rate !== a.rate) return b.rate - a.rate;
       return b.reported - a.reported;
     });
-  }, [filteredAnomalies, coverageMap, searchQuery, sortBy, isAr]);
+  }, [filteredAnomalies, coverageMap, deferredSearch, sortBy, isAr]);
 
   const activeCa = useMemo(() => {
     if (!selectedCaId) return null;
     return rankedCas.find((c) => c.id === selectedCaId) ?? null;
   }, [rankedCas, selectedCaId]);
 
-  const cardClass = isDark
-    ? 'rounded-2xl border border-white/10 bg-[#0b192d]/82 ring-1 ring-inset ring-white/[0.05] shadow-[0_14px_34px_-18px_rgba(0,0,0,0.65)] backdrop-blur-md'
-    : 'rounded-2xl border border-slate-200/85 bg-white/95 shadow-[0_8px_26px_-14px_rgba(15,23,42,0.12)] backdrop-blur-md';
-  const inputClass = isDark
-    ? 'min-h-[44px] w-full rounded-xl border border-white/15 bg-[#07111f]/70 px-3 text-sm text-white placeholder:text-slate-400 focus:border-[#7aa7ff] focus:outline-none'
-    : 'min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-950 placeholder:text-slate-400 focus:border-[#0b3a8f] focus:outline-none';
+  const desktopFallbackCa = activeCa ?? rankedCas[0] ?? null;
+
+  const cardClass = getDirectionSurfaceClass(isDark);
+  const inputClass = getDirectionInputClass(isDark);
   const primaryText = isDark ? 'text-white' : 'text-slate-950';
   const mutedText = isDark ? 'text-slate-300' : 'text-slate-600';
   const subtleText = isDark ? 'text-slate-400' : 'text-slate-500';
@@ -370,15 +374,6 @@ export const DirectionTerritoryScreen: React.FC<
     if (p === 'critique') return t('directionPriorityCritique');
     if (p === 'haute') return t('directionPriorityHaute');
     return t('directionPriorityNormale');
-  };
-
-  const formatDateShort = (iso: string) => {
-    const ms = Date.parse(iso);
-    if (!Number.isFinite(ms)) return '—';
-    return new Intl.DateTimeFormat(isAr ? 'ar-DZ' : 'fr-FR', {
-      day: '2-digit',
-      month: 'short',
-    }).format(new Date(ms));
   };
 
   if (loading && anomalies.length === 0) {
@@ -434,7 +429,7 @@ export const DirectionTerritoryScreen: React.FC<
                 setSelectedCaId(null);
                 setExpandedCommune(null);
               }}
-              className={`inline-flex min-h-[40px] items-center gap-1.5 text-xs font-semibold lg:hidden cursor-pointer ${
+              className={`inline-flex min-h-[44px] items-center gap-1.5 text-xs font-semibold lg:hidden cursor-pointer ${
                 isDark
                   ? 'text-[#7aa7ff] hover:text-white'
                   : 'text-[#0b3a8f] hover:text-slate-950'
@@ -633,7 +628,7 @@ export const DirectionTerritoryScreen: React.FC<
                               <p className={`text-[11px] tabular-nums ${subtleText}`}>
                                 {item.reference} · {item.epic} ·{' '}
                                 {formatPriority(item.priority)} ·{' '}
-                                {formatDateShort(item.reportedAt)}
+                                {formatShortDate(item.reportedAt, isAr)}
                               </p>
                             </div>
                             <span className={`shrink-0 text-[11px] font-semibold ${statusColor}`}>
@@ -657,7 +652,7 @@ export const DirectionTerritoryScreen: React.FC<
     <div className="space-y-4">
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
+        <div className="min-w-0 flex-1">
           <h2 className={`text-lg font-bold tracking-tight ${primaryText}`}>
             {t('directionNavTerritory')}
           </h2>
@@ -670,8 +665,8 @@ export const DirectionTerritoryScreen: React.FC<
           </p>
         </div>
         {coverage ? (
-          <div className={`inline-flex items-center gap-1.5 text-xs font-medium ${mutedText}`}>
-            <Users className="h-3.5 w-3.5" aria-hidden="true" />
+          <div className={`inline-flex whitespace-nowrap shrink-0 items-center gap-1.5 text-xs font-medium ${mutedText}`}>
+            <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span className="tabular-nums">
               {coverage.coveredCommunes}/{coverage.totalCommunes}{' '}
               {t('directionTerritoryCoverageRatio')}
@@ -701,7 +696,7 @@ export const DirectionTerritoryScreen: React.FC<
             type="button"
             onClick={() => setFiltersOpen((prev) => !prev)}
             aria-expanded={filtersOpen}
-            className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
+            className={`inline-flex min-h-[44px] whitespace-nowrap shrink-0 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
               filtersOpen || activeFilterCount > 0
                 ? 'border-[#0b3a8f] bg-[#0b3a8f] text-white'
                 : isDark
@@ -709,7 +704,7 @@ export const DirectionTerritoryScreen: React.FC<
                   : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
             }`}
           >
-            <Filter className="h-4 w-4" aria-hidden="true" />
+            <Filter className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{t('directionTerritoryFilters')}</span>
             {activeFilterCount > 0 ? (
               <span className="tabular-nums">({activeFilterCount})</span>
@@ -720,7 +715,7 @@ export const DirectionTerritoryScreen: React.FC<
         {/* Collapsible Filters Panel */}
         {filtersOpen ? (
           <div className={`${cardClass} p-4 space-y-3`}>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
               <label className="space-y-1">
                 <span className={`text-[11px] font-medium ${mutedText}`}>
                   {t('directionTerritoryPeriod')}
@@ -816,7 +811,7 @@ export const DirectionTerritoryScreen: React.FC<
                 <button
                   type="button"
                   onClick={resetFilters}
-                  className={`inline-flex min-h-[40px] items-center gap-1.5 text-xs font-semibold cursor-pointer ${
+                  className={`inline-flex min-h-[44px] whitespace-nowrap items-center gap-1.5 text-xs font-semibold cursor-pointer ${
                     isDark
                       ? 'text-[#7aa7ff] hover:text-white'
                       : 'text-[#0b3a8f] hover:text-slate-950'
@@ -832,9 +827,9 @@ export const DirectionTerritoryScreen: React.FC<
 
         {/* Sort segmented control */}
         <div
-          className={`inline-flex rounded-xl border p-1 ${
+          className={`inline-flex max-w-full overflow-x-auto rounded-xl border p-1 ${
             isDark
-              ? 'border-white/10 bg-[#0d1c31]/80'
+              ? 'border-white/10 bg-[#09182b]'
               : 'border-slate-200 bg-white'
           }`}
           role="group"
@@ -854,7 +849,7 @@ export const DirectionTerritoryScreen: React.FC<
                 type="button"
                 onClick={() => setSortBy(opt.id)}
                 aria-pressed={active}
-                className={`min-h-[38px] rounded-lg px-3.5 text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
+                className={`min-h-[36px] whitespace-nowrap shrink-0 rounded-lg px-3.5 text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
                   active
                     ? 'bg-[#0b3a8f] text-white'
                     : isDark
@@ -894,12 +889,12 @@ export const DirectionTerritoryScreen: React.FC<
           >
             <ul className={`divide-y ${dividerClass}`}>
               {rankedCas.map((ca, idx) => {
-                const isSelected = selectedCaId === ca.id;
+                const isSelected = (selectedCaId ?? desktopFallbackCa?.id) === ca.id;
                 const barWidth =
                   ca.reported > 0 ? Math.max(4, Math.round(ca.rate)) : 0;
 
                 return (
-                  <li key={ca.id}>
+                  <li key={ca.id} style={CONTENT_VISIBILITY_ITEM_STYLE}>
                     <button
                       type="button"
                       onClick={() => {
@@ -909,8 +904,8 @@ export const DirectionTerritoryScreen: React.FC<
                       className={`flex min-h-[68px] w-full items-center gap-3 px-4 py-3 text-start transition-colors motion-reduce:transition-none cursor-pointer ${
                         isSelected
                           ? isDark
-                            ? 'bg-[#0b3a8f]/32 ring-1 ring-inset ring-[#7aa7ff]/30'
-                            : 'bg-[#0b3a8f]/8 ring-1 ring-inset ring-[#0b3a8f]/20'
+                            ? 'bg-[#0b3a8f]/28 lg:ring-1 lg:ring-inset lg:ring-[#7aa7ff]/35'
+                            : 'bg-[#0b3a8f]/[0.07] lg:ring-1 lg:ring-inset lg:ring-[#0b3a8f]/20'
                           : isDark
                             ? 'hover:bg-white/[0.05]'
                             : 'hover:bg-slate-50'
@@ -997,8 +992,8 @@ export const DirectionTerritoryScreen: React.FC<
               activeCa ? 'block' : 'hidden lg:block'
             }`}
           >
-            {activeCa ? (
-              renderCaDetail(activeCa)
+            {desktopFallbackCa ? (
+              renderCaDetail(desktopFallbackCa)
             ) : (
               <div
                 className={`${cardClass} flex min-h-[260px] flex-col items-center justify-center p-8 text-center space-y-2`}
@@ -1014,4 +1009,4 @@ export const DirectionTerritoryScreen: React.FC<
       )}
     </div>
   );
-};
+});

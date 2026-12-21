@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -32,6 +32,12 @@ import type {
 } from '../../types/anomaly';
 import { api } from '../../utils/api';
 import { ScooterLogo } from '../ScooterLogo';
+import {
+  CONTENT_VISIBILITY_ITEM_STYLE,
+  formatShortDateTime,
+  getDirectionInputClass,
+  getDirectionSurfaceClass,
+} from './directionHelpers';
 import type { DirectionCoveragePayload } from './DirectionTerritoryScreen';
 
 interface DirectionBroadcastScreenProps {
@@ -117,15 +123,16 @@ const DURATION_OPTIONS = [
   { value: 'none', key: 'directionBroadcastDurationNone' as const },
 ];
 
-export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> = ({
-  isDark,
-  online,
-  telemetry,
-  coverage,
-  receiptUpdateEvent,
-}) => {
-  const { t, lang } = useI18n();
-  const isAr = lang === 'ar';
+export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
+  React.memo(function DirectionBroadcastScreen({
+    isDark,
+    online,
+    telemetry,
+    coverage,
+    receiptUpdateEvent,
+  }) {
+    const { t, lang } = useI18n();
+    const isAr = lang === 'ar';
 
   const [broadcasts, setBroadcasts] = useState<FleetBroadcastRecord[]>([]);
   const [sections, setSections] = useState<SectionRecord[]>([]);
@@ -145,6 +152,8 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
   const [selectedUserIds, setSelectedUserIds] = useState<number[]>([]);
   const [communeSearch, setCommuneSearch] = useState('');
   const [scooterSearch, setScooterSearch] = useState('');
+  const deferredCommuneSearch = useDeferredValue(communeSearch);
+  const deferredScooterSearch = useDeferredValue(scooterSearch);
   const [expiresInHours, setExpiresInHours] = useState<string>('24');
 
   const [formError, setFormError] = useState<string | null>(null);
@@ -153,6 +162,10 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
   const [sending, setSending] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+
+  // Mobile pane toggle & history status filter
+  const [mobilePane, setMobilePane] = useState<'compose' | 'history'>('compose');
+  const [historyFilter, setHistoryFilter] = useState<'all' | 'active' | 'inactive' | 'expired'>('all');
 
   // Receipts modal state
   const [receiptsFor, setReceiptsFor] = useState<FleetBroadcastRecord | null>(null);
@@ -185,6 +198,19 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
     void loadData();
   }, [loadData]);
 
+  // Close dialogs with Escape key
+  useEffect(() => {
+    if (!confirmOpen && !receiptsFor) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (receiptsFor) setReceiptsFor(null);
+        else if (confirmOpen && !sending) setConfirmOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmOpen, receiptsFor, sending]);
+
   // Apply live receipt updates pushed via WebSocket
   useEffect(() => {
     if (!receiptUpdateEvent) return;
@@ -210,7 +236,7 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
   }, [receiptUpdateEvent, receiptsFor]);
 
   const allCommuneOptions = useMemo(() => {
-    const q = communeSearch.trim().toLowerCase();
+    const q = deferredCommuneSearch.trim().toLowerCase();
     const list: Array<{
       circonscriptionId: CirconscriptionId;
       caLabel: string;
@@ -236,11 +262,11 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
       }
     }
     return list;
-  }, [communeSearch, isAr]);
+  }, [deferredCommuneSearch, isAr]);
 
   const scooterUnits = useMemo(() => {
     const units = telemetry?.units ?? [];
-    const q = scooterSearch.trim().toLowerCase();
+    const q = deferredScooterSearch.trim().toLowerCase();
     return [...units]
       .filter((u) => {
         if (!q) return true;
@@ -251,7 +277,7 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
         );
       })
       .sort((a, b) => a.fullName.localeCompare(b.fullName));
-  }, [telemetry, scooterSearch]);
+  }, [telemetry, deferredScooterSearch]);
 
   const toggleCommune = (circonscriptionId: CirconscriptionId, commune: string) => {
     setSelectedCommunes((prev) => {
@@ -376,6 +402,8 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
       setSelectedUserIds([]);
       setConfirmOpen(false);
       setFeedbackOk(t('directionBroadcastSentOk'));
+      setHistoryFilter('all');
+      setMobilePane('history');
     } catch (err) {
       setFormError(err instanceof Error ? err.message : t('directionErrorLoad'));
       setConfirmOpen(false);
@@ -446,17 +474,7 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
     return `${count} ${t('directionBroadcastTargetScooter').toLowerCase()}`;
   };
 
-  const formatDateTime = (iso?: string | null) => {
-    if (!iso) return '—';
-    const ms = Date.parse(iso);
-    if (!Number.isFinite(ms)) return '—';
-    return new Intl.DateTimeFormat(isAr ? 'ar-DZ' : 'fr-FR', {
-      day: '2-digit',
-      month: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date(ms));
-  };
+  const formatDateTime = (iso?: string | null) => formatShortDateTime(iso, isAr);
 
   const getPriorityMeta = (p: FleetBroadcastPriority) => {
     if (p === 'urgent') {
@@ -480,13 +498,33 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
     };
   };
 
-  const cardClass = isDark
-    ? 'rounded-2xl border border-white/10 bg-[#0b192d]/82 ring-1 ring-inset ring-white/[0.05] shadow-[0_14px_34px_-18px_rgba(0,0,0,0.65)] backdrop-blur-md'
-    : 'rounded-2xl border border-slate-200/85 bg-white/95 shadow-[0_8px_26px_-14px_rgba(15,23,42,0.12)] backdrop-blur-md';
+  const nowMs = Date.now();
 
-  const inputClass = isDark
-    ? 'min-h-[46px] w-full rounded-xl border border-white/12 bg-[#07111f]/75 px-3.5 text-sm text-white placeholder:text-slate-400 focus:border-[#7aa7ff] focus:outline-none'
-    : 'min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-950 placeholder:text-slate-400 focus:border-[#0b3a8f] focus:outline-none';
+  const historyCounts = useMemo(() => {
+    let active = 0;
+    let inactive = 0;
+    let expired = 0;
+    for (const b of broadcasts) {
+      const isExp = b.expiresAt !== null && Date.parse(b.expiresAt) <= nowMs;
+      if (isExp) expired += 1;
+      else if (b.active) active += 1;
+      else inactive += 1;
+    }
+    return { all: broadcasts.length, active, inactive, expired };
+  }, [broadcasts, nowMs]);
+
+  const filteredBroadcasts = useMemo(() => {
+    if (historyFilter === 'all') return broadcasts;
+    return broadcasts.filter((b) => {
+      const isExp = b.expiresAt !== null && Date.parse(b.expiresAt) <= nowMs;
+      if (historyFilter === 'expired') return isExp;
+      if (historyFilter === 'active') return !isExp && b.active;
+      return !isExp && !b.active;
+    });
+  }, [broadcasts, historyFilter, nowMs]);
+
+  const cardClass = getDirectionSurfaceClass(isDark);
+  const inputClass = getDirectionInputClass(isDark);
 
   const primaryText = isDark ? 'text-white' : 'text-slate-950';
   const mutedText = isDark ? 'text-slate-300' : 'text-slate-600';
@@ -497,7 +535,7 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
     <div className="space-y-4">
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
+        <div className="min-w-0 flex-1">
           <h2 className={`text-lg font-bold tracking-tight ${primaryText}`}>
             {t('directionNavBroadcast')}
           </h2>
@@ -508,7 +546,7 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
         <button
           type="button"
           onClick={() => void loadData()}
-          className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
+          className={`inline-flex min-h-[44px] whitespace-nowrap shrink-0 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
             isDark
               ? 'border-white/12 bg-white/5 text-slate-200 hover:bg-white/10'
               : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -535,21 +573,64 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
         </div>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-12">
+      {/* Mobile View Switcher (Compose / History) */}
+      <div
+        role="tablist"
+        aria-label={t('directionNavBroadcast')}
+        className={`grid grid-cols-2 gap-1 rounded-xl border p-1 lg:hidden ${
+          isDark ? 'border-white/10 bg-[#09182b]' : 'border-slate-200 bg-white'
+        }`}
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobilePane === 'compose'}
+          onClick={() => setMobilePane('compose')}
+          className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
+            mobilePane === 'compose'
+              ? 'bg-[#0b3a8f] text-white'
+              : mutedText
+          }`}
+        >
+          <Megaphone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>{isAr ? 'رسالة جديدة' : 'Nouveau'}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobilePane === 'history'}
+          onClick={() => setMobilePane('history')}
+          className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
+            mobilePane === 'history'
+              ? 'bg-[#0b3a8f] text-white'
+              : mutedText
+          }`}
+        >
+          <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>{isAr ? 'السجل' : 'Historique'}</span>
+          <span className="tabular-nums opacity-85">({broadcasts.length})</span>
+        </button>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-12 lg:items-start">
         {/* Composer */}
-        <section className={`${cardClass} p-4 sm:p-5 lg:col-span-5`}>
+        <section
+          className={`${cardClass} p-4 sm:p-5 lg:col-span-5 lg:sticky lg:top-20 ${
+            mobilePane === 'compose' ? 'block' : 'hidden lg:block'
+          }`}
+        >
           <form onSubmit={handlePrepareSend} className="space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className={`inline-flex items-center gap-2 text-sm font-bold ${primaryText}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className={`inline-flex min-w-0 items-center gap-2 text-sm font-bold ${primaryText}`}>
                 <Megaphone
-                  className={`h-4 w-4 ${isDark ? 'text-[#7aa7ff]' : 'text-[#0b3a8f]'}`}
+                  className={`h-4 w-4 shrink-0 ${isDark ? 'text-[#7aa7ff]' : 'text-[#0b3a8f]'}`}
                   aria-hidden="true"
                 />
-                {t('directionBroadcastNewTitle')}
+                <span className="truncate">{t('directionBroadcastNewTitle')}</span>
               </h3>
               {estimatedRecipients !== null ? (
-                <span className={`inline-flex items-center gap-1 text-[11px] font-medium tabular-nums ${subtleText}`}>
-                  <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className={`inline-flex whitespace-nowrap shrink-0 items-center gap-1 text-[11px] font-medium tabular-nums ${subtleText}`}>
+                  <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   {estimatedRecipients} {t('directionBroadcastRecipientsEst').toLowerCase()}
                 </span>
               ) : null}
@@ -560,13 +641,13 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
               <span className={`text-[11px] font-medium ${subtleText}`}>
                 {t('directionBroadcastPresets')}
               </span>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-nowrap gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
                 {PRESET_TEMPLATES.map((preset) => (
                   <button
                     key={preset.id}
                     type="button"
                     onClick={() => applyPreset(preset)}
-                    className={`min-h-[36px] rounded-lg border px-2.5 text-[11px] font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
+                    className={`min-h-[40px] whitespace-nowrap shrink-0 rounded-lg border px-3 text-[11px] font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
                       isDark
                         ? 'border-white/12 bg-white/[0.04] text-slate-200 hover:bg-white/10'
                         : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
@@ -595,8 +676,13 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
 
             {/* Message */}
             <label className="block space-y-1">
-              <span className={`text-xs font-medium ${mutedText}`}>
-                {t('directionBroadcastFieldMessage')}
+              <span className="flex items-center justify-between text-xs">
+                <span className={`font-medium ${mutedText}`}>
+                  {t('directionBroadcastFieldMessage')}
+                </span>
+                <span className={`text-[11px] tabular-nums ${subtleText}`}>
+                  {message.length}/600
+                </span>
               </span>
               <textarea
                 rows={3}
@@ -609,12 +695,12 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
             </label>
 
             {/* Priority & Duration */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
               <div className="space-y-1">
                 <span className={`text-xs font-medium ${mutedText}`}>
                   {t('directionBroadcastFieldPriority')}
                 </span>
-                <div className="grid grid-cols-3 gap-1">
+                <div className="grid grid-cols-3 gap-1.5">
                   {(['urgent', 'normal', 'info'] as const).map((p) => {
                     const active = priority === p;
                     const meta = getPriorityMeta(p);
@@ -624,7 +710,7 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
                         type="button"
                         onClick={() => setPriority(p)}
                         aria-pressed={active}
-                        className={`min-h-[44px] rounded-xl border px-2 text-[11px] font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
+                        className={`min-h-[44px] whitespace-nowrap rounded-xl border px-2 text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
                           active
                             ? p === 'urgent'
                               ? 'border-red-500/60 bg-red-500/20 text-red-400'
@@ -666,7 +752,7 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
               <span className={`text-xs font-medium ${mutedText}`}>
                 {t('directionBroadcastFieldTarget')}
               </span>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-nowrap gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
                 {(
                   [
                     { id: 'all', label: t('directionBroadcastTargetAll') },
@@ -686,7 +772,7 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
                         setFormError(null);
                       }}
                       aria-pressed={active}
-                      className={`min-h-[40px] rounded-xl border px-3 text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
+                      className={`min-h-[44px] whitespace-nowrap shrink-0 rounded-xl border px-3 text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
                         active
                           ? 'border-[#0b3a8f] bg-[#0b3a8f] text-white'
                           : isDark
@@ -746,18 +832,27 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
                       value={communeSearch}
                       onChange={(e) => setCommuneSearch(e.target.value)}
                       placeholder={t('directionBroadcastSearchCommunes')}
-                      className={`${inputClass} min-h-[42px] ps-9 text-xs`}
+                      className={`${inputClass} min-h-[44px] ps-9 text-sm sm:text-xs`}
                     />
                   </div>
                   {selectedCommunes.length > 0 ? (
-                    <p className={`text-[11px] font-medium tabular-nums ${isDark ? 'text-[#7aa7ff]' : 'text-[#0b3a8f]'}`}>
-                      {selectedCommunes.length} {t('directionBroadcastSelectedCount')} :{' '}
-                      {selectedCommunes.slice(0, 4).map((c) => c.commune).join(', ')}
-                      {selectedCommunes.length > 4 ? ` +${selectedCommunes.length - 4}` : ''}
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className={`text-[11px] font-medium tabular-nums ${isDark ? 'text-[#7aa7ff]' : 'text-[#0b3a8f]'}`}>
+                        {selectedCommunes.length} {t('directionBroadcastSelectedCount')} :{' '}
+                        {selectedCommunes.slice(0, 4).map((c) => c.commune).join(', ')}
+                        {selectedCommunes.length > 4 ? ` +${selectedCommunes.length - 4}` : ''}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCommunes([])}
+                        className={`min-h-[32px] whitespace-nowrap shrink-0 text-[11px] font-semibold underline-offset-2 hover:underline cursor-pointer ${mutedText}`}
+                      >
+                        {isAr ? 'مسح الكل' : 'Tout effacer'}
+                      </button>
+                    </div>
                   ) : null}
                   <div
-                    className={`max-h-48 overflow-y-auto rounded-xl border divide-y ${dividerClass} ${
+                    className={`max-h-52 sm:max-h-60 overflow-y-auto rounded-xl border divide-y ${dividerClass} ${
                       isDark ? 'bg-[#07111f]/60' : 'bg-slate-50/70'
                     }`}
                   >
@@ -812,13 +907,22 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
                       value={scooterSearch}
                       onChange={(e) => setScooterSearch(e.target.value)}
                       placeholder={t('directionBroadcastSearchScooters')}
-                      className={`${inputClass} min-h-[42px] ps-9 text-xs`}
+                      className={`${inputClass} min-h-[44px] ps-9 text-sm sm:text-xs`}
                     />
                   </div>
                   {selectedUserIds.length > 0 ? (
-                    <p className={`text-[11px] font-medium tabular-nums ${isDark ? 'text-[#7aa7ff]' : 'text-[#0b3a8f]'}`}>
-                      {selectedUserIds.length} {t('directionBroadcastSelectedCount')}
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className={`text-[11px] font-medium tabular-nums ${isDark ? 'text-[#7aa7ff]' : 'text-[#0b3a8f]'}`}>
+                        {selectedUserIds.length} {t('directionBroadcastSelectedCount')}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedUserIds([])}
+                        className={`min-h-[32px] whitespace-nowrap shrink-0 text-[11px] font-semibold underline-offset-2 hover:underline cursor-pointer ${mutedText}`}
+                      >
+                        {isAr ? 'مسح الكل' : 'Tout effacer'}
+                      </button>
+                    </div>
                   ) : null}
                   {scooterUnits.length === 0 ? (
                     <p className={`py-2 text-xs ${subtleText}`}>
@@ -826,7 +930,7 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
                     </p>
                   ) : (
                     <div
-                      className={`max-h-48 overflow-y-auto rounded-xl border divide-y ${dividerClass} ${
+                      className={`max-h-52 sm:max-h-60 overflow-y-auto rounded-xl border divide-y ${dividerClass} ${
                         isDark ? 'bg-[#07111f]/60' : 'bg-slate-50/70'
                       }`}
                     >
@@ -875,8 +979,12 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
             ) : null}
 
             {feedbackOk ? (
-              <p role="status" className={`inline-flex items-center gap-1.5 text-xs font-medium ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
-                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+              <p
+                role="status"
+                aria-live="polite"
+                className={`inline-flex items-center gap-1.5 text-xs font-medium ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}
+              >
+                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                 {feedbackOk}
               </p>
             ) : null}
@@ -893,14 +1001,52 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
         </section>
 
         {/* Broadcasts History */}
-        <section className={`${cardClass} overflow-hidden lg:col-span-7`}>
-          <div className={`flex items-center justify-between border-b px-4 py-3.5 sm:px-5 ${dividerClass}`}>
-            <h3 className={`text-sm font-bold ${primaryText}`}>
+        <section
+          className={`${cardClass} overflow-hidden lg:col-span-7 ${
+            mobilePane === 'history' ? 'block' : 'hidden lg:block'
+          }`}
+        >
+          <div className={`flex flex-col gap-2.5 border-b px-4 py-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5 ${dividerClass}`}>
+            <h3 className={`text-sm font-bold whitespace-nowrap ${primaryText}`}>
               {t('directionBroadcastHistoryTitle')}{' '}
               <span className={`font-medium tabular-nums ${subtleText}`}>
-                ({broadcasts.length})
+                ({filteredBroadcasts.length})
               </span>
             </h3>
+            {broadcasts.length > 0 ? (
+              <div
+                role="group"
+                aria-label={t('directionBroadcastHistoryTitle')}
+                className={`flex flex-nowrap items-center gap-1 overflow-x-auto rounded-xl border p-0.5 ${
+                  isDark ? 'border-white/10 bg-[#07111f]/70' : 'border-slate-200 bg-slate-50'
+                }`}
+              >
+                {(
+                  [
+                    { id: 'all' as const, label: isAr ? 'الكل' : 'Tous', count: historyCounts.all },
+                    { id: 'active' as const, label: t('directionBroadcastActive'), count: historyCounts.active },
+                    { id: 'inactive' as const, label: t('directionBroadcastInactive'), count: historyCounts.inactive },
+                    { id: 'expired' as const, label: t('directionBroadcastExpired'), count: historyCounts.expired },
+                  ]
+                ).map((opt) => {
+                  const active = historyFilter === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setHistoryFilter(opt.id)}
+                      aria-pressed={active}
+                      className={`inline-flex min-h-[34px] whitespace-nowrap shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
+                        active ? 'bg-[#0b3a8f] text-white' : mutedText
+                      }`}
+                    >
+                      <span>{opt.label}</span>
+                      <span className="tabular-nums opacity-80">{opt.count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
           </div>
 
           {loading && broadcasts.length === 0 ? (
@@ -935,13 +1081,26 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
                 {t('directionBroadcastHistoryEmpty')}
               </p>
             </div>
+          ) : filteredBroadcasts.length === 0 ? (
+            <div className="p-8 text-center space-y-3">
+              <p className={`text-sm ${mutedText}`}>
+                {isAr ? 'لا توجد رسائل مطابقة لهذا الفلتر.' : 'Aucune diffusion pour ce filtre.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => setHistoryFilter('all')}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#0b3a8f] px-4 text-xs font-semibold text-white cursor-pointer"
+              >
+                {isAr ? 'عرض الكل' : 'Voir tout'}
+              </button>
+            </div>
           ) : (
             <ul className={`divide-y ${dividerClass}`}>
-              {broadcasts.map((item) => {
+              {filteredBroadcasts.map((item) => {
                 const pMeta = getPriorityMeta(item.priority);
                 const PIcon = pMeta.Icon;
                 const isExpired =
-                  item.expiresAt !== null && Date.parse(item.expiresAt) <= Date.now();
+                  item.expiresAt !== null && Date.parse(item.expiresAt) <= nowMs;
                 const summary = item.receiptSummary;
                 const total = summary?.totalTargets ?? 0;
                 const received = summary?.receivedCount ?? 0;
@@ -950,7 +1109,7 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
                 const isBusy = busyId === item.id;
 
                 return (
-                  <li key={item.id} className="p-4 sm:px-5 space-y-3">
+                  <li key={item.id} style={CONTENT_VISIBILITY_ITEM_STYLE} className="p-4 sm:px-5 space-y-3">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -977,7 +1136,7 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
                       </div>
 
                       <span
-                        className={`shrink-0 text-[11px] font-semibold ${
+                        className={`whitespace-nowrap shrink-0 text-[11px] font-semibold ${
                           isExpired
                             ? subtleText
                             : item.active
@@ -1033,13 +1192,13 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
                       <button
                         type="button"
                         onClick={() => void openReceipts(item)}
-                        className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold cursor-pointer ${
+                        className={`inline-flex min-h-[44px] whitespace-nowrap shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold cursor-pointer ${
                           isDark
                             ? 'border-white/12 bg-white/[0.04] text-slate-200 hover:bg-white/10'
                             : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
                         }`}
                       >
-                        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                        <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         {t('directionBroadcastViewReceipts')}
                       </button>
 
@@ -1047,16 +1206,16 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
                         type="button"
                         disabled={!online || isBusy}
                         onClick={() => void handleToggleActive(item)}
-                        className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold disabled:opacity-45 cursor-pointer ${
+                        className={`inline-flex min-h-[44px] whitespace-nowrap shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold disabled:opacity-45 cursor-pointer ${
                           isDark
                             ? 'border-white/12 bg-white/[0.04] text-slate-200 hover:bg-white/10'
                             : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
                         }`}
                       >
                         {item.active ? (
-                          <PauseCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                          <PauseCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         ) : (
-                          <PlayCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                          <PlayCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         )}
                         {item.active
                           ? t('directionBroadcastDeactivate')
@@ -1064,19 +1223,19 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
                       </button>
 
                       {confirmDeleteId === item.id ? (
-                        <div className="inline-flex items-center gap-1.5">
+                        <div className="inline-flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
                             disabled={!online || isBusy}
                             onClick={() => void handleDelete(item.id)}
-                            className="inline-flex min-h-[40px] items-center gap-1 rounded-xl bg-red-600 px-3 text-xs font-semibold text-white cursor-pointer"
+                            className="inline-flex min-h-[44px] whitespace-nowrap shrink-0 items-center gap-1 rounded-xl bg-red-600 px-3 text-xs font-semibold text-white cursor-pointer"
                           >
                             {t('directionBroadcastDeleteConfirm')}
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteId(null)}
-                            className={`inline-flex min-h-[40px] items-center rounded-xl px-2.5 text-xs font-semibold cursor-pointer ${mutedText}`}
+                            className={`inline-flex min-h-[44px] whitespace-nowrap shrink-0 items-center rounded-xl px-2.5 text-xs font-semibold cursor-pointer ${mutedText}`}
                           >
                             {t('directionBroadcastCancel')}
                           </button>
@@ -1086,13 +1245,13 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
                           type="button"
                           disabled={!online || isBusy}
                           onClick={() => setConfirmDeleteId(item.id)}
-                          className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold disabled:opacity-45 cursor-pointer ${
+                          className={`inline-flex min-h-[44px] whitespace-nowrap shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold disabled:opacity-45 cursor-pointer ${
                             isDark
                               ? 'border-red-400/25 bg-red-500/10 text-red-300 hover:bg-red-500/20'
                               : 'border-red-200 bg-red-50 text-red-700 hover:bg-red-100'
                           }`}
                         >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                           {t('directionBroadcastDelete')}
                         </button>
                       )}
@@ -1111,15 +1270,24 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
           role="dialog"
           aria-modal="true"
           aria-labelledby="dir-bc-confirm-title"
-          className="fixed inset-0 z-[700] flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !sending) setConfirmOpen(false);
+          }}
+          className="fixed inset-0 z-[700] flex items-end justify-center bg-slate-950/70 sm:items-center sm:p-4 backdrop-blur-sm"
         >
           <div
-            className={`w-full max-w-md rounded-2xl border p-5 space-y-4 ${
+            className={`w-full max-w-md rounded-t-3xl border px-5 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4 sm:rounded-2xl sm:p-5 ${
               isDark
                 ? 'border-white/15 bg-[#0b192d] text-slate-50 shadow-2xl'
                 : 'border-slate-200 bg-white text-slate-950 shadow-2xl'
             }`}
           >
+            <span
+              className={`mx-auto block h-1 w-10 rounded-full sm:hidden ${
+                isDark ? 'bg-white/25' : 'bg-slate-300'
+              }`}
+              aria-hidden="true"
+            />
             <div className="space-y-1">
               <h3 id="dir-bc-confirm-title" className="text-base font-bold">
                 {t('directionBroadcastConfirmTitle')}
@@ -1131,7 +1299,7 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
 
             <div className={`space-y-2 border-y py-3 text-xs ${dividerClass}`}>
               <p className={`font-bold ${primaryText}`}>{title.trim()}</p>
-              <p className={`leading-relaxed ${mutedText}`}>{message.trim()}</p>
+              <p className={`leading-relaxed break-words ${mutedText}`}>{message.trim()}</p>
               <p className={`tabular-nums ${subtleText}`}>
                 {getPriorityMeta(priority).label} · {targetSummaryText}
                 {estimatedRecipients !== null ? ` (${estimatedRecipients})` : ''}
@@ -1143,7 +1311,7 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
                 type="button"
                 disabled={sending}
                 onClick={() => setConfirmOpen(false)}
-                className={`min-h-[48px] flex-1 rounded-xl border text-sm font-semibold cursor-pointer ${
+                className={`min-h-[48px] flex-1 whitespace-nowrap rounded-xl border px-3 text-sm font-semibold cursor-pointer ${
                   isDark
                     ? 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
                     : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
@@ -1155,9 +1323,9 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
                 type="button"
                 disabled={sending}
                 onClick={() => void handleConfirmSend()}
-                className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#0b3a8f] text-sm font-semibold text-white hover:bg-[#134cb5] disabled:opacity-50 cursor-pointer"
+                className="inline-flex min-h-[48px] flex-1 whitespace-nowrap items-center justify-center gap-2 rounded-xl bg-[#0b3a8f] px-3 text-sm font-semibold text-white hover:bg-[#134cb5] disabled:opacity-50 cursor-pointer"
               >
-                <Send className="h-4 w-4" aria-hidden="true" />
+                <Send className="h-4 w-4 shrink-0" aria-hidden="true" />
                 {sending
                   ? t('directionBroadcastSending')
                   : t('directionBroadcastConfirmSend')}
@@ -1173,15 +1341,24 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
           role="dialog"
           aria-modal="true"
           aria-labelledby="dir-bc-receipts-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setReceiptsFor(null);
+          }}
           className="fixed inset-0 z-[700] flex items-end justify-center bg-slate-950/70 sm:items-center sm:p-4 backdrop-blur-sm"
         >
           <div
-            className={`flex max-h-[82dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border sm:rounded-2xl ${
+            className={`flex max-h-[85dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border sm:rounded-2xl ${
               isDark
                 ? 'border-white/15 bg-[#0b192d] text-slate-50 shadow-2xl'
                 : 'border-slate-200 bg-white text-slate-950 shadow-2xl'
             }`}
           >
+            <span
+              className={`mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full sm:hidden ${
+                isDark ? 'bg-white/25' : 'bg-slate-300'
+              }`}
+              aria-hidden="true"
+            />
             <div className={`flex items-start justify-between gap-3 border-b p-4 ${dividerClass}`}>
               <div className="min-w-0 space-y-0.5">
                 <h3 id="dir-bc-receipts-title" className="text-sm font-bold">
@@ -1200,7 +1377,7 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
                 type="button"
                 onClick={() => setReceiptsFor(null)}
                 aria-label={t('directionBroadcastClose')}
-                className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl cursor-pointer ${
+                className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl cursor-pointer ${
                   isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
                 }`}
               >
@@ -1208,7 +1385,7 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto">
+            <div className="flex-1 overflow-y-auto pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
               {receiptsLoading ? (
                 <p className={`p-6 text-center text-xs ${subtleText}`}>
                   {t('directionBroadcastReceiptsLoading')}
@@ -1280,4 +1457,4 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
       ) : null}
     </div>
   );
-};
+});

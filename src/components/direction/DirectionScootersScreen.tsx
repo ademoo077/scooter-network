@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -32,6 +32,7 @@ import { api, type ScooterLeaderboardItem } from '../../utils/api';
 import { useI18n } from '../../i18n';
 import { OsMap, type OsMapHandle, type OsMapMarker, type OsmTileLayer } from '../OsMap';
 import { ScooterLogo } from '../ScooterLogo';
+import { CONTENT_VISIBILITY_ITEM_STYLE, formatShortTime } from './directionHelpers';
 
 interface DirectionScootersScreenProps {
   isDark: boolean;
@@ -59,24 +60,26 @@ function getTodayIsoDate(): string {
   return `${y}-${m}-${d}`;
 }
 
-export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> = ({
-  isDark,
-  telemetry,
-  leaderboard,
-  loading,
-  error,
-  onRetry,
-}) => {
-  const { t, lang, dir } = useI18n();
-  const isAr = lang === 'ar';
-  const mapRef = useRef<OsMapHandle | null>(null);
-  const initialFitDoneRef = useRef(false);
+export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> =
+  React.memo(function DirectionScootersScreen({
+    isDark,
+    telemetry,
+    leaderboard,
+    loading,
+    error,
+    onRetry,
+  }) {
+    const { t, lang, dir } = useI18n();
+    const isAr = lang === 'ar';
+    const mapRef = useRef<OsMapHandle | null>(null);
+    const initialFitDoneRef = useRef(false);
 
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [tileLayer, setTileLayer] = useState<OsmTileLayer>(isDark ? 'hybrid' : 'plan');
-  const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
-  const [sheetSnap, setSheetSnap] = useState<SheetSnap>('mid');
+    const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+    const [searchQuery, setSearchQuery] = useState('');
+    const deferredSearch = useDeferredValue(searchQuery);
+    const [tileLayer, setTileLayer] = useState<OsmTileLayer>(isDark ? 'hybrid' : 'plan');
+    const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
+    const [sheetSnap, setSheetSnap] = useState<SheetSnap>('mid');
 
   // Track loading state per selected scooter
   const [trackData, setTrackData] = useState<ScooterGpsTrackResponse | null>(null);
@@ -97,7 +100,7 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> = (
   }, [leaderboard]);
 
   const filteredUnits = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return [...units]
       .filter((u) => {
         if (statusFilter === 'online') {
@@ -128,7 +131,7 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> = (
         if (diff !== 0) return diff;
         return a.fullName.localeCompare(b.fullName);
       });
-  }, [units, statusFilter, searchQuery]);
+  }, [units, statusFilter, deferredSearch]);
 
   const selectedUnit = useMemo(() => {
     if (selectedUserId === null) return null;
@@ -292,15 +295,7 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> = (
     }
   };
 
-  const formatTime = (iso?: string | null) => {
-    if (!iso) return '—';
-    const ms = Date.parse(iso);
-    if (!Number.isFinite(ms)) return '—';
-    return new Intl.DateTimeFormat(isAr ? 'ar-DZ' : 'fr-FR', {
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date(ms));
-  };
+  const formatTime = (iso?: string | null) => formatShortTime(iso, isAr);
 
   const formatDuration = (minutes: number) => {
     if (!Number.isFinite(minutes) || minutes <= 0) return '—';
@@ -389,12 +384,12 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> = (
     : 0;
 
   const glassPanel = isDark
-    ? 'bg-[#081528]/92 text-slate-50 border-white/12 ring-1 ring-inset ring-white/[0.06] shadow-[0_20px_50px_-18px_rgba(0,0,0,0.75)] backdrop-blur-xl'
-    : 'bg-white/94 text-slate-950 border-slate-200/90 shadow-[0_18px_42px_-16px_rgba(15,23,42,0.22)] backdrop-blur-xl';
+    ? 'bg-[#081528]/95 text-slate-50 border-white/12 shadow-[0_18px_40px_-18px_rgba(0,0,0,0.75)] backdrop-blur-md'
+    : 'bg-white/96 text-slate-950 border-slate-200 shadow-[0_14px_34px_-16px_rgba(15,23,42,0.2)] backdrop-blur-md';
 
   const floatingBtn = isDark
-    ? 'bg-[#081528]/90 text-slate-100 border-white/15 hover:bg-[#0f2442] ring-1 ring-inset ring-white/[0.06] shadow-lg backdrop-blur-md'
-    : 'bg-white/94 text-slate-800 border-slate-200/90 hover:bg-slate-50 shadow-md backdrop-blur-md';
+    ? 'bg-[#081528]/92 text-slate-100 border-white/15 hover:bg-[#0f2442] shadow-md backdrop-blur-md'
+    : 'bg-white/95 text-slate-800 border-slate-200 hover:bg-slate-50 shadow-md backdrop-blur-md';
 
   const primaryText = isDark ? 'text-white' : 'text-slate-950';
   const mutedText = isDark ? 'text-slate-300' : 'text-slate-600';
@@ -470,7 +465,7 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> = (
                 setSelectedUserId(null);
                 setTrackData(null);
               }}
-              className={`inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold cursor-pointer ${
+              className={`inline-flex min-h-[44px] items-center gap-1.5 text-xs font-semibold cursor-pointer ${
                 isDark ? 'text-[#7aa7ff] hover:text-white' : 'text-[#0b3a8f] hover:text-slate-950'
               }`}
             >
@@ -515,7 +510,7 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> = (
             </div>
 
             {/* Action buttons */}
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2 sm:flex-nowrap">
               <button
                 type="button"
                 disabled={!selectedUnit.coordinates}
@@ -529,33 +524,33 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> = (
                     setSheetSnap('collapsed');
                   }
                 }}
-                className={`inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors motion-reduce:transition-none disabled:opacity-40 cursor-pointer ${
+                className={`inline-flex min-h-[44px] flex-1 whitespace-nowrap items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors motion-reduce:transition-none disabled:opacity-40 cursor-pointer ${
                   isDark
                     ? 'bg-[#0b3a8f] text-white hover:bg-[#134cb5]'
                     : 'bg-[#0b3a8f] text-white hover:bg-[#092f75]'
                 }`}
               >
-                <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
+                <Crosshair className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 {t('directionScootersCenterScooter')}
               </button>
               <button
                 type="button"
                 disabled={!trackData || trackData.points.length === 0}
                 onClick={handleFitTrack}
-                className={`inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors motion-reduce:transition-none disabled:opacity-40 cursor-pointer ${
+                className={`inline-flex min-h-[44px] flex-1 whitespace-nowrap items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors motion-reduce:transition-none disabled:opacity-40 cursor-pointer ${
                   isDark
                     ? 'border-white/15 bg-white/5 text-slate-100 hover:bg-white/10'
                     : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
                 }`}
               >
-                <Route className="h-3.5 w-3.5" aria-hidden="true" />
+                <Route className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 {t('directionScootersFitTrack')}
               </button>
             </div>
           </div>
 
           {/* Scrollable Body */}
-          <div className={`flex-1 overflow-y-auto divide-y ${dividerClass}`}>
+          <div className={`flex-1 overflow-y-auto pb-[calc(1rem+env(safe-area-inset-bottom))] lg:pb-0 divide-y ${dividerClass}`}>
             {/* Telemetry metrics */}
             <div className="grid grid-cols-3 gap-3 px-4 py-3.5">
               <div className="space-y-0.5">
@@ -705,7 +700,7 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> = (
                 {t('directionScootersMissions')}
               </span>
               {selectedStats ? (
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                   <div>
                     <div className={`text-[11px] ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
                       {t('directionScootersTreated')}
@@ -794,7 +789,7 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> = (
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto">
+        <div className="flex-1 overflow-y-auto pb-[calc(1rem+env(safe-area-inset-bottom))] lg:pb-0">
           {filteredUnits.length === 0 ? (
             <p className={`p-6 text-center text-xs ${subtleText}`}>
               {t('directionScootersNoMatches')}
@@ -807,7 +802,7 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> = (
                 const BattIcon = battery.Icon;
                 const lb = leaderboardByUserId.get(unit.userId);
                 return (
-                  <li key={unit.userId}>
+                  <li key={unit.userId} style={CONTENT_VISIBILITY_ITEM_STYLE}>
                     <button
                       type="button"
                       onClick={() => handleSelectUnit(unit)}
@@ -872,7 +867,7 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> = (
   };
 
   return (
-    <div className="relative h-[calc(100dvh-4rem-60px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] min-h-[480px] w-full overflow-hidden">
+    <div className="relative h-[calc(100dvh-3.5rem-58px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] lg:h-[calc(100dvh-4rem)] min-h-[460px] w-full overflow-hidden">
       {/* Full-Screen Live Map */}
       <OsMap
         ref={mapRef}
@@ -888,10 +883,10 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> = (
         className="h-full w-full"
       />
 
-      {/* Top Floating HUD Strip (compact, glass, translucent) */}
-      <div className="pointer-events-none absolute inset-x-3 top-3 z-[500] flex items-start justify-between gap-2 lg:start-[420px] lg:end-4">
+      {/* Top Floating HUD Strip (compact, single-row, translucent) */}
+      <div className="pointer-events-none absolute inset-x-3 top-3 z-[500] flex items-center justify-between gap-2 lg:start-[420px] lg:end-4">
         <div
-          className={`pointer-events-auto flex flex-wrap items-center gap-1 rounded-2xl border p-1 ${floatingBtn}`}
+          className={`pointer-events-auto flex min-w-0 flex-nowrap items-center gap-1 overflow-x-auto rounded-2xl border p-1 ${floatingBtn}`}
           role="group"
           aria-label={t('directionNavScooters')}
         >
@@ -925,7 +920,7 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> = (
                 type="button"
                 onClick={() => setStatusFilter(item.id)}
                 aria-pressed={active}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
+                className={`inline-flex min-h-[38px] whitespace-nowrap shrink-0 items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
                   active
                     ? 'bg-[#0b3a8f] text-white shadow-sm'
                     : isDark
@@ -933,7 +928,7 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> = (
                       : 'text-slate-700 hover:bg-slate-100'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span className="hidden sm:inline">{item.label}</span>
                 <span className="tabular-nums">{item.count}</span>
               </button>
@@ -1039,7 +1034,7 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> = (
                   ? t('directionScootersCollapsePanel')
                   : t('directionScootersExpandPanel')
               }
-              className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl cursor-pointer ${
+              className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl cursor-pointer ${
                 isDark ? 'bg-white/8 text-slate-200' : 'bg-slate-100 text-slate-700'
               }`}
             >
@@ -1056,4 +1051,4 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> = (
       </section>
     </div>
   );
-};
+});

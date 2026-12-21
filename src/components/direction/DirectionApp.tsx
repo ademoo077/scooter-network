@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Compass,
@@ -26,17 +26,34 @@ import {
   saveDirectionCache,
 } from '../../utils/offlineCache';
 import { WilayaLogo } from '../WilayaLogo';
+import { formatShortTime } from './directionHelpers';
 import {
   DirectionOverviewScreen,
   type DirectionStatsSummary,
 } from './DirectionOverviewScreen';
-import { DirectionBroadcastScreen } from './DirectionBroadcastScreen';
-import { DirectionMoreScreen } from './DirectionMoreScreen';
-import { DirectionScootersScreen } from './DirectionScootersScreen';
-import {
-  DirectionTerritoryScreen,
-  type DirectionCoveragePayload,
-} from './DirectionTerritoryScreen';
+import type { DirectionCoveragePayload } from './DirectionTerritoryScreen';
+
+const loadTerritoryScreen = () =>
+  import('./DirectionTerritoryScreen').then((m) => ({
+    default: m.DirectionTerritoryScreen,
+  }));
+const loadScootersScreen = () =>
+  import('./DirectionScootersScreen').then((m) => ({
+    default: m.DirectionScootersScreen,
+  }));
+const loadBroadcastScreen = () =>
+  import('./DirectionBroadcastScreen').then((m) => ({
+    default: m.DirectionBroadcastScreen,
+  }));
+const loadMoreScreen = () =>
+  import('./DirectionMoreScreen').then((m) => ({
+    default: m.DirectionMoreScreen,
+  }));
+
+const DirectionTerritoryScreen = lazy(loadTerritoryScreen);
+const DirectionScootersScreen = lazy(loadScootersScreen);
+const DirectionBroadcastScreen = lazy(loadBroadcastScreen);
+const DirectionMoreScreen = lazy(loadMoreScreen);
 
 export type DirectionTab =
   | 'overview'
@@ -59,6 +76,55 @@ interface DirectionCachePayload {
   leaderboard?: ScooterLeaderboardItem[];
 }
 
+function prefetchTabChunk(tab: DirectionTab): void {
+  switch (tab) {
+    case 'territory':
+      void loadTerritoryScreen();
+      break;
+    case 'scooters':
+      void loadScootersScreen();
+      break;
+    case 'broadcast':
+      void loadBroadcastScreen();
+      break;
+    case 'more':
+      void loadMoreScreen();
+      break;
+    default:
+      break;
+  }
+}
+
+const TabSkeleton: React.FC<{ isDark: boolean; isMap?: boolean }> = ({
+  isDark,
+  isMap = false,
+}) => {
+  const pulse = isDark
+    ? 'bg-[#09182b] border border-white/[0.08]'
+    : 'bg-white border border-slate-200/90';
+
+  if (isMap) {
+    return (
+      <div
+        className={`h-[calc(100dvh-3.5rem-58px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] lg:h-[calc(100dvh-4rem)] min-h-[460px] w-full animate-pulse motion-reduce:animate-none ${
+          isDark ? 'bg-[#081528]' : 'bg-slate-200/70'
+        }`}
+        aria-busy="true"
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-4" aria-busy="true">
+      <div className={`h-14 rounded-2xl animate-pulse motion-reduce:animate-none ${pulse}`} />
+      <div className="grid gap-4 lg:grid-cols-12">
+        <div className={`h-72 rounded-2xl lg:col-span-5 animate-pulse motion-reduce:animate-none ${pulse}`} />
+        <div className={`h-72 rounded-2xl lg:col-span-7 animate-pulse motion-reduce:animate-none ${pulse}`} />
+      </div>
+    </div>
+  );
+};
+
 export const DirectionApp: React.FC<DirectionAppProps> = ({
   darkMode,
   onToggleTheme,
@@ -66,18 +132,15 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
 }) => {
   const { user, logout } = useAuth();
   const { t, lang, toggleLang, dir } = useI18n();
+  const isAr = lang === 'ar';
   const online = useOnlineStatus();
 
   const [activeTab, setActiveTab] = useState<DirectionTab>('overview');
   const [period, setPeriod] = useState<'week' | 'all'>('week');
   const [anomalies, setAnomalies] = useState<AnomalyRecord[]>([]);
   const [stats, setStats] = useState<DirectionStatsSummary | null>(null);
-  const [telemetry, setTelemetry] = useState<ScooterTelemetrySnapshot | null>(
-    null
-  );
-  const [coverage, setCoverage] = useState<DirectionCoveragePayload | null>(
-    null
-  );
+  const [telemetry, setTelemetry] = useState<ScooterTelemetrySnapshot | null>(null);
+  const [coverage, setCoverage] = useState<DirectionCoveragePayload | null>(null);
   const [leaderboard, setLeaderboard] = useState<ScooterLeaderboardItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -92,6 +155,9 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
 
   const isPreview = user?.role === 'admin';
   const mountedRef = useRef(true);
+  const periodRef = useRef(period);
+  periodRef.current = period;
+  const hasInitialLoadedRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -100,7 +166,7 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
     };
   }, []);
 
-  // Load cached snapshot immediately so offline/slow opens show last real data
+  // Hydrate immediately from IndexedDB/local cache for instant first paint
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
@@ -134,7 +200,7 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
       try {
         const [anomRes, statsRes, telRes, covRes] = await Promise.all([
           api.listAnomalies(),
-          api.getStatsSummary(undefined, period),
+          api.getStatsSummary(undefined, periodRef.current),
           api.getScooterTelemetry().catch(() => null),
           api.getCoverage().catch(() => null),
         ]);
@@ -154,6 +220,7 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
         setLeaderboard(nextLeaderboard);
         if (telRes) setTelemetry(telRes);
         if (covRes) setCoverage(covRes);
+        hasInitialLoadedRef.current = true;
 
         const stamp = await saveDirectionCache<DirectionCachePayload>(
           user.id,
@@ -171,11 +238,7 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
         }
       } catch (err) {
         if (!mountedRef.current) return;
-        const message =
-          err instanceof Error
-            ? err.message
-            : t('directionErrorLoad');
-        setError(message);
+        setError(err instanceof Error ? err.message : t('directionErrorLoad'));
       } finally {
         if (mountedRef.current) {
           setLoading(false);
@@ -183,14 +246,78 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
         }
       }
     },
-    [user, period, t]
+    [user, t]
   );
 
+  // Initial full fetch (runs once per user)
   useEffect(() => {
     void fetchDirectionData(false);
   }, [fetchDirectionData]);
 
-  // Real WebSocket live subscription for fleet telemetry & anomaly updates
+  // Period change only refreshes lightweight stats summary — never wipes screen or re-downloads anomalies
+  const handlePeriodChange = useCallback(
+    async (next: 'week' | 'all') => {
+      setPeriod(next);
+      if (!user || !hasInitialLoadedRef.current) return;
+      try {
+        const statsRes = await api.getStatsSummary(undefined, next);
+        if (!mountedRef.current) return;
+        setStats({
+          period: statsRes.period,
+          week: statsRes.week,
+          overdueCount: statsRes.overdueCount,
+          pendingValidationCount: statsRes.pendingValidationCount,
+        });
+        if (Array.isArray(statsRes.scooterLeaderboard)) {
+          setLeaderboard(statsRes.scooterLeaderboard);
+        }
+      } catch {
+        // Keep current visible stats on transient error
+      }
+    },
+    [user]
+  );
+
+  const handleRefreshSilent = useCallback(() => {
+    void fetchDirectionData(true);
+  }, [fetchDirectionData]);
+
+  const handleRetry = useCallback(() => {
+    void fetchDirectionData(false);
+  }, [fetchDirectionData]);
+
+  const handleNavigateTab = useCallback((tab: DirectionTab) => {
+    setActiveTab(tab);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, []);
+
+  const handleLogout = useCallback(() => {
+    void logout();
+  }, [logout]);
+
+  // Idle prefetch of Territory & Fleet chunks after first paint for snappy navigation
+  useEffect(() => {
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    const prefetch = () => {
+      void loadTerritoryScreen();
+      void loadBroadcastScreen();
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(prefetch, { timeout: 2200 });
+      return () => {
+        if (typeof win.cancelIdleCallback === 'function') win.cancelIdleCallback(id);
+      };
+    }
+    const timer = window.setTimeout(prefetch, 1500);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // WebSocket live subscription for fleet telemetry & anomaly updates
   useEffect(() => {
     if (!user || !online) {
       setWsConnected(false);
@@ -240,12 +367,9 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
               typeof msg.payload.broadcastId === 'number' &&
               msg.payload.receiptSummary
             ) {
-              const broadcastId = msg.payload.broadcastId;
-              const receiptSummary = msg.payload
-                .receiptSummary as FleetBroadcastReceiptSummary;
               setReceiptUpdateEvent({
-                broadcastId,
-                receiptSummary,
+                broadcastId: msg.payload.broadcastId,
+                receiptSummary: msg.payload.receiptSummary as FleetBroadcastReceiptSummary,
                 seq: Date.now(),
               });
             } else if (
@@ -255,7 +379,7 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
               scheduleRefresh();
             }
           } catch {
-            // ignore malformed socket frame
+            // ignore malformed frame
           }
         };
       } catch {
@@ -280,67 +404,53 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
     };
   }, [user, online, fetchDirectionData]);
 
-  const formatTimestamp = (iso: string | null) => {
-    if (!iso) return t('directionNeverUpdated');
-    const ms = Date.parse(iso);
-    if (!Number.isFinite(ms)) return t('directionNeverUpdated');
-    return `${t('directionLastUpdated')} ${new Intl.DateTimeFormat(
-      lang === 'ar' ? 'ar-DZ' : 'fr-FR',
-      { hour: '2-digit', minute: '2-digit' }
-    ).format(new Date(ms))}`;
-  };
+  const timestampLabel = useMemo(() => {
+    if (!lastUpdatedAt) return t('directionNeverUpdated');
+    const time = formatShortTime(lastUpdatedAt, isAr);
+    return time === '—' ? t('directionNeverUpdated') : `${t('directionLastUpdated')} ${time}`;
+  }, [lastUpdatedAt, isAr, t]);
 
-  const navItems: Array<{
-    id: DirectionTab;
-    label: string;
-    icon: React.FC<{ className?: string }>;
-  }> = [
-    { id: 'overview', label: t('directionNavOverview'), icon: LayoutDashboard },
-    { id: 'territory', label: t('directionNavTerritory'), icon: Compass },
-    { id: 'scooters', label: t('directionNavScooters'), icon: MapIcon },
-    { id: 'broadcast', label: t('directionNavBroadcast'), icon: Megaphone },
-    { id: 'more', label: t('directionNavMore'), icon: Menu },
-  ];
+  const navItems = useMemo<
+    Array<{
+      id: DirectionTab;
+      label: string;
+      icon: React.FC<{ className?: string }>;
+    }>
+  >(
+    () => [
+      { id: 'overview', label: t('directionNavOverview'), icon: LayoutDashboard },
+      { id: 'territory', label: t('directionNavTerritory'), icon: Compass },
+      { id: 'scooters', label: t('directionNavScooters'), icon: MapIcon },
+      { id: 'broadcast', label: t('directionNavBroadcast'), icon: Megaphone },
+      { id: 'more', label: t('directionNavMore'), icon: Menu },
+    ],
+    [t]
+  );
 
   const shellBg = darkMode
-    ? 'bg-[#050d1a] text-slate-50'
-    : 'bg-[#f1f5fb] text-slate-950';
+    ? 'bg-[#050e1c] text-slate-50'
+    : 'bg-[#f4f7fc] text-slate-950';
 
   const headerBg = darkMode
-    ? 'border-white/10 bg-[#061121]/88 shadow-[0_8px_28px_-14px_rgba(0,0,0,0.65)] backdrop-blur-xl'
-    : 'border-slate-200/85 bg-white/88 shadow-[0_6px_24px_-14px_rgba(15,23,42,0.16)] backdrop-blur-xl';
+    ? 'border-white/[0.08] bg-[#061121]/92 backdrop-blur-md'
+    : 'border-slate-200/90 bg-white/95 backdrop-blur-md';
 
   const navBg = darkMode
-    ? 'border-white/10 bg-[#061121]/94 shadow-[0_-10px_32px_-16px_rgba(0,0,0,0.75)] backdrop-blur-xl'
-    : 'border-slate-200/85 bg-white/94 shadow-[0_-8px_24px_-14px_rgba(15,23,42,0.14)] backdrop-blur-xl';
+    ? 'border-white/[0.08] bg-[#061121]/96 backdrop-blur-md'
+    : 'border-slate-200/90 bg-white/96 backdrop-blur-md';
 
   const iconBtnClass = darkMode
-    ? 'inline-flex h-11 w-11 items-center justify-center rounded-xl text-slate-200 hover:bg-white/10 hover:text-white active:scale-95 transition-all motion-reduce:transition-none cursor-pointer'
-    : 'inline-flex h-11 w-11 items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100 hover:text-slate-950 active:scale-95 transition-all motion-reduce:transition-none cursor-pointer';
+    ? 'inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-200 hover:bg-white/10 hover:text-white active:scale-95 transition-colors duration-150 motion-reduce:transition-none cursor-pointer'
+    : 'inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100 hover:text-slate-950 active:scale-95 transition-colors duration-150 motion-reduce:transition-none cursor-pointer';
 
   const isMapTab = activeTab === 'scooters';
 
   return (
-    <div
-      dir={dir}
-      className={`min-h-dvh flex flex-col ${shellBg}`}
-      style={
-        darkMode
-          ? {
-              backgroundImage:
-                'radial-gradient(ellipse 85% 48% at 50% -10%, rgba(11,58,143,0.42), transparent 68%), radial-gradient(ellipse 55% 40% at 92% 95%, rgba(16,185,129,0.08), transparent 72%)',
-            }
-          : {
-              backgroundImage:
-                'radial-gradient(ellipse 85% 45% at 50% -10%, rgba(11,58,143,0.11), transparent 68%), radial-gradient(ellipse 55% 38% at 95% 98%, rgba(14,116,144,0.06), transparent 70%)',
-            }
-      }
-    >
-      {/* Compact Sticky Top Bar */}
-      <header
-        className={`sticky top-0 z-30 border-b pt-[env(safe-area-inset-top)] ${headerBg}`}
-      >
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-3 sm:px-5">
+    <div dir={dir} className={`min-h-dvh flex flex-col ${shellBg}`}>
+      {/* Responsive Sticky Top Bar: 3 clean zones on desktop (lg:), compact bar on mobile */}
+      <header className={`sticky top-0 z-30 border-b pt-[env(safe-area-inset-top)] ${headerBg}`}>
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-3 sm:px-5 lg:h-16 lg:gap-8 lg:px-6">
+          {/* Zone 1: Brand + Context */}
           <div className="flex min-w-0 items-center gap-2.5">
             {isPreview && onExitPreview ? (
               <button
@@ -359,12 +469,12 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
             <WilayaLogo size="sm" />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h1 className="truncate text-sm font-bold tracking-tight sm:text-base">
+                <h1 className="truncate whitespace-nowrap text-sm font-bold tracking-tight sm:text-base">
                   {t('directionTitle')}
                 </h1>
                 {isPreview ? (
                   <span
-                    className={`hidden text-[11px] font-medium sm:inline ${
+                    className={`hidden whitespace-nowrap text-[11px] font-medium sm:inline ${
                       darkMode ? 'text-[#7aa7ff]' : 'text-[#0b3a8f]'
                     }`}
                   >
@@ -373,51 +483,94 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
                 ) : null}
               </div>
               <p
-                className={`flex items-center gap-1.5 truncate text-[11px] ${
+                className={`flex items-center gap-1.5 truncate text-[11px] lg:hidden ${
                   darkMode ? 'text-slate-300' : 'text-slate-600'
                 }`}
               >
-                <span>{t('directionSubtitle')}</span>
-                <span aria-hidden="true">·</span>
-                <span
-                  className={`inline-flex items-center gap-1.5 ${
-                    wsConnected && online
-                      ? darkMode
-                        ? 'text-emerald-300'
-                        : 'text-emerald-700'
-                      : darkMode
-                        ? 'text-slate-400'
-                        : 'text-slate-500'
-                  }`}
-                >
-                  {wsConnected && online ? (
-                    <span className="relative flex h-2 w-2" aria-hidden="true">
-                      <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-70 animate-ping motion-reduce:animate-none" />
-                      <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
-                    </span>
-                  ) : (
-                    <WifiOff className="h-3 w-3" aria-hidden="true" />
-                  )}
-                  <span className="tabular-nums">
-                    {formatTimestamp(lastUpdatedAt)}
-                  </span>
-                </span>
+                {wsConnected && online ? (
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
+                ) : (
+                  <WifiOff className="h-3 w-3 shrink-0" aria-hidden="true" />
+                )}
+                <span className="truncate tabular-nums">{timestampLabel}</span>
               </p>
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-0.5">
+          {/* Zone 2: Desktop Single-Line Navigation Tabs */}
+          <nav
+            aria-label={t('directionTitle')}
+            className="hidden h-full items-center gap-1 lg:flex"
+          >
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleNavigateTab(item.id)}
+                  onMouseEnter={() => prefetchTabChunk(item.id)}
+                  onFocus={() => prefetchTabChunk(item.id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`relative inline-flex h-full items-center gap-2 whitespace-nowrap shrink-0 px-3.5 text-sm font-semibold transition-colors duration-150 motion-reduce:transition-none cursor-pointer ${
+                    active
+                      ? darkMode
+                        ? 'text-white'
+                        : 'text-[#0b3a8f]'
+                      : darkMode
+                        ? 'text-slate-400 hover:text-slate-100'
+                        : 'text-slate-600 hover:text-slate-950'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{item.label}</span>
+                  <span
+                    aria-hidden="true"
+                    className={`absolute inset-x-3 bottom-0 h-0.5 rounded-t-full transition-opacity duration-150 motion-reduce:transition-none ${
+                      active
+                        ? darkMode
+                          ? 'bg-[#7aa7ff] opacity-100'
+                          : 'bg-[#0b3a8f] opacity-100'
+                        : 'opacity-0'
+                    }`}
+                  />
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Zone 3: Live status (desktop) & quick controls */}
+          <div className="flex shrink-0 items-center gap-1">
+            <span
+              className={`hidden items-center gap-1.5 pe-2 text-[11px] font-medium tabular-nums xl:inline-flex ${
+                wsConnected && online
+                  ? darkMode
+                    ? 'text-emerald-300'
+                    : 'text-emerald-700'
+                  : darkMode
+                    ? 'text-slate-400'
+                    : 'text-slate-500'
+              }`}
+              title={timestampLabel}
+            >
+              {wsConnected && online ? (
+                <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
+              ) : (
+                <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span className="whitespace-nowrap">{timestampLabel}</span>
+            </span>
+
             <button
               type="button"
-              onClick={() => void fetchDirectionData(true)}
+              onClick={handleRefreshSilent}
               aria-label={t('directionRefresh')}
               title={t('directionRefresh')}
               className={iconBtnClass}
             >
               <RefreshCw
-                className={`h-5 w-5 ${
-                  refreshing ? 'animate-spin motion-reduce:animate-none' : ''
-                }`}
+                className={`h-4 w-4 ${refreshing ? 'animate-spin motion-reduce:animate-none' : ''}`}
                 aria-hidden="true"
               />
             </button>
@@ -438,20 +591,20 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
               className={iconBtnClass}
             >
               {darkMode ? (
-                <Sun className="h-5 w-5" aria-hidden="true" />
+                <Sun className="h-4 w-4" aria-hidden="true" />
               ) : (
-                <Moon className="h-5 w-5" aria-hidden="true" />
+                <Moon className="h-4 w-4" aria-hidden="true" />
               )}
             </button>
             {!isPreview ? (
               <button
                 type="button"
-                onClick={() => void logout()}
+                onClick={handleLogout}
                 aria-label={t('logout')}
                 title={t('logout')}
                 className={iconBtnClass}
               >
-                <LogOut className="h-5 w-5" aria-hidden="true" />
+                <LogOut className="h-4 w-4" aria-hidden="true" />
               </button>
             ) : null}
           </div>
@@ -462,13 +615,13 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
       {!online ? (
         <div
           role="status"
-          className={`border-b px-4 py-2 text-center text-xs font-medium ${
+          className={`border-b px-4 py-1.5 text-center text-xs font-medium ${
             darkMode
               ? 'border-amber-400/30 bg-amber-500/15 text-amber-200'
               : 'border-amber-300 bg-amber-50 text-amber-900'
           }`}
         >
-          {t('directionOfflineBanner')} · {formatTimestamp(lastUpdatedAt)}
+          {t('directionOfflineBanner')} · {timestampLabel}
         </div>
       ) : null}
 
@@ -476,69 +629,71 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
       <main
         className={
           isMapTab
-            ? 'w-full flex-1 pb-[calc(60px+env(safe-area-inset-bottom))]'
-            : 'mx-auto w-full max-w-6xl flex-1 px-4 py-5 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6'
+            ? 'w-full flex-1 pb-[calc(58px+env(safe-area-inset-bottom))] lg:pb-0'
+            : 'mx-auto w-full max-w-7xl flex-1 px-3.5 py-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:px-5 sm:py-5 lg:px-6 lg:py-6 lg:pb-8'
         }
       >
-        {activeTab === 'overview' ? (
-          <DirectionOverviewScreen
-            isDark={darkMode}
-            period={period}
-            onPeriodChange={setPeriod}
-            anomalies={anomalies}
-            stats={stats}
-            telemetry={telemetry}
-            loading={loading}
-            error={error}
-            onRetry={() => void fetchDirectionData(false)}
-            onNavigateTab={(tab) => setActiveTab(tab)}
-          />
-        ) : activeTab === 'territory' ? (
-          <DirectionTerritoryScreen
-            isDark={darkMode}
-            anomalies={anomalies}
-            currentWeek={stats?.week ?? ''}
-            coverage={coverage}
-            loading={loading}
-            error={error}
-            onRetry={() => void fetchDirectionData(false)}
-          />
-        ) : activeTab === 'scooters' ? (
-          <DirectionScootersScreen
-            isDark={darkMode}
-            telemetry={telemetry}
-            leaderboard={leaderboard}
-            loading={loading}
-            error={error}
-            onRetry={() => void fetchDirectionData(false)}
-          />
-        ) : activeTab === 'broadcast' ? (
-          <DirectionBroadcastScreen
-            isDark={darkMode}
-            online={online}
-            telemetry={telemetry}
-            coverage={coverage}
-            receiptUpdateEvent={receiptUpdateEvent}
-          />
-        ) : (
-          <DirectionMoreScreen
-            isDark={darkMode}
-            online={online}
-            onToggleTheme={onToggleTheme}
-            anomalies={anomalies}
-            stats={stats}
-            telemetry={telemetry}
-            coverage={coverage}
-            lastUpdatedAt={lastUpdatedAt}
-            onExitPreview={isPreview ? onExitPreview : undefined}
-          />
-        )}
+        <Suspense fallback={<TabSkeleton isDark={darkMode} isMap={isMapTab} />}>
+          {activeTab === 'overview' ? (
+            <DirectionOverviewScreen
+              isDark={darkMode}
+              period={period}
+              onPeriodChange={handlePeriodChange}
+              anomalies={anomalies}
+              stats={stats}
+              telemetry={telemetry}
+              loading={loading}
+              error={error}
+              onRetry={handleRetry}
+              onNavigateTab={handleNavigateTab}
+            />
+          ) : activeTab === 'territory' ? (
+            <DirectionTerritoryScreen
+              isDark={darkMode}
+              anomalies={anomalies}
+              currentWeek={stats?.week ?? ''}
+              coverage={coverage}
+              loading={loading}
+              error={error}
+              onRetry={handleRetry}
+            />
+          ) : activeTab === 'scooters' ? (
+            <DirectionScootersScreen
+              isDark={darkMode}
+              telemetry={telemetry}
+              leaderboard={leaderboard}
+              loading={loading}
+              error={error}
+              onRetry={handleRetry}
+            />
+          ) : activeTab === 'broadcast' ? (
+            <DirectionBroadcastScreen
+              isDark={darkMode}
+              online={online}
+              telemetry={telemetry}
+              coverage={coverage}
+              receiptUpdateEvent={receiptUpdateEvent}
+            />
+          ) : (
+            <DirectionMoreScreen
+              isDark={darkMode}
+              online={online}
+              onToggleTheme={onToggleTheme}
+              anomalies={anomalies}
+              stats={stats}
+              telemetry={telemetry}
+              coverage={coverage}
+              lastUpdatedAt={lastUpdatedAt}
+              onExitPreview={isPreview ? onExitPreview : undefined}
+            />
+          )}
+        </Suspense>
       </main>
 
-      {/* Fixed Bottom Navigation (5 tabs, 48px+ touch targets, safe area) */}
+      {/* Mobile & Tablet Fixed Bottom Navigation (hidden on lg: desktop where top nav lives) */}
       <nav
         aria-label={t('directionTitle')}
-        className={`fixed inset-x-0 bottom-0 z-30 border-t pb-[env(safe-area-inset-bottom)] ${navBg}`}
+        className={`fixed inset-x-0 bottom-0 z-30 border-t pb-[env(safe-area-inset-bottom)] lg:hidden ${navBg}`}
       >
         <div className="mx-auto grid max-w-2xl grid-cols-5">
           {navItems.map((item) => {
@@ -548,9 +703,10 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => handleNavigateTab(item.id)}
+                onTouchStart={() => prefetchTabChunk(item.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`relative flex min-h-[60px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
+                className={`relative flex min-h-[58px] flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold transition-colors duration-150 motion-reduce:transition-none cursor-pointer sm:text-[11px] ${
                   active
                     ? darkMode
                       ? 'text-[#7aa7ff]'
@@ -562,7 +718,7 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
               >
                 <span
                   aria-hidden="true"
-                  className={`absolute top-0 h-0.5 rounded-full transition-all duration-200 motion-reduce:transition-none ${
+                  className={`absolute top-0 h-0.5 rounded-full transition-all duration-150 motion-reduce:transition-none ${
                     active
                       ? darkMode
                         ? 'w-8 bg-[#7aa7ff]'
@@ -570,18 +726,8 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
                       : 'w-0 bg-transparent'
                   }`}
                 />
-                <span
-                  className={`flex h-7 w-11 items-center justify-center rounded-xl transition-colors motion-reduce:transition-none ${
-                    active
-                      ? darkMode
-                        ? 'bg-[#0b3a8f]/35'
-                        : 'bg-[#0b3a8f]/10'
-                      : 'bg-transparent'
-                  }`}
-                >
-                  <Icon className="h-5 w-5" aria-hidden="true" />
-                </span>
-                <span className="truncate">{item.label}</span>
+                <Icon className="h-[20px] w-[20px]" aria-hidden="true" />
+                <span className="max-w-full truncate whitespace-nowrap">{item.label}</span>
               </button>
             );
           })}

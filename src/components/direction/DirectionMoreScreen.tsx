@@ -27,6 +27,11 @@ import { api } from '../../utils/api';
 import { exportElementToPdf } from '../../utils/pdfExport';
 import { PWAInstallButton } from '../PWAInstallButton';
 import { WilayaLogo } from '../WilayaLogo';
+import {
+  CONTENT_VISIBILITY_ITEM_STYLE,
+  formatShortDateTime,
+  getDirectionSurfaceClass,
+} from './directionHelpers';
 import type { DirectionStatsSummary } from './DirectionOverviewScreen';
 import type { DirectionCoveragePayload } from './DirectionTerritoryScreen';
 
@@ -42,28 +47,30 @@ interface DirectionMoreScreenProps {
   onExitPreview?: () => void;
 }
 
-export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = ({
-  isDark,
-  online,
-  onToggleTheme,
-  anomalies,
-  stats,
-  telemetry,
-  coverage,
-  lastUpdatedAt,
-  onExitPreview,
-}) => {
-  const { user, logout } = useAuth();
-  const { t, lang, toggleLang, dir } = useI18n();
-  const isAr = lang === 'ar';
+export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = React.memo(
+  function DirectionMoreScreen({
+    isDark,
+    online,
+    onToggleTheme,
+    anomalies,
+    stats,
+    telemetry,
+    coverage,
+    lastUpdatedAt,
+    onExitPreview,
+  }) {
+    const { user, logout } = useAuth();
+    const { t, lang, toggleLang, dir } = useI18n();
+    const isAr = lang === 'ar';
 
-  const reportRef = useRef<HTMLDivElement | null>(null);
-  const [reportPeriod, setReportPeriod] = useState<'week' | 'all'>('week');
-  const [exportingPdf, setExportingPdf] = useState(false);
-  const [pdfFeedback, setPdfFeedback] = useState<{
-    type: 'ok' | 'err';
-    text: string;
-  } | null>(null);
+    const reportRef = useRef<HTMLDivElement | null>(null);
+    const [reportPeriod, setReportPeriod] = useState<'week' | 'all'>('week');
+    const [exportingPdf, setExportingPdf] = useState(false);
+    const [mountPdfSheet, setMountPdfSheet] = useState(false);
+    const [pdfFeedback, setPdfFeedback] = useState<{
+      type: 'ok' | 'err';
+      text: string;
+    } | null>(null);
 
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -104,80 +111,108 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = ({
     return anomalies;
   }, [anomalies, reportPeriod, stats?.week]);
 
-  const reportMetrics = useMemo(() => {
-    let treated = 0;
-    let inProgress = 0;
-    let untreated = 0;
-    for (const a of scopedAnomalies) {
-      if (a.status === 'treated') treated += 1;
-      else if (a.status === 'in_progress') inProgress += 1;
-      else untreated += 1;
-    }
-    const reported = scopedAnomalies.length;
-    const rate = reported > 0 ? Math.round((treated / reported) * 100) : 0;
+    const coveredKeySet = useMemo(() => {
+      if (!coverage) return null;
+      const set = new Set<string>();
+      for (const c of coverage.coverage) {
+        if (c.assignedScooters.length > 0) {
+          set.add(`${c.circonscriptionId}::${c.commune}`);
+        }
+      }
+      return set;
+    }, [coverage]);
 
-    const caRows = CIRCONSCRIPTIONS.map((ca) => {
-      const items = scopedAnomalies.filter((a) => a.circonscription === ca.id);
-      const caTreated = items.filter((a) => a.status === 'treated').length;
-      const caProgress = items.filter((a) => a.status === 'in_progress').length;
-      const caOpen = items.length - caTreated;
-      const caRate = items.length > 0 ? Math.round((caTreated / items.length) * 100) : 0;
-      const covered = coverage
-        ? ca.communes.filter((com) =>
-            coverage.coverage.some(
-              (c) =>
-                c.circonscriptionId === ca.id &&
-                c.commune === com &&
-                c.assignedScooters.length > 0
-            )
-          ).length
-        : null;
-      return {
-        id: ca.id,
-        label: isAr ? ca.labelAr : ca.label,
-        reported: items.length,
-        treated: caTreated,
-        inProgress: caProgress,
-        open: caOpen,
-        rate: caRate,
-        covered,
-        totalCommunes: ca.communes.length,
-      };
-    }).sort((a, b) => {
-      if (a.reported > 0 && b.reported === 0) return -1;
-      if (b.reported > 0 && a.reported === 0) return 1;
-      return b.rate - a.rate;
-    });
+    const reportMetrics = useMemo(() => {
+      let treated = 0;
+      let inProgress = 0;
+      let untreated = 0;
+      const byCa = new Map<
+        string,
+        { reported: number; treated: number; inProgress: number }
+      >();
 
-    const criticalOpen = scopedAnomalies
-      .filter((a) => a.priority === 'critique' && a.status !== 'treated')
-      .slice(0, 8);
+      for (const a of scopedAnomalies) {
+        if (a.status === 'treated') treated += 1;
+        else if (a.status === 'in_progress') inProgress += 1;
+        else untreated += 1;
 
-    return { reported, treated, inProgress, untreated, rate, caRows, criticalOpen };
-  }, [scopedAnomalies, coverage, isAr]);
+        const caId = a.circonscription;
+        let bucket = byCa.get(caId);
+        if (!bucket) {
+          bucket = { reported: 0, treated: 0, inProgress: 0 };
+          byCa.set(caId, bucket);
+        }
+        bucket.reported += 1;
+        if (a.status === 'treated') bucket.treated += 1;
+        else if (a.status === 'in_progress') bucket.inProgress += 1;
+      }
 
-  const handleExportPdf = async () => {
-    if (!reportRef.current) return;
-    setExportingPdf(true);
-    setPdfFeedback(null);
-    try {
-      const stamp = new Date().toISOString().slice(0, 10);
-      const suffix = reportPeriod === 'week' && stats?.week ? stats.week : 'global';
-      await exportElementToPdf(reportRef.current, {
-        filename: `rapport-direction-wilaya-${suffix}-${stamp}.pdf`,
-        paperFormat: 'a4',
-        backgroundColor: '#ffffff',
+      const reported = scopedAnomalies.length;
+      const rate = reported > 0 ? Math.round((treated / reported) * 100) : 0;
+
+      const caRows = CIRCONSCRIPTIONS.map((ca) => {
+        const b = byCa.get(ca.id) ?? { reported: 0, treated: 0, inProgress: 0 };
+        const caOpen = b.reported - b.treated;
+        const caRate = b.reported > 0 ? Math.round((b.treated / b.reported) * 100) : 0;
+        let covered: number | null = null;
+        if (coveredKeySet) {
+          covered = 0;
+          for (const com of ca.communes) {
+            if (coveredKeySet.has(`${ca.id}::${com}`)) covered += 1;
+          }
+        }
+        return {
+          id: ca.id,
+          label: isAr ? ca.labelAr : ca.label,
+          reported: b.reported,
+          treated: b.treated,
+          inProgress: b.inProgress,
+          open: caOpen,
+          rate: caRate,
+          covered,
+          totalCommunes: ca.communes.length,
+        };
+      }).sort((a, b) => {
+        if (a.reported > 0 && b.reported === 0) return -1;
+        if (b.reported > 0 && a.reported === 0) return 1;
+        return b.rate - a.rate;
       });
-      setPdfFeedback({ type: 'ok', text: t('directionMoreReportOk') });
-    } catch (err) {
-      setPdfFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : t('directionMoreReportErr'),
-      });
-    } finally {
-      setExportingPdf(false);
-    }
-  };
+
+      const criticalOpen = scopedAnomalies
+        .filter((a) => a.priority === 'critique' && a.status !== 'treated')
+        .slice(0, 8);
+
+      return { reported, treated, inProgress, untreated, rate, caRows, criticalOpen };
+    }, [scopedAnomalies, coveredKeySet, isAr]);
+
+    const handleExportPdf = async () => {
+      setExportingPdf(true);
+      setMountPdfSheet(true);
+      setPdfFeedback(null);
+      try {
+        // Wait for React to commit the offscreen printable report node
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        );
+        if (!reportRef.current) return;
+        const stamp = new Date().toISOString().slice(0, 10);
+        const suffix = reportPeriod === 'week' && stats?.week ? stats.week : 'global';
+        await exportElementToPdf(reportRef.current, {
+          filename: `rapport-direction-wilaya-${suffix}-${stamp}.pdf`,
+          paperFormat: 'a4',
+          backgroundColor: '#ffffff',
+        });
+        setPdfFeedback({ type: 'ok', text: t('directionMoreReportOk') });
+      } catch (err) {
+        setPdfFeedback({
+          type: 'err',
+          text: err instanceof Error ? err.message : t('directionMoreReportErr'),
+        });
+      } finally {
+        setExportingPdf(false);
+        setMountPdfSheet(false);
+      }
+    };
 
   const handleMarkRead = async (id: number) => {
     try {
@@ -219,21 +254,9 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = ({
     }
   };
 
-  const formatDateTime = (iso?: string | null) => {
-    if (!iso) return '—';
-    const ms = Date.parse(iso);
-    if (!Number.isFinite(ms)) return '—';
-    return new Intl.DateTimeFormat(isAr ? 'ar-DZ' : 'fr-FR', {
-      day: '2-digit',
-      month: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date(ms));
-  };
+  const formatDateTime = (iso?: string | null) => formatShortDateTime(iso, isAr);
 
-  const cardClass = isDark
-    ? 'rounded-2xl border border-white/10 bg-[#0b192d]/82 ring-1 ring-inset ring-white/[0.05] shadow-[0_14px_34px_-18px_rgba(0,0,0,0.65)] backdrop-blur-md'
-    : 'rounded-2xl border border-slate-200/85 bg-white/95 shadow-[0_8px_26px_-14px_rgba(15,23,42,0.12)] backdrop-blur-md';
+  const cardClass = getDirectionSurfaceClass(isDark);
 
   const primaryText = isDark ? 'text-white' : 'text-slate-950';
   const mutedText = isDark ? 'text-slate-300' : 'text-slate-600';
@@ -426,15 +449,15 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = ({
             </h3>
           </div>
 
-          <div className="flex items-center justify-between gap-3 px-5 py-3.5">
-            <span className={`inline-flex items-center gap-2.5 text-sm font-medium ${primaryText}`}>
-              <Globe className={`h-4 w-4 ${subtleText}`} aria-hidden="true" />
-              {t('directionMoreLanguage')}
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
+            <span className={`inline-flex min-w-0 items-center gap-2.5 text-sm font-medium ${primaryText}`}>
+              <Globe className={`h-4 w-4 shrink-0 ${subtleText}`} aria-hidden="true" />
+              <span className="truncate">{t('directionMoreLanguage')}</span>
             </span>
             <button
               type="button"
               onClick={toggleLang}
-              className={`min-h-[44px] rounded-xl border px-4 text-xs font-bold cursor-pointer ${
+              className={`min-h-[44px] whitespace-nowrap shrink-0 rounded-xl border px-4 text-xs font-bold cursor-pointer ${
                 isDark
                   ? 'border-white/15 bg-white/5 text-white hover:bg-white/10'
                   : 'border-slate-200 bg-slate-50 text-slate-900 hover:bg-slate-100'
@@ -444,19 +467,19 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center justify-between gap-3 px-5 py-3.5">
-            <span className={`inline-flex items-center gap-2.5 text-sm font-medium ${primaryText}`}>
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
+            <span className={`inline-flex min-w-0 items-center gap-2.5 text-sm font-medium ${primaryText}`}>
               {isDark ? (
-                <Moon className={`h-4 w-4 ${subtleText}`} aria-hidden="true" />
+                <Moon className={`h-4 w-4 shrink-0 ${subtleText}`} aria-hidden="true" />
               ) : (
-                <Sun className={`h-4 w-4 ${subtleText}`} aria-hidden="true" />
+                <Sun className={`h-4 w-4 shrink-0 ${subtleText}`} aria-hidden="true" />
               )}
-              {t('directionMoreTheme')}
+              <span className="truncate">{t('directionMoreTheme')}</span>
             </span>
             <button
               type="button"
               onClick={onToggleTheme}
-              className={`min-h-[44px] rounded-xl border px-4 text-xs font-bold cursor-pointer ${
+              className={`min-h-[44px] whitespace-nowrap shrink-0 rounded-xl border px-4 text-xs font-bold cursor-pointer ${
                 isDark
                   ? 'border-white/15 bg-white/5 text-white hover:bg-white/10'
                   : 'border-slate-200 bg-slate-50 text-slate-900 hover:bg-slate-100'
@@ -466,11 +489,13 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center justify-between gap-3 px-5 py-3.5">
-            <span className={`text-sm font-medium ${primaryText}`}>
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
+            <span className={`min-w-0 text-sm font-medium ${primaryText}`}>
               {t('directionMoreInstall')}
             </span>
-            <PWAInstallButton />
+            <div className="shrink-0">
+              <PWAInstallButton />
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
@@ -539,7 +564,7 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = ({
                 type="button"
                 onClick={() => setUnreadOnly(false)}
                 aria-pressed={!unreadOnly}
-                className={`min-h-[34px] rounded-lg px-2.5 text-[11px] font-semibold cursor-pointer ${
+                className={`min-h-[34px] whitespace-nowrap shrink-0 rounded-lg px-2.5 text-[11px] font-semibold cursor-pointer ${
                   !unreadOnly ? 'bg-[#0b3a8f] text-white' : mutedText
                 }`}
               >
@@ -549,7 +574,7 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = ({
                 type="button"
                 onClick={() => setUnreadOnly(true)}
                 aria-pressed={unreadOnly}
-                className={`min-h-[34px] rounded-lg px-2.5 text-[11px] font-semibold cursor-pointer ${
+                className={`min-h-[34px] whitespace-nowrap shrink-0 rounded-lg px-2.5 text-[11px] font-semibold cursor-pointer ${
                   unreadOnly ? 'bg-[#0b3a8f] text-white' : mutedText
                 }`}
               >
@@ -561,13 +586,13 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = ({
               <button
                 type="button"
                 onClick={() => void handleMarkAllRead()}
-                className={`inline-flex min-h-[36px] items-center gap-1 rounded-xl border px-2.5 text-[11px] font-semibold cursor-pointer ${
+                className={`inline-flex min-h-[40px] whitespace-nowrap shrink-0 items-center gap-1 rounded-xl border px-3 text-[11px] font-semibold cursor-pointer ${
                   isDark
                     ? 'border-white/12 bg-white/5 text-slate-200 hover:bg-white/10'
                     : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                 }`}
               >
-                <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                <CheckCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 {t('directionMoreNotifMarkAll')}
               </button>
             ) : null}
@@ -577,7 +602,7 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = ({
               disabled={!online}
               onClick={() => void loadNotifications()}
               aria-label={t('directionRefresh')}
-              className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border disabled:opacity-40 cursor-pointer ${
+              className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border disabled:opacity-40 cursor-pointer ${
                 isDark
                   ? 'border-white/12 bg-white/5 text-slate-200'
                   : 'border-slate-200 bg-white text-slate-700'
@@ -619,6 +644,7 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = ({
               return (
                 <li
                   key={n.id}
+                  style={CONTENT_VISIBILITY_ITEM_STYLE}
                   className={`flex items-start justify-between gap-3 px-5 py-3.5 ${
                     isUnread
                       ? isDark
@@ -656,7 +682,7 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = ({
                         onClick={() => void handleMarkRead(n.id)}
                         title={t('directionMoreNotifMarkRead')}
                         aria-label={t('directionMoreNotifMarkRead')}
-                        className={`inline-flex h-9 w-9 items-center justify-center rounded-xl cursor-pointer ${
+                        className={`inline-flex h-11 w-11 items-center justify-center rounded-xl cursor-pointer ${
                           isDark
                             ? 'text-[#7aa7ff] hover:bg-white/10'
                             : 'text-[#0b3a8f] hover:bg-slate-100'
@@ -670,7 +696,7 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = ({
                       onClick={() => void handleDeleteNotif(n.id)}
                       title={t('directionBroadcastDelete')}
                       aria-label={t('directionBroadcastDelete')}
-                      className={`inline-flex h-9 w-9 items-center justify-center rounded-xl cursor-pointer ${
+                      className={`inline-flex h-11 w-11 items-center justify-center rounded-xl cursor-pointer ${
                         isDark
                           ? 'text-slate-400 hover:bg-white/10 hover:text-red-300'
                           : 'text-slate-500 hover:bg-slate-100 hover:text-red-600'
@@ -686,7 +712,8 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = ({
         )}
       </section>
 
-      {/* Offscreen A4 White Printable Report — 100% explicit inline hex styles so .dark CSS overrides NEVER leak into the PDF */}
+      {/* Offscreen A4 White Printable Report — mounted only during PDF export to keep DOM light */}
+      {mountPdfSheet ? (
       <div
         aria-hidden="true"
         style={{
@@ -1005,6 +1032,7 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = ({
           </div>
         </div>
       </div>
+      ) : null}
     </div>
   );
-};
+});

@@ -1,0 +1,79 @@
+import type { CSSProperties } from 'react';
+import { CIRCONSCRIPTIONS } from '../../data/anomaliesData';
+import type { CirconscriptionId } from '../../types/anomaly';
+
+const dateFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function getFormatter(locale: string, key: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const cacheKey = `${locale}:${key}`;
+  let fmt = dateFormatters.get(cacheKey);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(locale, options);
+    dateFormatters.set(cacheKey, fmt);
+  }
+  return fmt;
+}
+
+export function formatShortDate(iso: string | null | undefined, isAr: boolean): string {
+  if (!iso) return '—';
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return '—';
+  return getFormatter(isAr ? 'ar-DZ' : 'fr-FR', 'short-date', {
+    day: '2-digit',
+    month: 'short',
+  }).format(new Date(ms));
+}
+
+export function formatShortTime(iso: string | null | undefined, isAr: boolean): string {
+  if (!iso) return '—';
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return '—';
+  return getFormatter(isAr ? 'ar-DZ' : 'fr-FR', 'short-time', {
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(ms));
+}
+
+export function formatShortDateTime(iso: string | null | undefined, isAr: boolean): string {
+  if (!iso) return '—';
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return '—';
+  return getFormatter(isAr ? 'ar-DZ' : 'fr-FR', 'short-dt', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(ms));
+}
+
+export const CIRCONSCRIPTION_BY_ID = new Map<
+  string,
+  (typeof CIRCONSCRIPTIONS)[number]
+>(CIRCONSCRIPTIONS.map((c) => [c.id, c]));
+
+export function getCirconscriptionLabel(
+  id: CirconscriptionId | string | null | undefined,
+  isAr: boolean
+): string {
+  if (!id) return '—';
+  const found = CIRCONSCRIPTION_BY_ID.get(id);
+  if (!found) return id;
+  return isAr ? found.labelAr : found.label;
+}
+
+export function getDirectionSurfaceClass(isDark: boolean): string {
+  return isDark
+    ? 'rounded-2xl border border-white/[0.08] bg-[#09182b] shadow-[0_8px_24px_-16px_rgba(0,0,0,0.6)]'
+    : 'rounded-2xl border border-slate-200/90 bg-white shadow-[0_4px_18px_-12px_rgba(11,58,143,0.12)]';
+}
+
+export function getDirectionInputClass(isDark: boolean): string {
+  return isDark
+    ? 'min-h-[44px] w-full rounded-xl border border-white/15 bg-[#061120] px-3.5 text-sm text-white placeholder:text-slate-400 focus:border-[#7aa7ff] focus:outline-none transition-colors duration-150'
+    : 'min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-950 placeholder:text-slate-400 focus:border-[#0b3a8f] focus:outline-none transition-colors duration-150';
+}
+
+export const CONTENT_VISIBILITY_ITEM_STYLE: CSSProperties = {
+  contentVisibility: 'auto',
+  containIntrinsicSize: '0 68px',
+};
