@@ -275,18 +275,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   return (
     <div className="flex min-h-dvh flex-col bg-canvas pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-ink">
-      <header className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-4 sm:px-6 sm:py-5">
-        <div className="flex min-w-0 items-center gap-2.5 text-xs font-bold tracking-[0.06em] text-primary sm:text-[13px]">
+      <header className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-3.5 py-2.5 sm:gap-4 sm:px-6 sm:py-5">
+        <div className="flex min-w-0 items-center gap-2 text-xs font-bold tracking-[0.06em] text-primary sm:gap-2.5 sm:text-[13px]">
           <WilayaLogo size="sm" />
           <span className="truncate whitespace-nowrap">{t('loginBrand')}</span>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <PWAInstallButton compactOnMobile />
           <button
             type="button"
             onClick={toggleLang}
             aria-label={t('loginLangAria')}
-            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] border border-line bg-surface px-3 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-canvas-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright cursor-pointer"
+            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] border border-line bg-surface px-2.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-canvas-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright sm:min-h-10 sm:px-3 cursor-pointer"
           >
             <Globe className="h-3.5 w-3.5 text-emerald" strokeWidth={1.75} />
             <span>{lang === 'fr' ? 'العربية' : 'Français'}</span>
@@ -294,11 +294,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         </div>
       </header>
 
-      <main className="mx-auto grid w-full max-w-6xl flex-1 items-stretch gap-4 px-4 pb-6 sm:px-6 lg:grid-cols-[1.06fr_.94fr] lg:gap-7 lg:pb-10">
+      <main className="mx-auto grid w-full max-w-6xl flex-1 items-stretch gap-3 px-3.5 pb-4 sm:gap-4 sm:px-6 sm:pb-6 lg:grid-cols-[1.06fr_.94fr] lg:gap-7 lg:pb-10">
         {/* Institutional visual card with atmospheric Algiers bay photograph & WCAG AA midnight-blue scrim */}
         <motion.section
           {...enter(0.02)}
-          className="ui-hero relative flex flex-col justify-between gap-5 overflow-hidden rounded-[var(--radius-card)] p-5 text-white shadow-3 sm:p-6 lg:min-h-[540px] lg:p-8"
+          className="ui-hero order-2 relative flex flex-col justify-between gap-3.5 overflow-hidden rounded-[var(--radius-card)] p-4 text-white shadow-3 sm:gap-5 sm:p-6 lg:order-1 lg:min-h-[540px] lg:p-8"
         >
           {!bgFailed && (
             <img
@@ -325,7 +325,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
 
             <h2
-              className="font-display mt-4 max-w-lg text-xl font-extrabold leading-tight tracking-tight text-white sm:text-2xl lg:mt-8 lg:text-3xl"
+              className="font-display mt-3 max-w-lg text-lg font-extrabold leading-tight tracking-tight text-white sm:mt-4 sm:text-2xl lg:mt-8 lg:text-3xl"
               style={{ textWrap: 'balance' }}
             >
               {t('loginHeroTitle')}
@@ -335,18 +335,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </p>
           </div>
 
-          <div className="relative z-10 border-t border-white/25 pt-3.5 lg:pt-5">
-            <div className="grid grid-cols-3 gap-3 lg:gap-4">
+          <div className="relative z-10 border-t border-white/25 pt-3 lg:pt-5">
+            <div className="grid grid-cols-3 gap-2 sm:gap-3 lg:gap-4">
               {keyFigures.map((figure, index) => (
                 <motion.div
                   key={figure.label}
                   {...enter(0.1 + index * 0.05)}
                   className="min-w-0"
                 >
-                  <div className="font-mono-tabular text-2xl font-extrabold leading-none tabular-nums text-white lg:text-3xl">
+                  <div className="font-mono-tabular text-xl font-extrabold leading-none tabular-nums text-white sm:text-2xl lg:text-3xl">
                     {figure.value}
                   </div>
-                  <div className="mt-1 text-[11px] font-semibold text-white/90 lg:mt-1.5 lg:text-xs">
+                  <div className="mt-1 truncate text-[10.5px] font-semibold text-white/90 sm:text-[11px] lg:mt-1.5 lg:text-xs">
                     {figure.label}
                   </div>
                 </motion.div>
@@ -361,16 +361,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         {/* Authentication card */}
         <motion.section
           {...enter(0.06)}
-          className="ui-card flex flex-col justify-center p-5 shadow-3 sm:p-8 lg:p-10"
+          className="ui-card order-1 flex flex-col justify-center p-4 shadow-3 sm:p-8 lg:order-2 lg:p-10"
         >
-          <div className="mb-5 lg:mb-6">
+          <div className="mb-4 sm:mb-5 lg:mb-6">
             <h1
               className="font-display text-xl font-extrabold tracking-tight text-ink sm:text-[1.65rem]"
               style={{ textWrap: 'balance' }}
             >
               {needsSetup ? t('firstSetupTitle') : t('loginTitle')}
             </h1>
-            <p className="mt-1.5 text-sm leading-relaxed text-muted">
+            <p className="mt-1 text-sm leading-relaxed text-muted sm:mt-1.5">
               {needsSetup ? t('firstSetupSubtitle') : t('loginSubtitle')}
             </p>
           </div>
@@ -379,14 +379,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <div
               role="alert"
               aria-live="polite"
-              className="mb-5 flex items-start gap-2.5 rounded-[var(--radius-control)] border border-ruby/35 bg-ruby/10 p-3.5 text-sm font-medium text-ruby"
+              className="mb-4 flex items-start gap-2.5 rounded-[var(--radius-control)] border border-ruby/35 bg-ruby/10 p-3 text-sm font-medium text-ruby sm:mb-5 sm:p-3.5"
             >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
               <span className="font-mono-tabular">{displayedError}</span>
             </div>
           )}
 
-          <form onSubmit={handleSubmit} noValidate className="space-y-4">
+          <form onSubmit={handleSubmit} noValidate className="space-y-3.5 sm:space-y-4">
             {/* Anti-spam honeypot */}
             <div className="sr-only" aria-hidden="true">
               <label htmlFor="login-website-hp">Site web</label>
@@ -528,7 +528,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   onClick={() => setShowPwd((s) => !s)}
                   aria-pressed={showPwd}
                   aria-label={showPwd ? t('loginHidePassword') : t('loginShowPassword')}
-                  className="absolute end-1 top-1/2 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-[var(--radius-control)] text-muted transition-colors duration-150 hover:bg-canvas-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-primary-bright cursor-pointer"
+                  className="absolute end-0.5 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-[var(--radius-control)] text-muted transition-colors duration-150 hover:bg-canvas-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-primary-bright cursor-pointer"
                 >
                   {showPwd ? (
                     <EyeOff className="h-4 w-4" strokeWidth={1.75} />
@@ -603,7 +603,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   type="button"
                   onClick={() => setShowForgotHelp((prev) => !prev)}
                   aria-expanded={showForgotHelp}
-                  className="inline-flex min-h-9 items-center gap-1.5 text-xs font-semibold text-muted transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright cursor-pointer"
+                  className="inline-flex min-h-10 items-center gap-1.5 text-xs font-semibold text-muted transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright cursor-pointer"
                 >
                   <HelpCircle className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
                   <span>{t('loginForgotPassword')}</span>
@@ -630,11 +630,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         </motion.section>
       </main>
 
-      <footer className="mx-auto flex w-full max-w-6xl flex-col items-center justify-between gap-2 px-4 pb-5 text-center text-xs text-muted sm:flex-row sm:px-6 sm:text-start">
+      <footer className="mx-auto flex w-full max-w-6xl flex-col items-center justify-between gap-2 px-3.5 pb-4 text-center text-xs text-muted sm:flex-row sm:px-6 sm:pb-5 sm:text-start">
         <span>{t('appSubtitle')}</span>
         <nav
           aria-label={t('loginFooterLegalLabel')}
-          className="flex flex-wrap items-center justify-center gap-4"
+          className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1"
         >
           <a
             href="/confidentialite"
@@ -646,7 +646,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   }
                 : undefined
             }
-            className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap font-semibold text-ink hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright"
+            className="inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap font-semibold text-ink hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright"
           >
             <ShieldCheck className="h-3.5 w-3.5 text-emerald" strokeWidth={1.75} />
             <span>{t('loginPrivacy')}</span>
@@ -661,7 +661,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   }
                 : undefined
             }
-            className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap font-semibold text-ink hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright"
+            className="inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap font-semibold text-ink hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright"
           >
             <FileText className="h-3.5 w-3.5 text-primary" strokeWidth={1.75} />
             <span>{t('loginTerms')}</span>
@@ -670,7 +670,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <button
               type="button"
               onClick={onOpenCookieSettings}
-              className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap font-semibold text-ink hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright cursor-pointer"
+              className="inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap font-semibold text-ink hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright cursor-pointer"
             >
               <Cookie className="h-3.5 w-3.5 text-amber" strokeWidth={1.75} />
               <span>{t('loginCookies')}</span>

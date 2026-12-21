@@ -2171,13 +2171,36 @@ export function createAdminRouter(
       }
       const current = await getAppSettings(db);
       const merged = { ...current, ...parsed.data };
+      if (
+        merged.overdueDaysCritique > merged.overdueDaysHaute ||
+        merged.overdueDaysHaute > merged.overdueDaysNormale
+      ) {
+        res.status(400).json({
+          code: 'VALIDATION_ERROR',
+          error:
+            'Les délais SLA doivent respecter l’ordre : Critique ≤ Haute ≤ Normale.',
+        });
+        return;
+      }
       const saved = await saveAppSettings(db, merged);
       telemetryHub?.notifySettingsUpdated(saved);
+      const changedKeys: string[] = [];
+      const changes: Record<string, { from: unknown; to: unknown }> = {};
+      for (const key of Object.keys(saved) as Array<keyof typeof saved>) {
+        if (JSON.stringify(current[key]) !== JSON.stringify(saved[key])) {
+          changedKeys.push(key);
+          changes[key] = { from: current[key], to: saved[key] };
+        }
+      }
       await writeAuditLog(db, {
         userId: req.authUser!.id,
         action: 'UPDATE_SETTINGS',
         entity: 'settings',
-        details: saved as unknown as Record<string, unknown>,
+        details: {
+          changedKeys,
+          changes,
+          ...(saved as unknown as Record<string, unknown>),
+        },
         ip: getClientIp(req),
       });
       res.json({ settings: saved });

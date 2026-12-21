@@ -5,6 +5,8 @@ import {
   ArrowUp,
   CheckCircle2,
   CheckSquare,
+  ChevronDown,
+  ChevronUp,
   ExternalLink,
   Fingerprint,
   HelpCircle,
@@ -130,6 +132,7 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
   const [checklistDate, setChecklistDate] = useState<string>(() => getAlgiersToday());
   const [submissions, setSubmissions] = useState<MobileChecklistSubmission[]>([]);
   const [loadingSubmissions, setLoadingSubmissions] = useState(false);
+  const [showMobilePreview, setShowMobilePreview] = useState(false);
 
   const loadSubmissions = useCallback(async (targetDate: string) => {
     setLoadingSubmissions(true);
@@ -334,16 +337,16 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
               flotte.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 w-full lg:w-auto">
             {isDirty && (
-              <span className="rounded-md border border-amber/40 bg-amber/10 px-2.5 py-1 text-[11px] font-semibold text-amber">
+              <span className="self-start sm:self-auto rounded-md border border-amber/40 bg-amber/10 px-2.5 py-1 text-[11px] font-semibold text-amber">
                 Modifications non enregistrées
               </span>
             )}
             <button
               type="submit"
               disabled={busy}
-              className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-emerald px-4 text-xs font-bold text-white shadow-xs hover:brightness-110 disabled:opacity-50 cursor-pointer"
+              className="inline-flex w-full sm:w-auto min-h-11 sm:min-h-10 items-center justify-center gap-2 rounded-xl bg-emerald px-4 text-xs font-bold text-white shadow-xs hover:brightness-110 disabled:opacity-50 cursor-pointer"
             >
               <Save className="h-3.5 w-3.5" />
               <span>{busy ? 'Diffusion…' : 'Enregistrer & diffuser'}</span>
@@ -351,7 +354,7 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 border-t border-line pt-3">
           {[
             { id: 'standard' as const, label: 'Profil Standard' },
             { id: 'express' as const, label: 'Terrain Express' },
@@ -362,7 +365,7 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
               key={preset.id}
               type="button"
               onClick={() => applyPreset(preset.id)}
-              className={`min-h-8 rounded-lg border px-3 text-xs font-semibold transition cursor-pointer ${
+              className={`min-h-10 sm:min-h-8 rounded-lg border px-2.5 sm:px-3 text-xs font-semibold transition cursor-pointer ${
                 preset.id === 'maintenance'
                   ? 'border-ruby/35 bg-ruby/10 text-ruby hover:bg-ruby/15'
                   : 'border-line bg-canvas-soft text-ink hover:bg-surface'
@@ -513,7 +516,7 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
                     onChange({ ...settings, mobileAppTitle: e.target.value })
                   }
                   placeholder="Env Réseaux 16"
-                  className="w-full min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-xs font-semibold text-ink"
+                  className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-base sm:text-xs font-semibold text-ink"
                 />
               </div>
               <div>
@@ -530,7 +533,7 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
                     })
                   }
                   placeholder="1.0.0"
-                  className="w-full min-h-10 rounded-xl border border-line bg-canvas-soft px-3 font-mono-tabular text-xs font-semibold text-ink"
+                  className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-canvas-soft px-3 font-mono-tabular text-base sm:text-xs font-semibold text-ink"
                 />
               </div>
             </div>
@@ -547,7 +550,7 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
                   onChange({ ...settings, mobileWelcomeBanner: e.target.value })
                 }
                 placeholder="Ex : Priorité propreté bord de mer cette semaine — photo avant/après nette."
-                className="w-full min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-xs text-ink"
+                className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-base sm:text-xs text-ink"
               />
             </div>
 
@@ -581,7 +584,7 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
                     })
                   }
                   placeholder="Message affiché aux inspecteurs scooter pendant la pause…"
-                  className="w-full min-h-10 rounded-lg border border-ruby/35 bg-surface px-3 text-xs text-ink"
+                  className="w-full min-h-11 sm:min-h-10 rounded-lg border border-ruby/35 bg-surface px-3 text-base sm:text-xs text-ink"
                 />
               )}
             </div>
@@ -607,7 +610,7 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
                 placeholder="Libellé FR (ex: Permanence Wilaya)"
                 value={actionLabel}
                 onChange={(e) => setActionLabel(e.target.value)}
-                className="min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-xs text-ink"
+                className="min-h-11 sm:min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-base sm:text-xs text-ink"
               />
               <input
                 type="text"
@@ -615,14 +618,14 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
                 placeholder="Libellé AR (optionnel)"
                 value={actionLabelAr}
                 onChange={(e) => setActionLabelAr(e.target.value)}
-                className="min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-xs text-ink"
+                className="min-h-11 sm:min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-base sm:text-xs text-ink"
               />
               <select
                 value={actionKind}
                 onChange={(e) =>
                   setActionKind(e.target.value as 'tel' | 'url' | 'note')
                 }
-                className="min-h-10 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-ink"
+                className="min-h-11 sm:min-h-10 rounded-xl border border-line bg-surface px-3 text-base sm:text-xs font-semibold text-ink"
               >
                 <option value="tel">Appel téléphonique (tel)</option>
                 <option value="url">Lien web (http/https)</option>
@@ -640,7 +643,7 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
                 }
                 value={actionValue}
                 onChange={(e) => setActionValue(e.target.value)}
-                className="min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-xs text-ink"
+                className="min-h-11 sm:min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-base sm:text-xs text-ink"
               />
             </div>
             {actionError && (
@@ -650,7 +653,7 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
               type="button"
               onClick={handleAddAction}
               disabled={customActions.length >= 10}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-bold text-white hover:brightness-110 disabled:opacity-50 cursor-pointer"
+              className="inline-flex w-full sm:w-auto min-h-11 sm:min-h-9 items-center justify-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-bold text-white hover:brightness-110 disabled:opacity-50 cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Ajouter ce bouton</span>
@@ -702,7 +705,7 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
                           type="button"
                           onClick={() => moveAction(idx, -1)}
                           disabled={idx === 0}
-                          className="rounded-lg border border-line bg-surface p-1.5 text-muted hover:text-ink disabled:opacity-30 cursor-pointer"
+                          className="inline-flex h-10 w-10 sm:h-7 sm:w-7 items-center justify-center rounded-lg border border-line bg-surface text-muted hover:text-ink disabled:opacity-30 cursor-pointer"
                           aria-label="Monter"
                         >
                           <ArrowUp className="h-3.5 w-3.5" />
@@ -711,7 +714,7 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
                           type="button"
                           onClick={() => moveAction(idx, 1)}
                           disabled={idx === customActions.length - 1}
-                          className="rounded-lg border border-line bg-surface p-1.5 text-muted hover:text-ink disabled:opacity-30 cursor-pointer"
+                          className="inline-flex h-10 w-10 sm:h-7 sm:w-7 items-center justify-center rounded-lg border border-line bg-surface text-muted hover:text-ink disabled:opacity-30 cursor-pointer"
                           aria-label="Descendre"
                         >
                           <ArrowDown className="h-3.5 w-3.5" />
@@ -726,7 +729,7 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
                               ),
                             })
                           }
-                          className="rounded-lg border border-ruby/30 bg-surface p-1.5 text-ruby hover:bg-ruby/10 cursor-pointer"
+                          className="inline-flex h-10 w-10 sm:h-7 sm:w-7 items-center justify-center rounded-lg border border-ruby/30 bg-surface text-ruby hover:bg-ruby/10 cursor-pointer"
                           aria-label="Supprimer"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -756,7 +759,7 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
                 placeholder="Ex : Batterie scooter > 50%"
                 value={checkLabel}
                 onChange={(e) => setCheckLabel(e.target.value)}
-                className="min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-xs text-ink"
+                className="min-h-11 sm:min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-base sm:text-xs text-ink"
               />
               <input
                 type="text"
@@ -764,11 +767,11 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
                 placeholder="Traduction AR (optionnelle)"
                 value={checkLabelAr}
                 onChange={(e) => setCheckLabelAr(e.target.value)}
-                className="min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-xs text-ink"
+                className="min-h-11 sm:min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-base sm:text-xs text-ink"
               />
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="inline-flex items-center gap-2 text-xs font-semibold text-ink cursor-pointer">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5">
+              <label className="inline-flex min-h-10 sm:min-h-0 items-center gap-2 text-xs font-semibold text-ink cursor-pointer">
                 <input
                   type="checkbox"
                   checked={checkRequired}
@@ -781,7 +784,7 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
                 type="button"
                 onClick={handleAddChecklistItem}
                 disabled={!checkLabel.trim() || checklistItems.length >= 12}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-bold text-white hover:brightness-110 disabled:opacity-50 cursor-pointer"
+                className="inline-flex w-full sm:w-auto min-h-11 sm:min-h-9 items-center justify-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-bold text-white hover:brightness-110 disabled:opacity-50 cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Ajouter le point</span>
@@ -832,7 +835,7 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
                             ),
                           })
                         }
-                        className="rounded-lg border border-ruby/30 bg-surface p-1.5 text-ruby hover:bg-ruby/10 cursor-pointer"
+                        className="inline-flex h-10 w-10 sm:h-7 sm:w-7 items-center justify-center rounded-lg border border-ruby/30 bg-surface text-ruby hover:bg-ruby/10 cursor-pointer"
                         aria-label="Supprimer"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -845,10 +848,30 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
           </section>
         </div>
 
-        {/* RIGHT COLUMN: Live Mobile Preview */}
+        {/* RIGHT COLUMN: Live Mobile Preview (collapsible on phone/tablet) */}
         <aside className="lg:col-span-5 lg:sticky lg:top-4">
           <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5 space-y-3">
-            <div className="flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => setShowMobilePreview((v) => !v)}
+              aria-expanded={showMobilePreview}
+              className="flex w-full min-h-10 items-center justify-between text-start lg:hidden cursor-pointer"
+            >
+              <span className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted">
+                <Smartphone className="h-4 w-4 text-primary" />
+                <span>{showMobilePreview ? 'Masquer l’aperçu mobile' : 'Afficher l’aperçu mobile'}</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 font-mono-tabular text-[11px] font-semibold text-muted">
+                v{settings.mobileMinAppVersion ?? '1.0.0'}
+                {showMobilePreview ? (
+                  <ChevronUp className="h-4 w-4" />
+                ) : (
+                  <ChevronDown className="h-4 w-4" />
+                )}
+              </span>
+            </button>
+
+            <div className="hidden lg:flex items-center justify-between">
               <h4 className="text-xs font-bold uppercase tracking-wider text-muted">
                 Aperçu en direct
               </h4>
@@ -857,6 +880,7 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
               </span>
             </div>
 
+            <div className={`${showMobilePreview ? 'block' : 'hidden'} lg:block space-y-3`}>
             {/* Phone Mockup Frame */}
             <div className="mx-auto w-full max-w-[300px] overflow-hidden rounded-[28px] border-[6px] border-[#0b1f3a] bg-canvas shadow-3">
               {/* Top App Bar */}
@@ -1010,6 +1034,7 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
                 <span>Cadence de suivi</span>
               </div>
             </div>
+            </div>
           </div>
         </aside>
       </div>
@@ -1027,18 +1052,18 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
               des checklists validées par les inspecteurs scooter.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <input
               type="date"
               value={checklistDate}
               onChange={(e) => setChecklistDate(e.target.value)}
-              className="min-h-9 rounded-xl border border-line bg-canvas-soft px-3 text-xs font-semibold text-ink"
+              className="flex-1 min-w-0 sm:flex-initial min-h-11 sm:min-h-9 rounded-xl border border-line bg-canvas-soft px-3 text-base sm:text-xs font-semibold text-ink"
             />
             <button
               type="button"
               onClick={() => void loadSubmissions(checklistDate)}
               disabled={loadingSubmissions}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line bg-canvas-soft px-3 text-xs font-semibold text-ink hover:bg-surface cursor-pointer disabled:opacity-50"
+              className="inline-flex min-h-11 sm:min-h-9 items-center justify-center gap-1.5 rounded-xl border border-line bg-canvas-soft px-3 text-xs font-semibold text-ink hover:bg-surface cursor-pointer disabled:opacity-50 shrink-0"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${loadingSubmissions ? 'animate-spin' : ''}`}
@@ -1087,7 +1112,96 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
             Aucun scooter actif remonté pour le moment.
           </p>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          {/* Mobile card list */}
+          <div className="space-y-2.5 sm:hidden">
+            {telemetryUnits.map((unit) => {
+              const sub = submissionByUser.get(unit.userId);
+              const version = unit.appVersion ?? sub?.appVersion ?? null;
+              const isOutdated =
+                Boolean(version) &&
+                /^\d+\.\d+\.\d+/.test(minVersion) &&
+                compareSemver(version!, minVersion) < 0;
+              const isOnline = unit.connectionState !== 'offline';
+              return (
+                <div
+                  key={unit.userId}
+                  className="rounded-xl border border-line bg-canvas-soft/60 p-3 text-xs space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="truncate font-bold text-ink">{unit.fullName}</div>
+                      <div className="truncate text-[11px] text-muted">
+                        @{unit.username}
+                        {unit.sectionName ? ` · ${unit.sectionName}` : ''}
+                      </div>
+                    </div>
+                    <span
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                        isOnline
+                          ? 'border-emerald/30 bg-emerald/10 text-emerald'
+                          : 'border-line bg-surface text-muted'
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          isOnline ? 'bg-emerald' : 'bg-muted'
+                        }`}
+                      />
+                      {unit.connectionState === 'charging'
+                        ? 'En charge'
+                        : unit.connectionState === 'online'
+                          ? 'En ligne'
+                          : unit.connectionState === 'idle'
+                            ? 'Veille'
+                            : 'Hors ligne'}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/70 pt-2">
+                    <span className="font-mono-tabular">
+                      {version ? (
+                        <span
+                          className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                            isOutdated
+                              ? 'border-amber/40 bg-amber/10 text-amber'
+                              : 'border-emerald/30 bg-emerald/10 text-emerald'
+                          }`}
+                        >
+                          v{version}
+                          {isOutdated ? ' · MAJ' : ''}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-muted">APK non remontée</span>
+                      )}
+                    </span>
+                    {sub ? (
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                          sub.allRequiredOk
+                            ? 'border-emerald/30 bg-emerald/10 text-emerald'
+                            : 'border-amber/40 bg-amber/10 text-amber'
+                        }`}
+                      >
+                        <CheckSquare className="h-3 w-3" />
+                        <span>
+                          {sub.checkedIds.length} coché(s) ·{' '}
+                          {new Date(sub.submittedAt).toLocaleTimeString('fr-FR', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="text-[11px] text-muted">Checklist en attente</span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop table */}
+          <div className="hidden sm:block overflow-x-auto">
             <table className="w-full min-w-[600px] border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-line text-[11px] uppercase tracking-wider text-muted">
@@ -1182,6 +1296,7 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
               </tbody>
             </table>
           </div>
+          </>
         )}
       </section>
     </form>

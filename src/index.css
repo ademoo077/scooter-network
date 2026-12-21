@@ -60,22 +60,22 @@
 
 @layer base {
   :root {
-    --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-display: 'Plus Jakarta Sans', 'IBM Plex Sans Arabic', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-sans: 'Public Sans', 'IBM Plex Sans Arabic', 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-arabic: 'IBM Plex Sans Arabic', 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --font-arabic: 'IBM Plex Sans Arabic', 'Public Sans', 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', 'IBM Plex Sans Arabic', ui-monospace, SFMono-Regular, monospace;
     color-scheme: light;
   }
 
   html[lang='ar'] {
-    --font-display: 'Cairo', 'IBM Plex Sans Arabic', -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-sans: 'IBM Plex Sans Arabic', 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-display: 'Cairo', 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-sans: 'IBM Plex Sans Arabic', 'Public Sans', 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif;
     font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
   }
 
   html[lang='ar'] body {
     font-family: var(--font-arabic);
-    line-height: 1.75;
+    line-height: 1.68;
     text-rendering: optimizeLegibility;
   }
 
@@ -86,7 +86,7 @@
   html[lang='ar'] .font-display {
     font-family: var(--font-display);
     letter-spacing: 0 !important;
-    line-height: 1.45;
+    line-height: 1.42;
   }
 
   html[lang='ar'] [class*='tracking-'],
@@ -107,9 +107,19 @@
     background-color: var(--color-canvas);
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'%3E%3Cg fill='none' stroke='%230b3a8f' stroke-opacity='0.035' stroke-width='1'%3E%3Cpath d='M0 12h48M0 24h48M0 36h48M12 0v48M24 0v48M36 0v48'/%3E%3C/g%3E%3C/svg%3E");
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-optical-sizing: auto;
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior-y: contain;
     line-height: 1.55;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
   }
 
   button,
@@ -205,6 +215,72 @@
 .tabular-nums {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+html[lang='ar'] .tabular-nums:not(.font-mono-tabular) {
+  font-family: var(--font-arabic);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Mobile-only readability tuning for French & Arabic scripts (never alters desktop or A4 print) */
+@media screen and (max-width: 639px) {
+  html[lang='fr'] h1,
+  html[lang='fr'] h2,
+  html[lang='fr'] h3 {
+    line-height: 1.26;
+    text-wrap: balance;
+  }
+
+  html[lang='fr'] .text-\[9px\],
+  html[lang='fr'] .text-\[10px\],
+  html[lang='fr'] .text-\[10\.5px\] {
+    font-size: 0.71875rem; /* 11.5px floor for outdoor legibility */
+    line-height: 1.35;
+  }
+
+  html[lang='fr'] .text-\[11px\] {
+    font-size: 0.75rem; /* 12px */
+    line-height: 1.4;
+  }
+
+  html[lang='ar'] body {
+    font-size: 0.96875rem; /* 15.5px optical balance for Arabic glyphs */
+    line-height: 1.72;
+  }
+
+  html[lang='ar'] h1,
+  html[lang='ar'] h2,
+  html[lang='ar'] h3,
+  html[lang='ar'] h4 {
+    line-height: 1.45;
+  }
+
+  html[lang='ar'] button,
+  html[lang='ar'] a {
+    line-height: 1.45;
+  }
+
+  html[lang='ar'] .text-\[9px\],
+  html[lang='ar'] .text-\[10px\],
+  html[lang='ar'] .text-\[10\.5px\] {
+    font-size: 0.75rem; /* 12px floor for crisp Arabic dots & diacritics */
+    line-height: 1.45;
+  }
+
+  html[lang='ar'] .text-\[11px\] {
+    font-size: 0.78125rem; /* 12.5px */
+    line-height: 1.5;
+  }
+
+  html[lang='ar'] .text-xs {
+    font-size: 0.8125rem; /* 13px */
+    line-height: 1.55;
+  }
+
+  html[lang='ar'] .text-sm {
+    font-size: 0.9375rem; /* 15px */
+    line-height: 1.62;
+  }
 }
 
 /* Reusable shell primitives */

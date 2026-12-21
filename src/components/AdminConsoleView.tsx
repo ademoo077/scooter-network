@@ -825,9 +825,10 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-4 sm:space-y-5">
       {/* Sub-navigation */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap sm:gap-2 rounded-2xl border border-line bg-surface p-1.5 sm:p-2 shadow-xs">
+      <div className="relative rounded-2xl border border-line bg-surface shadow-xs overflow-hidden">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar snap-x snap-mandatory scroll-px-2 p-1.5 pe-8 sm:flex-wrap sm:gap-2 sm:p-2 sm:pe-2">
         {[
           {
             id: 'supervision' as const,
@@ -892,7 +893,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               key={item.id}
               type="button"
               onClick={() => setSubTab(item.id)}
-              className={`inline-flex shrink-0 min-h-10 items-center gap-1.5 rounded-xl px-3 sm:px-3.5 py-2 text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+              className={`inline-flex shrink-0 snap-start min-h-11 sm:min-h-10 items-center gap-1.5 rounded-xl px-3 sm:px-3.5 py-2 text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                 active
                   ? 'bg-primary text-white shadow-xs'
                   : 'text-muted hover:bg-canvas-soft hover:text-ink'
@@ -907,12 +908,17 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
           <button
             type="button"
             onClick={onOpenExpert}
-            className="inline-flex shrink-0 min-h-10 items-center gap-1.5 rounded-xl border border-emerald/35 bg-emerald/10 px-3 sm:px-3.5 py-2 text-xs font-bold text-emerald hover:bg-emerald/15 cursor-pointer whitespace-nowrap"
+            className="inline-flex shrink-0 snap-start min-h-11 sm:min-h-10 items-center gap-1.5 rounded-xl border border-emerald/35 bg-emerald/10 px-3 sm:px-3.5 py-2 text-xs font-bold text-emerald hover:bg-emerald/15 cursor-pointer whitespace-nowrap"
           >
             <Compass className="h-3.5 w-3.5 shrink-0" />
             <span>Nav Expert</span>
           </button>
         )}
+        </div>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 ltr:right-0 rtl:left-0 w-9 ltr:bg-gradient-to-l rtl:bg-gradient-to-r from-surface via-surface/80 to-transparent sm:hidden"
+        />
       </div>
 
       {banner && (
@@ -964,30 +970,30 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
       {/* TAB 1: SUPERVISION */}
       {subTab === 'supervision' && (
         <div className="space-y-5">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
             <button
               type="button"
               onClick={() => setSubTab('assignments')}
-              className="group rounded-2xl border border-line bg-surface p-4 text-start transition hover:border-primary/45 hover:shadow-2 cursor-pointer"
+              className="group rounded-2xl border border-line bg-surface p-3.5 sm:p-4 text-start transition hover:border-primary/45 hover:shadow-2 cursor-pointer min-w-0"
             >
-              <div className="text-xs font-semibold text-muted">
+              <div className="text-[11px] sm:text-xs font-semibold text-muted">
                 Couverture 57 communes
               </div>
-              <div className="mt-1 text-2xl font-bold tabular-nums text-ink">
+              <div className="mt-1 text-xl sm:text-2xl font-bold tabular-nums text-ink">
                 {coverage
                   ? `${coverage.coveredCommunes} / ${coverage.totalCommunes}`
                   : '—'}
               </div>
               <div
-                className={`mt-1 text-xs font-semibold ${
+                className={`mt-1 text-[11px] sm:text-xs font-semibold ${
                   coverage && coverage.uncoveredCount > 0
                     ? 'text-ruby'
                     : 'text-emerald'
                 }`}
               >
                 {coverage && coverage.uncoveredCount > 0
-                  ? `${coverage.uncoveredCount} commune(s) non couverte(s)`
-                  : 'Couverture intégrale · Gérer →'}
+                  ? `${coverage.uncoveredCount} non couverte(s)`
+                  : 'Intégrale · Gérer →'}
               </div>
             </button>
 
@@ -1009,22 +1015,22 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   setSubTab('options');
                 }
               }}
-              className="group rounded-2xl border border-line bg-surface p-4 text-start transition hover:border-primary/45 hover:shadow-2 cursor-pointer"
+              className="group rounded-2xl border border-line bg-surface p-3.5 sm:p-4 text-start transition hover:border-primary/45 hover:shadow-2 cursor-pointer min-w-0"
             >
-              <div className="text-xs font-semibold text-muted">
+              <div className="text-[11px] sm:text-xs font-semibold text-muted">
                 {settings?.validationRequired
                   ? 'En attente de validation'
                   : 'Validation des traitements'}
               </div>
-              <div className="mt-1 text-2xl font-bold tabular-nums text-amber">
+              <div className="mt-1 text-xl sm:text-2xl font-bold tabular-nums text-amber">
                 {displayedPendingValidationCount}
               </div>
-              <div className="mt-1 text-xs text-muted group-hover:text-primary">
+              <div className="mt-1 text-[11px] sm:text-xs text-muted group-hover:text-primary">
                 {displayedPendingValidationCount > 0
-                  ? `${displayedPendingValidationCount} dossier(s) à valider →`
+                  ? `${displayedPendingValidationCount} à valider →`
                   : settings?.validationRequired
-                    ? 'Aucun dossier en attente →'
-                    : 'Validation directe · Configurer →'}
+                    ? 'Aucun en attente →'
+                    : 'Directe · Configurer →'}
               </div>
             </button>
 
@@ -1037,18 +1043,18 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   setSubTab('options');
                 }
               }}
-              className="group rounded-2xl border border-line bg-surface p-4 text-start transition hover:border-primary/45 hover:shadow-2 cursor-pointer"
+              className="group rounded-2xl border border-line bg-surface p-3.5 sm:p-4 text-start transition hover:border-primary/45 hover:shadow-2 cursor-pointer min-w-0"
             >
-              <div className="text-xs font-semibold text-muted">
+              <div className="text-[11px] sm:text-xs font-semibold text-muted">
                 Anomalies hors délai
               </div>
-              <div className="mt-1 text-2xl font-bold tabular-nums text-ruby">
+              <div className="mt-1 text-xl sm:text-2xl font-bold tabular-nums text-ruby">
                 {overdueCount}
               </div>
-              <div className="mt-1 text-xs text-muted group-hover:text-primary">
+              <div className="mt-1 text-[11px] sm:text-xs text-muted group-hover:text-primary">
                 {overdueCount > 0
-                  ? 'Voir les dossiers ouverts →'
-                  : 'Aucun dépassement SLA'}
+                  ? 'Voir les dossiers →'
+                  : 'Aucun retard SLA'}
               </div>
             </button>
 
@@ -1064,18 +1070,18 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   setSubTab('assignments');
                 }
               }}
-              className="group rounded-2xl border border-line bg-surface p-4 text-start transition hover:border-primary/45 hover:shadow-2 cursor-pointer"
+              className="group rounded-2xl border border-line bg-surface p-3.5 sm:p-4 text-start transition hover:border-primary/45 hover:shadow-2 cursor-pointer min-w-0"
             >
-              <div className="text-xs font-semibold text-muted">
+              <div className="text-[11px] sm:text-xs font-semibold text-muted">
                 Propositions d&apos;affectation
               </div>
-              <div className="mt-1 text-2xl font-bold tabular-nums text-ink">
+              <div className="mt-1 text-xl sm:text-2xl font-bold tabular-nums text-ink">
                 {pendingProposals.length}
               </div>
-              <div className="mt-1 text-xs text-muted group-hover:text-primary">
+              <div className="mt-1 text-[11px] sm:text-xs text-muted group-hover:text-primary">
                 {pendingProposals.length > 0
-                  ? 'En attente d’approbation →'
-                  : 'Ouvrir les affectations →'}
+                  ? 'À approuver →'
+                  : 'Affectations →'}
               </div>
             </button>
           </div>
@@ -1083,7 +1089,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
           {pendingProposals.length > 0 && (
             <section
               ref={proposalsSectionRef}
-              className="rounded-2xl border border-amber/35 bg-surface p-5 shadow-xs"
+              className="rounded-2xl border border-amber/35 bg-surface p-4 sm:p-5 shadow-xs"
             >
               <h3 className="mb-3 text-sm font-bold text-ink">
                 Propositions de changement d&apos;affectation (Chefs de Section)
@@ -1092,9 +1098,9 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                 {pendingProposals.map((p) => (
                   <div
                     key={p.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-canvas-soft p-3 text-xs"
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-line bg-canvas-soft p-3 text-xs"
                   >
-                    <div>
+                    <div className="min-w-0">
                       <span className="font-bold text-ink">
                         {p.userName || `Scooter #${p.userId}`}
                       </span>{' '}
@@ -1108,12 +1114,12 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                         Proposé par {p.proposedByName} · Motif : {p.reason}
                       </div>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex gap-2 shrink-0">
                       <button
                         type="button"
                         disabled={busy}
                         onClick={() => void handleDecideProposal(p.id, 'approved')}
-                        className="rounded-lg bg-emerald px-3 py-1.5 font-semibold text-white hover:brightness-110 cursor-pointer"
+                        className="flex-1 sm:flex-initial min-h-10 sm:min-h-0 rounded-lg bg-emerald px-3 py-1.5 font-semibold text-white hover:brightness-110 cursor-pointer"
                       >
                         Approuver
                       </button>
@@ -1121,7 +1127,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                         type="button"
                         disabled={busy}
                         onClick={() => void handleDecideProposal(p.id, 'rejected')}
-                        className="rounded-lg border border-ruby/35 bg-surface px-3 py-1.5 font-semibold text-ruby hover:bg-ruby/10 cursor-pointer"
+                        className="flex-1 sm:flex-initial min-h-10 sm:min-h-0 rounded-lg border border-ruby/35 bg-surface px-3 py-1.5 font-semibold text-ruby hover:bg-ruby/10 cursor-pointer"
                       >
                         Refuser
                       </button>
@@ -1133,7 +1139,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
           )}
 
           {pendingValidations.length > 0 && (
-            <section className="rounded-2xl border border-amber/35 bg-surface p-5 shadow-xs space-y-3">
+            <section className="rounded-2xl border border-amber/35 bg-surface p-4 sm:p-5 shadow-xs space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="h-4 w-4 text-amber-600" />
@@ -1199,7 +1205,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                             type="button"
                             disabled={isItemBusy || busy}
                             onClick={() => void handleQuickValidate(item.id)}
-                            className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                            className="flex-1 inline-flex min-h-10 sm:min-h-0 items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" />
                             <span>{isItemBusy ? 'Validation…' : 'Valider'}</span>
@@ -1209,7 +1215,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onOpenAnomalyDetails(item)}
-                            className="inline-flex items-center justify-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[11px] font-semibold text-ink hover:bg-canvas cursor-pointer"
+                            className="inline-flex min-h-10 sm:min-h-0 items-center justify-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[11px] font-semibold text-ink hover:bg-canvas cursor-pointer"
                           >
                             <Eye className="h-3.5 w-3.5" />
                             <span>Inspecter</span>
@@ -1305,7 +1311,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                 placeholder="Identifiant (ex: scooter.bab)"
                 value={newUsername}
                 onChange={(e) => setNewUsername(e.target.value)}
-                className="w-full min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-xs text-ink"
+                className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-base sm:text-xs text-ink"
               />
               <input
                 type="text"
@@ -1313,12 +1319,12 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                 placeholder="Nom complet"
                 value={newFullName}
                 onChange={(e) => setNewFullName(e.target.value)}
-                className="w-full min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-xs text-ink"
+                className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-base sm:text-xs text-ink"
               />
               <select
                 value={newRole}
                 onChange={(e) => setNewRole(e.target.value as UserRole)}
-                className="w-full min-h-10 rounded-xl border border-line bg-surface px-3 text-xs text-ink"
+                className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-surface px-3 text-base sm:text-xs text-ink"
               >
                 <option value="scooter">Inspecteur Scooter</option>
                 <option value="chef_section">Chef de Section</option>
@@ -1327,7 +1333,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               <select
                 value={newSectionId}
                 onChange={(e) => setNewSectionId(e.target.value)}
-                className="w-full min-h-10 rounded-xl border border-line bg-surface px-3 text-xs text-ink"
+                className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-surface px-3 text-base sm:text-xs text-ink"
               >
                 <option value="">-- Section (optionnel) --</option>
                 {sections.map((s) => (
@@ -1341,12 +1347,12 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                 placeholder="Téléphone"
                 value={newPhone}
                 onChange={(e) => setNewPhone(e.target.value)}
-                className="w-full min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-xs text-ink"
+                className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-base sm:text-xs text-ink"
               />
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full min-h-10 rounded-xl bg-emerald-700 px-4 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
+                className="w-full min-h-11 sm:min-h-10 rounded-xl bg-emerald-700 px-4 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
               >
                 Créer avec mot de passe temporaire
               </button>
@@ -1361,13 +1367,13 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               </h3>
               <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
                 <div className="relative flex-1 sm:flex-initial">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+                  <Search className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
                   <input
                     type="search"
                     value={userSearch}
                     onChange={(e) => setUserSearch(e.target.value)}
                     placeholder="Rechercher…"
-                    className="w-full sm:w-44 min-h-9 rounded-lg border border-line bg-canvas-soft pl-8 pr-2.5 text-xs text-ink"
+                    className="w-full sm:w-44 min-h-11 sm:min-h-9 rounded-lg border border-line bg-canvas-soft ps-8 pe-2.5 text-base sm:text-xs text-ink"
                   />
                 </div>
                 <select
@@ -1375,7 +1381,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   onChange={(e) =>
                     setUserRoleFilter(e.target.value as 'all' | UserRole)
                   }
-                  className="w-full sm:w-auto min-h-9 rounded-lg border border-line bg-surface px-2.5 text-xs text-ink"
+                  className="w-full sm:w-auto min-h-11 sm:min-h-9 rounded-lg border border-line bg-surface px-2.5 text-base sm:text-xs text-ink"
                 >
                   <option value="all">Tous rôles</option>
                   <option value="scooter">Scooters</option>
@@ -1596,7 +1602,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                 <select
                   value={editUserId}
                   onChange={(e) => selectUserForEdit(Number(e.target.value))}
-                  className="w-full sm:w-auto min-w-0 max-w-full min-h-10 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-ink"
+                  className="w-full sm:w-auto min-w-0 max-w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-surface px-3 text-base sm:text-xs font-semibold text-ink"
                 >
                   {assignableUsers.map((sc) => (
                     <option key={sc.id} value={sc.id}>
@@ -1609,7 +1615,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleOpenHistory(Number(editUserId))}
-                    className="inline-flex w-full sm:w-auto min-h-10 items-center justify-center gap-1.5 rounded-xl border border-line bg-canvas-soft px-3 text-xs font-semibold text-ink hover:bg-surface cursor-pointer shrink-0"
+                    className="inline-flex w-full sm:w-auto min-h-11 sm:min-h-10 items-center justify-center gap-1.5 rounded-xl border border-line bg-canvas-soft px-3 text-xs font-semibold text-ink hover:bg-surface cursor-pointer shrink-0"
                   >
                     <History className="h-3.5 w-3.5" />
                     <span>Historique</span>
@@ -1676,13 +1682,13 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                 placeholder="Motif du changement d'affectation (obligatoire)…"
                 value={assignReason}
                 onChange={(e) => setAssignReason(e.target.value)}
-                className="w-full min-w-0 sm:flex-1 min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-xs text-ink"
+                className="w-full min-w-0 sm:flex-1 min-h-11 sm:min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-base sm:text-xs text-ink"
               />
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void handleSaveAssignments()}
-                className="w-full sm:w-auto min-h-10 rounded-xl bg-emerald-700 px-5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer shrink-0"
+                className="w-full sm:w-auto min-h-11 sm:min-h-10 rounded-xl bg-emerald-700 px-5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer shrink-0"
               >
                 Enregistrer ({selectedPairs.size} commune(s))
               </button>
@@ -1706,7 +1712,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                     e.target.value ? Number(e.target.value) : ''
                   )
                 }
-                className="w-full min-h-10 rounded-xl border border-line bg-surface px-3 text-xs text-ink"
+                className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-surface px-3 text-base sm:text-xs text-ink"
               >
                 <option value="">Depuis le scooter…</option>
                 {scooters.map((sc) => (
@@ -1720,7 +1726,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                 onChange={(e) =>
                   setTransferToId(e.target.value ? Number(e.target.value) : '')
                 }
-                className="w-full min-h-10 rounded-xl border border-line bg-surface px-3 text-xs text-ink"
+                className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-surface px-3 text-base sm:text-xs text-ink"
               >
                 <option value="">Vers le scooter…</option>
                 {scooters.map((sc) => (
@@ -1735,12 +1741,12 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                 placeholder="Motif (congé, panne, renfort)…"
                 value={transferReason}
                 onChange={(e) => setTransferReason(e.target.value)}
-                className="w-full min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-xs text-ink"
+                className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-base sm:text-xs text-ink"
               />
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full min-h-10 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
+                className="w-full min-h-11 sm:min-h-10 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
               >
                 Transférer
               </button>
@@ -1860,19 +1866,19 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                 placeholder="Nom de section (FR)"
                 value={secName}
                 onChange={(e) => setSecName(e.target.value)}
-                className="w-full min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-xs text-ink"
+                className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-base sm:text-xs text-ink"
               />
               <input
                 type="text"
                 placeholder="Nom arabe (optionnel)"
                 value={secNameAr}
                 onChange={(e) => setSecNameAr(e.target.value)}
-                className="w-full min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-xs text-ink"
+                className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-base sm:text-xs text-ink"
               />
               <select
                 value={secChefId}
                 onChange={(e) => setSecChefId(e.target.value)}
-                className="w-full min-h-10 rounded-xl border border-line bg-surface px-3 text-xs text-ink"
+                className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-surface px-3 text-base sm:text-xs text-ink"
               >
                 <option value="">-- Chef de section --</option>
                 {chefs.map((c) => (
@@ -1884,7 +1890,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full min-h-10 rounded-xl bg-emerald-700 px-4 text-xs font-bold text-white hover:bg-emerald-800 cursor-pointer"
+                className="w-full min-h-11 sm:min-h-10 rounded-xl bg-emerald-700 px-4 text-xs font-bold text-white hover:bg-emerald-800 cursor-pointer"
               >
                 Créer la section
               </button>
@@ -1945,9 +1951,15 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
       {subTab === 'options' && settings && (
         <AdminOptionsPanel
           settings={settings}
+          savedSettings={savedSettings}
+          auditLogs={auditLogs}
+          connectedCount={telemetry?.summary?.connectedCount}
           busy={busy}
           onChange={setSettings}
           onSave={handleSaveSettings}
+          onPingFleet={handlePingFleet}
+          onOpenMobileControl={() => setSubTab('mobile-control')}
+          onNotify={(msg) => setBanner(msg)}
         />
       )}
 
@@ -2132,11 +2144,11 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   placeholder="Filtrer par action…"
                   value={auditFilter}
                   onChange={(e) => setAuditFilter(e.target.value)}
-                  className="w-full sm:w-44 min-h-9 rounded-lg border border-line bg-canvas-soft px-2.5 text-xs text-ink"
+                  className="w-full sm:w-44 min-h-11 sm:min-h-9 rounded-lg border border-line bg-canvas-soft px-2.5 text-base sm:text-xs text-ink"
                 />
                 <a
                   href="/api/audit?format=csv"
-                  className="inline-flex w-full sm:w-auto min-h-9 items-center justify-center gap-1 rounded-lg border border-line bg-canvas-soft px-3 text-xs font-semibold text-ink hover:bg-surface shrink-0"
+                  className="inline-flex w-full sm:w-auto min-h-11 sm:min-h-9 items-center justify-center gap-1 rounded-lg border border-line bg-canvas-soft px-3 text-xs font-semibold text-ink hover:bg-surface shrink-0"
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span>Export CSV</span>
@@ -2240,12 +2252,12 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
       {/* Assignment History Modal */}
       {showHistoryModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/55 p-3 sm:p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-ink/55 p-0 sm:p-4 backdrop-blur-xs"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setShowHistoryModal(false);
           }}
         >
-          <div className="flex max-h-[88dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-line bg-surface p-4 sm:p-5 shadow-xl">
+          <div className="flex max-h-[88dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-line bg-surface p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-5 shadow-xl">
             <div className="mb-3 flex shrink-0 items-center justify-between border-b border-line pb-3">
               <h3 className="text-sm font-bold text-ink">
                 Historique des affectations
@@ -2253,7 +2265,8 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowHistoryModal(false)}
-                className="rounded-lg p-1.5 text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer"
+                className="inline-flex h-11 w-11 sm:h-9 sm:w-9 items-center justify-center rounded-lg text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer"
+                aria-label="Fermer"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -2326,12 +2339,12 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
       {/* Account Edit Modal */}
       {editingAccount && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/55 p-3 sm:p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-ink/55 p-0 sm:p-4 backdrop-blur-xs"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setEditingAccount(null);
           }}
         >
-          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-line bg-surface p-4 sm:p-5 shadow-xl">
+          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-line bg-surface p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-5 shadow-xl">
             <div className="mb-3 flex items-center justify-between border-b border-line pb-3">
               <div>
                 <h3 className="text-sm font-bold text-ink">
@@ -2344,7 +2357,8 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               <button
                 type="button"
                 onClick={() => setEditingAccount(null)}
-                className="rounded-lg p-1.5 text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer"
+                className="inline-flex h-11 w-11 sm:h-9 sm:w-9 items-center justify-center rounded-lg text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer"
+                aria-label="Fermer"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -2374,7 +2388,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                     if (accError) setAccError(null);
                   }}
                   placeholder="ex: scooter.bab"
-                  className="w-full min-h-10 rounded-xl border border-line bg-canvas-soft px-3 font-mono text-ink"
+                  className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-canvas-soft px-3 font-mono text-base sm:text-xs text-ink"
                 />
                 <p className="mt-1 text-[10.5px] text-muted">
                   {accUsername.trim().toLowerCase() !==
@@ -2392,7 +2406,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   required
                   value={accFullName}
                   onChange={(e) => setAccFullName(e.target.value)}
-                  className="w-full min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-ink"
+                  className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-base sm:text-xs text-ink"
                 />
               </div>
               <div>
@@ -2403,7 +2417,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   type="text"
                   value={accPhone}
                   onChange={(e) => setAccPhone(e.target.value)}
-                  className="w-full min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-ink"
+                  className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-base sm:text-xs text-ink"
                 />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -2414,7 +2428,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   <select
                     value={accRole}
                     onChange={(e) => setAccRole(e.target.value as UserRole)}
-                    className="w-full min-h-10 rounded-xl border border-line bg-surface px-3 text-ink"
+                    className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-surface px-3 text-base sm:text-xs text-ink"
                   >
                     <option value="scooter">Inspecteur Scooter</option>
                     <option value="chef_section">Chef de Section</option>
@@ -2428,7 +2442,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   <select
                     value={accSectionId}
                     onChange={(e) => setAccSectionId(e.target.value)}
-                    className="w-full min-h-10 rounded-xl border border-line bg-surface px-3 text-ink"
+                    className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-surface px-3 text-base sm:text-xs text-ink"
                   >
                     <option value="">Aucune</option>
                     {sections.map((s) => (
@@ -2439,7 +2453,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   </select>
                 </div>
               </div>
-              <label className="flex items-center gap-2 rounded-xl border border-line bg-canvas-soft p-2.5 cursor-pointer">
+              <label className="flex items-center gap-2 rounded-xl border border-line bg-canvas-soft p-3 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={accActive}
@@ -2454,14 +2468,14 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setEditingAccount(null)}
-                  className="w-full sm:w-auto min-h-10 rounded-xl border border-line px-4 font-semibold text-ink hover:bg-canvas-soft cursor-pointer"
+                  className="w-full sm:w-auto min-h-11 sm:min-h-10 rounded-xl border border-line px-4 font-semibold text-ink hover:bg-canvas-soft cursor-pointer"
                 >
                   Annuler
                 </button>
                 <button
                   type="submit"
                   disabled={busy}
-                  className="w-full sm:w-auto min-h-10 rounded-xl bg-emerald-700 px-4 font-bold text-white hover:bg-emerald-800 cursor-pointer"
+                  className="w-full sm:w-auto min-h-11 sm:min-h-10 rounded-xl bg-emerald-700 px-4 font-bold text-white hover:bg-emerald-800 cursor-pointer"
                 >
                   Enregistrer
                 </button>
@@ -2474,12 +2488,12 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
       {/* Section Edit Modal */}
       {editingSection && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/55 p-3 sm:p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-ink/55 p-0 sm:p-4 backdrop-blur-xs"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setEditingSection(null);
           }}
         >
-          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-line bg-surface p-4 sm:p-5 shadow-xl">
+          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-line bg-surface p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-5 shadow-xl">
             <div className="mb-3 flex items-center justify-between border-b border-line pb-3">
               <h3 className="text-sm font-bold text-ink">
                 Modifier la section
@@ -2487,7 +2501,8 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               <button
                 type="button"
                 onClick={() => setEditingSection(null)}
-                className="rounded-lg p-1.5 text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer"
+                className="inline-flex h-11 w-11 sm:h-9 sm:w-9 items-center justify-center rounded-lg text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer"
+                aria-label="Fermer"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -2502,7 +2517,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   required
                   value={editSecName}
                   onChange={(e) => setEditSecName(e.target.value)}
-                  className="w-full min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-ink"
+                  className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-base sm:text-xs text-ink"
                 />
               </div>
               <div>
@@ -2513,7 +2528,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   type="text"
                   value={editSecNameAr}
                   onChange={(e) => setEditSecNameAr(e.target.value)}
-                  className="w-full min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-ink"
+                  className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-canvas-soft px-3 text-base sm:text-xs text-ink"
                 />
               </div>
               <div>
@@ -2523,7 +2538,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                 <select
                   value={editSecChefId}
                   onChange={(e) => setEditSecChefId(e.target.value)}
-                  className="w-full min-h-10 rounded-xl border border-line bg-surface px-3 text-ink"
+                  className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-surface px-3 text-base sm:text-xs text-ink"
                 >
                   <option value="">-- Aucun --</option>
                   {chefs.map((c) => (
@@ -2537,14 +2552,14 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setEditingSection(null)}
-                  className="w-full sm:w-auto min-h-10 rounded-xl border border-line px-4 font-semibold text-ink hover:bg-canvas-soft cursor-pointer"
+                  className="w-full sm:w-auto min-h-11 sm:min-h-10 rounded-xl border border-line px-4 font-semibold text-ink hover:bg-canvas-soft cursor-pointer"
                 >
                   Annuler
                 </button>
                 <button
                   type="submit"
                   disabled={busy}
-                  className="w-full sm:w-auto min-h-10 rounded-xl bg-emerald-700 px-4 font-bold text-white hover:bg-emerald-800 cursor-pointer"
+                  className="w-full sm:w-auto min-h-11 sm:min-h-10 rounded-xl bg-emerald-700 px-4 font-bold text-white hover:bg-emerald-800 cursor-pointer"
                 >
                   Enregistrer
                 </button>
