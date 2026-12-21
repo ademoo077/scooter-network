@@ -39,13 +39,15 @@ class CookieClient {
 
   async request(
     urlPath: string,
-    init: { method?: string; json?: unknown } = {}
+    init: { method?: string; json?: unknown; formData?: FormData } = {}
   ): Promise<Response> {
     const headers: Record<string, string> = { Origin: this.baseUrl };
     const cookieHeader = this.buildCookieHeader();
     if (cookieHeader) headers.Cookie = cookieHeader;
     let body: BodyInit | undefined;
-    if (init.json !== undefined) {
+    if (init.formData) {
+      body = init.formData;
+    } else if (init.json !== undefined) {
       headers['Content-Type'] = 'application/json';
       body = JSON.stringify(init.json);
     }
@@ -291,5 +293,132 @@ describe('Scooter editing of signalements and interceptions (PATCH /api/anomalie
     expect(lockedRes.status).toBe(403);
     const lockedBody = (await lockedRes.json()) as { code: string };
     expect(lockedBody.code).toBe('LOCKED_AFTER_VALIDATION');
+  });
+
+  it('allows scooter to edit treated points and replace before/after photos when auto-validated without supervisor lock', async () => {
+    const png1x1 = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64'
+    );
+
+    const createRes = await scooterClient.request('/api/anomalies', {
+      method: 'POST',
+      json: {
+        week,
+        circonscription: 'sidi_mhamed',
+        commune: 'Alger-Centre',
+        type: 'dechets_menagers',
+        priority: 'normale',
+        epic: 'NETCOM',
+        status: 'untreated',
+        location: 'Boulevard Amirouche 10',
+        origin: 'terrain',
+        reportNature: 'signalement',
+      },
+    });
+    expect(createRes.status).toBe(201);
+    const { anomaly } = (await createRes.json()) as { anomaly: { id: string } };
+
+    // Upload initial before & after photos
+    const initAvant = new FormData();
+    initAvant.append('kind', 'avant');
+    initAvant.append('photo', new Blob([png1x1], { type: 'image/png' }), 'avant1.png');
+    expect(
+      (await scooterClient.request(`/api/anomalies/${anomaly.id}/photos`, { method: 'POST', formData: initAvant })).status
+    ).toBe(201);
+
+    const initApres = new FormData();
+    initApres.append('kind', 'apres');
+    initApres.append('photo', new Blob([png1x1], { type: 'image/png' }), 'apres1.png');
+    expect(
+      (await scooterClient.request(`/api/anomalies/${anomaly.id}/photos`, { method: 'POST', formData: initApres })).status
+    ).toBe(201);
+
+    // Close anomaly -> with default validationRequired=false, status becomes treated & validation_status='valide', validated_by=null
+    const closeRes = await scooterClient.request(`/api/anomalies/${anomaly.id}/status`, {
+      method: 'POST',
+      json: { status: 'treated' },
+    });
+    expect(closeRes.status).toBe(200);
+    const { anomaly: closed } = (await closeRes.json()) as {
+      anomaly: {
+        status: string;
+        validationStatus: string;
+        validatedBy?: number | null;
+        photosAvant: { id: number }[];
+        photosApres: { id: number }[];
+      };
+    };
+    expect(closed.status).toBe('treated');
+    expect(closed.validationStatus).toBe('valide');
+    expect(closed.validatedBy ?? null).toBeNull();
+    const oldAvantId = closed.photosAvant[0].id;
+    const oldApresId = closed.photosApres[0].id;
+
+    // Scooter can still edit fields on this treated point
+    const patchTreated = await scooterClient.request(`/api/anomalies/${anomaly.id}`, {
+      method: 'PATCH',
+      json: { location: 'Boulevard Amirouche 12', notes: 'Correction après traitement' },
+    });
+    expect(patchTreated.status).toBe(200);
+    const { anomaly: patched } = (await patchTreated.json()) as {
+      anomaly: { location: string; notes: string };
+    };
+    expect(patched.location).toBe('Boulevard Amirouche 12');
+    expect(patched.notes).toBe('Correction après traitement');
+
+    // Scooter can replace avant & apres photos; new photos become index 0
+    const newAvant = new FormData();
+    newAvant.append('kind', 'avant');
+    newAvant.append('photo', new Blob([png1x1], { type: 'image/png' }), 'avant2.png');
+    const newAvantRes = await scooterClient.request(`/api/anomalies/${anomaly.id}/photos`, {
+      method: 'POST',
+      formData: newAvant,
+    });
+    expect(newAvantRes.status).toBe(201);
+    const newAvantBody = (await newAvantRes.json()) as {
+      photoId: number;
+      anomaly: { photosAvant: { id: number }[] };
+    };
+    expect(newAvantBody.photoId).not.toBe(oldAvantId);
+    expect(newAvantBody.anomaly.photosAvant[0].id).toBe(newAvantBody.photoId);
+
+    const newApres = new FormData();
+    newApres.append('kind', 'apres');
+    newApres.append('photo', new Blob([png1x1], { type: 'image/png' }), 'apres2.png');
+    const newApresRes = await scooterClient.request(`/api/anomalies/${anomaly.id}/photos`, {
+      method: 'POST',
+      formData: newApres,
+    });
+    expect(newApresRes.status).toBe(201);
+    const newApresBody = (await newApresRes.json()) as {
+      photoId: number;
+      anomaly: { photosApres: { id: number }[] };
+    };
+    expect(newApresBody.photoId).not.toBe(oldApresId);
+    expect(newApresBody.anomaly.photosApres[0].id).toBe(newApresBody.photoId);
+
+    // Once explicitly validated by admin/chef, scooter edits & photo uploads are locked again
+    const validateRes = await adminClient.request(`/api/anomalies/${anomaly.id}/validate`, {
+      method: 'POST',
+      json: { decision: 'valide' },
+    });
+    expect(validateRes.status).toBe(200);
+
+    const blockedPatch = await scooterClient.request(`/api/anomalies/${anomaly.id}`, {
+      method: 'PATCH',
+      json: { notes: 'Tentative après validation chef' },
+    });
+    expect(blockedPatch.status).toBe(403);
+    expect(((await blockedPatch.json()) as { code: string }).code).toBe('LOCKED_AFTER_VALIDATION');
+
+    const blockedPhoto = new FormData();
+    blockedPhoto.append('kind', 'apres');
+    blockedPhoto.append('photo', new Blob([png1x1], { type: 'image/png' }), 'apres3.png');
+    const blockedPhotoRes = await scooterClient.request(`/api/anomalies/${anomaly.id}/photos`, {
+      method: 'POST',
+      formData: blockedPhoto,
+    });
+    expect(blockedPhotoRes.status).toBe(403);
   });
 });

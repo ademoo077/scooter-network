@@ -50,7 +50,7 @@ export const NotFoundView: React.FC<NotFoundViewProps> = ({
           onClick={onNavigateHome}
           className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-[var(--radius-control)] bg-primary px-4 text-sm font-bold text-white shadow-sm hover:brightness-110 cursor-pointer"
         >
-          <ArrowLeft className="h-4 w-4" />
+          <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
           <span>{isAr ? 'العودة إلى الصفحة الرئيسية' : "Retourner à l'accueil"}</span>
         </button>
 

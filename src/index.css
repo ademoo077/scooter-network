@@ -61,10 +61,38 @@
 @layer base {
   :root {
     --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-sans: 'Public Sans', 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-arabic: 'Cairo', 'Public Sans', sans-serif;
+    --font-sans: 'Public Sans', 'IBM Plex Sans Arabic', 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-arabic: 'IBM Plex Sans Arabic', 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
     color-scheme: light;
+  }
+
+  html[lang='ar'] {
+    --font-display: 'Cairo', 'IBM Plex Sans Arabic', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-sans: 'IBM Plex Sans Arabic', 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+  }
+
+  html[lang='ar'] body {
+    font-family: var(--font-arabic);
+    line-height: 1.75;
+    text-rendering: optimizeLegibility;
+  }
+
+  html[lang='ar'] h1,
+  html[lang='ar'] h2,
+  html[lang='ar'] h3,
+  html[lang='ar'] h4,
+  html[lang='ar'] .font-display {
+    font-family: var(--font-display);
+    letter-spacing: 0 !important;
+    line-height: 1.45;
+  }
+
+  html[lang='ar'] [class*='tracking-'],
+  html[lang='ar'] .uppercase {
+    letter-spacing: 0 !important;
+    text-transform: none !important;
   }
 
   html {
@@ -169,7 +197,8 @@
 
 .font-arabic {
   font-family: var(--font-arabic);
-  line-height: 1.75;
+  letter-spacing: 0;
+  line-height: 1.8;
 }
 
 .font-mono-tabular,

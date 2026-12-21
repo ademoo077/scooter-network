@@ -962,7 +962,12 @@ export function createAnomalyRouter(
         return;
       }
 
-      if (!canEditAnomalyContent(req.authUser!, row, req.authScope!)) {
+      const editSettings = await getAppSettings(db);
+      if (
+        !canEditAnomalyContent(req.authUser!, row, req.authScope!, {
+          validationRequired: editSettings.validationRequired,
+        })
+      ) {
         res.status(403).json({
           code: 'LOCKED_AFTER_VALIDATION',
           error: 'Anomalie déjà validée : modification impossible.',
@@ -1414,7 +1419,12 @@ export function createAnomalyRouter(
         return;
       }
 
-      if (!canEditAnomalyContent(req.authUser!, row, req.authScope!)) {
+      const policySettings = await getAppSettings(db);
+      if (
+        !canEditAnomalyContent(req.authUser!, row, req.authScope!, {
+          validationRequired: policySettings.validationRequired,
+        })
+      ) {
         res.status(403).json({
           code: 'LOCKED_AFTER_VALIDATION',
           error: 'Anomalie déjà validée : qualification impossible.',
@@ -1422,7 +1432,6 @@ export function createAnomalyRouter(
         return;
       }
 
-      const policySettings = await getAppSettings(db);
       if (
         req.authUser!.role === 'scooter' &&
         !policySettings.scooterCanQualifyInterception
@@ -1628,7 +1637,12 @@ export function createAnomalyRouter(
         return;
       }
 
-      if (!canEditAnomalyContent(req.authUser!, row, req.authScope!)) {
+      const settings = await getAppSettings(db);
+      if (
+        !canEditAnomalyContent(req.authUser!, row, req.authScope!, {
+          validationRequired: settings.validationRequired,
+        })
+      ) {
         res.status(403).json({
           code: 'LOCKED_AFTER_VALIDATION',
           error: 'Anomalie validée : ajout de photo non autorisé.',
@@ -1658,7 +1672,6 @@ export function createAnomalyRouter(
         return;
       }
 
-      const settings = await getAppSettings(db);
       const maxBytes = Math.max(1, settings.maxPhotoMb) * 1024 * 1024;
       if (req.file.size > maxBytes) {
         res.status(413).json({

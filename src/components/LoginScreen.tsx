@@ -427,8 +427,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     {t('seedDemoLabel')}
                   </strong>
                   <span className="mt-0.5 block text-muted">
-                    Génère les comptes de démarrage et affiche leurs mots de passe
-                    temporaires une seule fois après création.
+                    {isAr
+                      ? 'ينشئ الحسابات الأولية ويعرض كلمات المرور المؤقتة مرة واحدة فقط بعد الإنشاء.'
+                      : 'Génère les comptes de démarrage et affiche leurs mots de passe temporaires une seule fois après création.'}
                   </span>
                 </span>
               </label>
@@ -458,8 +459,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               strokeWidth={1.75}
             />
             <span>
-              Session chiffrée par cookie sécurisé · Protection anti-spam active ·
-              Périmètre strict par circonscription et commune.
+              {isAr
+                ? 'جلسة مشفّرة عبر ملف ارتباط آمن · حماية مفعّلة ضد الرسائل المزعجة · نطاق صلاحيات محدّد بدقة حسب المقاطعة والبلدية.'
+                : 'Session chiffrée par cookie sécurisé · Protection anti-spam active · Périmètre strict par circonscription et commune.'}
             </span>
           </div>
         </motion.section>
@@ -467,7 +469,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
       <footer className="mx-auto flex w-full max-w-6xl flex-col items-center justify-between gap-2 px-4 pb-6 text-center text-[11px] text-muted sm:flex-row sm:px-6 sm:text-start">
         <span>{t('appSubtitle')}</span>
-        <nav aria-label="Informations légales" className="flex flex-wrap items-center justify-center gap-4">
+        <nav
+          aria-label={isAr ? 'معلومات قانونية' : 'Informations légales'}
+          className="flex flex-wrap items-center justify-center gap-4"
+        >
           <a
             href="/confidentialite"
             onClick={
@@ -505,7 +510,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               className="inline-flex items-center gap-1 font-semibold hover:text-primary cursor-pointer"
             >
               <Cookie className="h-3.5 w-3.5 text-amber" />
-              <span>{isAr ? 'ملفات الارتباط' : 'Gérer les cookies'}</span>
+              <span>
+                {isAr ? 'ملفات تعريف الارتباط' : 'Gérer les cookies'}
+              </span>
             </button>
           )}
         </nav>

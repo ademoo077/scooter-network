@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
+  Camera,
   ChevronDown,
   Compass,
   Loader2,
   Mic,
   MicOff,
   Pencil,
+  RotateCcw,
   Save,
   Share2,
   X,
@@ -25,7 +27,13 @@ import {
   SocialPageRecord,
 } from '../../types/anomaly';
 import { api, ApiError, isOfflineNetworkError, PatchAnomalyPayload } from '../../utils/api';
+import {
+  dataUrlToBlob,
+  readImageAsCompressedDataUrl,
+} from '../../utils/imageUpload';
 import { enqueueOfflineOp } from '../../utils/offlineQueue';
+import { AuthImg } from '../ui';
+import { DualPhotoPicker } from './DualPhotoPicker';
 
 interface ScopeLike {
   all: boolean;
@@ -79,6 +87,11 @@ export const ScooterEditAnomalyModal: React.FC<ScooterEditAnomalyModalProps> = (
   const [subTypeOrder, setSubTypeOrder] = useState<number | null>(null);
   const [showTaxonomy, setShowTaxonomy] = useState(false);
   const [taxonomyTouched, setTaxonomyTouched] = useState(false);
+  const [newBeforeDataUrl, setNewBeforeDataUrl] = useState<string | null>(null);
+  const [newAfterDataUrl, setNewAfterDataUrl] = useState<string | null>(null);
+  const [processingPhotoKind, setProcessingPhotoKind] = useState<
+    'avant' | 'apres' | null
+  >(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -138,6 +151,9 @@ export const ScooterEditAnomalyModal: React.FC<ScooterEditAnomalyModalProps> = (
     setSubTypeOrder(anomaly.subTypeOrdre ?? null);
     setShowTaxonomy(false);
     setTaxonomyTouched(false);
+    setNewBeforeDataUrl(null);
+    setNewAfterDataUrl(null);
+    setProcessingPhotoKind(null);
     setError(null);
   }, [anomaly]);
 
@@ -180,6 +196,32 @@ export const ScooterEditAnomalyModal: React.FC<ScooterEditAnomalyModalProps> = (
     setSubTypeOrder(next.types[0]?.ordre ?? null);
     setTaxonomyTouched(true);
     setEpic(resolveEpicForDomainAndCirc(next.suggestedEpic, circId));
+  };
+
+  const handlePhotoFileSelected = async (
+    kind: 'avant' | 'apres',
+    file: File
+  ) => {
+    setError(null);
+    setProcessingPhotoKind(kind);
+    try {
+      const compressed = await readImageAsCompressedDataUrl(file);
+      if (kind === 'avant') {
+        setNewBeforeDataUrl(compressed);
+      } else {
+        setNewAfterDataUrl(compressed);
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : isAr
+            ? 'تعذرت قراءة الصورة المحددة. يرجى اختيار صورة صالحة.'
+            : 'Impossible de lire l’image sélectionnée.'
+      );
+    } finally {
+      setProcessingPhotoKind(null);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -266,14 +308,37 @@ export const ScooterEditAnomalyModal: React.FC<ScooterEditAnomalyModalProps> = (
       }
     }
 
-    if (Object.keys(patch).length === 0) {
+    const hasFieldChanges = Object.keys(patch).length > 0;
+    const hasPhotoChanges = Boolean(newBeforeDataUrl || newAfterDataUrl);
+
+    if (!hasFieldChanges && !hasPhotoChanges) {
       onClose();
       return;
     }
 
     setSaving(true);
+    let uploadedBefore = false;
+    let uploadedAfter = false;
     try {
-      await api.patchAnomaly(anomaly.id, patch);
+      if (newBeforeDataUrl) {
+        await api.uploadAnomalyPhoto(
+          anomaly.id,
+          'avant',
+          dataUrlToBlob(newBeforeDataUrl)
+        );
+        uploadedBefore = true;
+      }
+      if (newAfterDataUrl) {
+        await api.uploadAnomalyPhoto(
+          anomaly.id,
+          'apres',
+          dataUrlToBlob(newAfterDataUrl)
+        );
+        uploadedAfter = true;
+      }
+      if (hasFieldChanges) {
+        await api.patchAnomaly(anomaly.id, patch);
+      }
       await onSaved('online');
       onClose();
     } catch (err) {
@@ -282,7 +347,13 @@ export const ScooterEditAnomalyModal: React.FC<ScooterEditAnomalyModalProps> = (
           await enqueueOfflineOp({
             kind: 'patch_anomaly',
             anomalyId: anomaly.id,
-            patch,
+            patch: hasFieldChanges ? patch : undefined,
+            beforePhotoDataUrl:
+              !uploadedBefore && newBeforeDataUrl
+                ? newBeforeDataUrl
+                : undefined,
+            afterPhotoDataUrl:
+              !uploadedAfter && newAfterDataUrl ? newAfterDataUrl : undefined,
           });
           await onSaved('offline');
           onClose();
@@ -368,6 +439,160 @@ export const ScooterEditAnomalyModal: React.FC<ScooterEditAnomalyModalProps> = (
               {error}
             </div>
           )}
+
+          {/* Photos Avant / Après modification */}
+          <div className="space-y-3 rounded-2xl border border-line bg-canvas-soft p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-ink">
+                <Camera className="h-4 w-4 text-primary" />
+                <span>
+                  {isAr
+                    ? 'تعديل الصور (قبل / بعد المعالجة)'
+                    : 'Modifier les photos (AVANT / APRÈS)'}
+                </span>
+              </div>
+              {processingPhotoKind && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-primary">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>{isAr ? 'جاري التجهيز...' : 'Préparation…'}</span>
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {/* Photo AVANT */}
+              {(() => {
+                const existingBeforeUrl =
+                  anomaly.photosAvant?.[0]?.url || anomaly.photoBefore || null;
+                const previewUrl = newBeforeDataUrl || existingBeforeUrl;
+                return (
+                  <div className="space-y-2 rounded-xl border border-amber/30 bg-surface p-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-amber">
+                        {isAr ? 'صورة قبل' : 'Photo AVANT'}
+                      </span>
+                      {newBeforeDataUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setNewBeforeDataUrl(null)}
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-ruby hover:underline cursor-pointer"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          <span>{isAr ? 'تراجع' : 'Annuler'}</span>
+                        </button>
+                      )}
+                    </div>
+                    {previewUrl ? (
+                      <div className="relative overflow-hidden rounded-lg border border-line bg-canvas-soft">
+                        {newBeforeDataUrl ? (
+                          <img
+                            src={newBeforeDataUrl}
+                            alt={isAr ? 'صورة قبل الجديدة' : 'Nouvelle photo AVANT'}
+                            className="h-32 w-full object-cover"
+                          />
+                        ) : (
+                          <AuthImg
+                            src={previewUrl}
+                            alt={isAr ? 'صورة قبل الحالية' : 'Photo AVANT actuelle'}
+                            className="h-32 w-full object-cover"
+                          />
+                        )}
+                        {newBeforeDataUrl && (
+                          <span className="absolute start-1.5 top-1.5 rounded bg-amber px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                            {isAr ? 'جديدة' : 'Nouvelle'}
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex h-20 items-center justify-center rounded-lg border border-dashed border-amber/40 bg-amber/5 text-[11px] font-semibold text-amber">
+                        {isAr ? 'لا توجد صورة قبل' : 'Aucune photo AVANT'}
+                      </div>
+                    )}
+                    <DualPhotoPicker
+                      hasPhoto={Boolean(newBeforeDataUrl)}
+                      variant="amber"
+                      cameraLabel={isAr ? 'التقاط' : 'Caméra'}
+                      galleryLabel={isAr ? 'المعرض' : 'Galerie'}
+                      readyText={
+                        isAr
+                          ? 'تم اختيار صورة قبل جديدة — اضغط حفظ ✓'
+                          : 'Nouvelle photo AVANT prête — cliquez sur Enregistrer ✓'
+                      }
+                      onFileSelected={(file) =>
+                        handlePhotoFileSelected('avant', file)
+                      }
+                    />
+                  </div>
+                );
+              })()}
+
+              {/* Photo APRÈS */}
+              {(() => {
+                const existingAfterUrl =
+                  anomaly.photosApres?.[0]?.url || anomaly.photoAfter || null;
+                const previewUrl = newAfterDataUrl || existingAfterUrl;
+                return (
+                  <div className="space-y-2 rounded-xl border border-emerald/30 bg-surface p-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-emerald">
+                        {isAr ? 'صورة بعد' : 'Photo APRÈS'}
+                      </span>
+                      {newAfterDataUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setNewAfterDataUrl(null)}
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-ruby hover:underline cursor-pointer"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          <span>{isAr ? 'تراجع' : 'Annuler'}</span>
+                        </button>
+                      )}
+                    </div>
+                    {previewUrl ? (
+                      <div className="relative overflow-hidden rounded-lg border border-line bg-canvas-soft">
+                        {newAfterDataUrl ? (
+                          <img
+                            src={newAfterDataUrl}
+                            alt={isAr ? 'صورة بعد الجديدة' : 'Nouvelle photo APRÈS'}
+                            className="h-32 w-full object-cover"
+                          />
+                        ) : (
+                          <AuthImg
+                            src={previewUrl}
+                            alt={isAr ? 'صورة بعد الحالية' : 'Photo APRÈS actuelle'}
+                            className="h-32 w-full object-cover"
+                          />
+                        )}
+                        {newAfterDataUrl && (
+                          <span className="absolute start-1.5 top-1.5 rounded bg-emerald px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                            {isAr ? 'جديدة' : 'Nouvelle'}
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex h-20 items-center justify-center rounded-lg border border-dashed border-emerald/40 bg-emerald/5 text-[11px] font-semibold text-emerald">
+                        {isAr ? 'لا توجد صورة بعد' : 'Aucune photo APRÈS'}
+                      </div>
+                    )}
+                    <DualPhotoPicker
+                      hasPhoto={Boolean(newAfterDataUrl)}
+                      variant="emerald"
+                      cameraLabel={isAr ? 'التقاط' : 'Caméra'}
+                      galleryLabel={isAr ? 'المعرض' : 'Galerie'}
+                      readyText={
+                        isAr
+                          ? 'تم اختيار صورة بعد جديدة — اضغط حفظ ✓'
+                          : 'Nouvelle photo APRÈS prête — cliquez sur Enregistrer ✓'
+                      }
+                      onFileSelected={(file) =>
+                        handlePhotoFileSelected('apres', file)
+                      }
+                    />
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
 
           {/* Origin switcher */}
           <div className="grid grid-cols-2 gap-2">
@@ -753,7 +978,7 @@ export const ScooterEditAnomalyModal: React.FC<ScooterEditAnomalyModalProps> = (
           </button>
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || Boolean(processingPhotoKind)}
             className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-extrabold text-white shadow-xs transition hover:brightness-110 disabled:opacity-60 cursor-pointer"
           >
             {saving ? (

@@ -711,7 +711,9 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
                 className="inline-flex items-center gap-1.5 font-semibold hover:text-primary cursor-pointer"
               >
                 <Cookie className="h-3.5 w-3.5 text-amber" />
-                <span>{isAr ? 'ملفات الارتباط' : 'Gérer les cookies'}</span>
+                <span>
+                  {isAr ? 'ملفات تعريف الارتباط' : 'Gérer les cookies'}
+                </span>
               </button>
             )}
           </div>

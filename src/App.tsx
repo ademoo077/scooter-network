@@ -352,37 +352,49 @@ export default function App() {
     pathname === '/' || isPrivacyRoute || isTermsRoute;
 
   useEffect(() => {
+    const isAr = lang === 'ar';
     if (isPrivacyRoute) {
       updatePageSeoMetadata({
-        title: "Politique de confidentialité · Env Réseaux Wilaya d'Alger (16)",
-        description:
-          "Protection des données, cookies de session sécurisés et mesure d'audience interne sans traceur tiers sur la plateforme Env Réseaux Wilaya d'Alger (16).",
+        title: isAr
+          ? 'سياسة الخصوصية وحماية البيانات · Env Réseaux ولاية الجزائر (16)'
+          : "Politique de confidentialité · Env Réseaux Wilaya d'Alger (16)",
+        description: isAr
+          ? 'سياسة حماية البيانات الشخصية، وملفات تعريف الارتباط التقنية الآمنة، وقياس الاستخدام الداخلي المجهول الهوية على منصة Env Réseaux ولاية الجزائر (16).'
+          : "Protection des données, cookies de session sécurisés et mesure d'audience interne sans traceur tiers sur la plateforme Env Réseaux Wilaya d'Alger (16).",
         robots: 'index, follow',
       });
     } else if (isTermsRoute) {
       updatePageSeoMetadata({
-        title: "Conditions générales · Env Réseaux Wilaya d'Alger (16)",
-        description:
-          "Conditions générales d'accès, périmètres de responsabilité et authenticité des signalements environnementaux de la Wilaya d'Alger (16).",
+        title: isAr
+          ? 'الشروط العامة للاستخدام · Env Réseaux ولاية الجزائر (16)'
+          : "Conditions générales · Env Réseaux Wilaya d'Alger (16)",
+        description: isAr
+          ? 'الشروط العامة للولوج، ونطاق المسؤوليات، وضوابط التبليغ وتوثيق الاختلالات البيئية عبر منصة Env Réseaux ولاية الجزائر (16).'
+          : "Conditions générales d'accès, périmètres de responsabilité et authenticité des signalements environnementaux de la Wilaya d'Alger (16).",
         robots: 'index, follow',
       });
     } else if (!isKnownPublicRoute) {
       updatePageSeoMetadata({
-        title: "Page introuvable (404) · Env Réseaux Wilaya d'Alger (16)",
-        description:
-          "La page demandée n'existe pas sur la plateforme de suivi environnemental de la Wilaya d'Alger (16).",
+        title: isAr
+          ? 'الصفحة غير موجودة (404) · Env Réseaux ولاية الجزائر (16)'
+          : "Page introuvable (404) · Env Réseaux Wilaya d'Alger (16)",
+        description: isAr
+          ? 'الصفحة المطلوبة غير متوفرة على منصة متابعة البيئة لولاية الجزائر (16).'
+          : "La page demandée n'existe pas sur la plateforme de suivi environnemental de la Wilaya d'Alger (16).",
         robots: 'noindex, nofollow',
       });
     } else {
       updatePageSeoMetadata({
-        title:
-          "Env Réseaux · Wilaya d'Alger (16) — Pilotage environnemental & terrain",
-        description:
-          "Plateforme officielle de suivi, géolocalisation et synthèse hebdomadaire des anomalies environnementales des 57 communes de la Wilaya d'Alger (16).",
+        title: isAr
+          ? 'Env Réseaux · ولاية الجزائر (16) — المتابعة البيئية والميدانية'
+          : "Env Réseaux · Wilaya d'Alger (16) — Pilotage environnemental & terrain",
+        description: isAr
+          ? 'المنصة الرسمية لمتابعة الاختلالات البيئية وتحديد مواقعها وإعداد الحوصلة الأسبوعية لبلديات ولاية الجزائر (57 بلدية).'
+          : "Plateforme officielle de suivi, géolocalisation et synthèse hebdomadaire des anomalies environnementales des 57 communes de la Wilaya d'Alger (16).",
         robots: 'index, follow',
       });
     }
-  }, [isPrivacyRoute, isTermsRoute, isKnownPublicRoute]);
+  }, [isPrivacyRoute, isTermsRoute, isKnownPublicRoute, lang]);
 
   const [serverAnomalies, setServerAnomalies] = useState<AnomalyRecord[]>([]);
   const [socialPages, setSocialPages] = useState<SocialPageRecord[]>([]);

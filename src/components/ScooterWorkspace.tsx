@@ -232,6 +232,17 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     (settings?.scooterCanQualifyInterception ?? true);
   const canEditLocation =
     user?.role !== 'scooter' || (settings?.scooterCanEditLocation ?? true);
+  const canEditAnomaly = (item: AnomalyRecord): boolean => {
+    if (item.id.startsWith('offline_')) return false;
+    if (user?.role !== 'scooter') return true;
+    if (item.validationStatus !== 'valide') return true;
+    return (
+      item.status === 'treated' &&
+      !item.validatedBy &&
+      !item.validatedByName &&
+      !settings?.validationRequired
+    );
+  };
   const requireAfterPhoto = settings?.requireAfterPhoto ?? true;
   const requireGpsOnTreatment = settings?.requireGpsOnTreatment ?? false;
   const allowOfflineQueue = settings?.allowOfflineQueue ?? true;
@@ -2742,9 +2753,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                       item.status === 'treated' ||
                       item.coordinates ||
                       (isInterception && item.sourceUrl) ||
-                      (!item.id.startsWith('offline_') &&
-                        (user?.role !== 'scooter' ||
-                          item.validationStatus !== 'valide'))) && (
+                      canEditAnomaly(item)) && (
                       <div
                         className="flex flex-wrap items-center gap-2 border-t border-line pt-2.5"
                         onClick={(e) => e.stopPropagation()}
@@ -2788,9 +2797,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                           </button>
                         )}
 
-                        {!item.id.startsWith('offline_') &&
-                          (user?.role !== 'scooter' ||
-                            item.validationStatus !== 'valide') && (
+                        {canEditAnomaly(item) && (
                             <button
                               type="button"
                               onClick={() => setEditingAnomalyId(item.id)}
@@ -3798,9 +3805,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 </div>
               )}
 
-              {!selectedAnomaly.id.startsWith('offline_') &&
-                (user?.role !== 'scooter' ||
-                  selectedAnomaly.validationStatus !== 'valide') && (
+              {canEditAnomaly(selectedAnomaly) && (
                   <button
                     type="button"
                     onClick={() => setEditingAnomalyId(selectedAnomaly.id)}
@@ -3809,8 +3814,8 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     <Pencil className="h-4 w-4" />
                     <span>
                       {isAr
-                        ? 'تعديل البيانات (الرابط، البلدية، العنوان...)'
-                        : 'Modifier les données (lien, commune, adresse…)'}
+                        ? 'تعديل البيانات والصور (قبل / بعد، البلدية، العنوان...)'
+                        : 'Modifier les données et photos (AVANT / APRÈS, commune…)'}
                     </span>
                   </button>
                 )}

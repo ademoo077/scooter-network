@@ -137,15 +137,28 @@ export function canEditAnomalyContent(
   anomaly: {
     circonscription: string;
     commune: string;
+    status?: string | null;
     created_by?: number | null;
     validation_status?: string | null;
+    validated_by?: number | null;
   },
-  scope: EffectiveScope
+  scope: EffectiveScope,
+  options?: { validationRequired?: boolean }
 ): boolean {
   if (user.role === 'admin') return true;
   if (!isLocationInScope(anomaly.circonscription, anomaly.commune, scope)) {
     return false;
   }
   if (user.role === 'chef_section') return true;
+  // Treated points auto-marked 'valide' without explicit supervisor validation remain
+  // editable (fields and photos) by scooter inspectors in their own perimeter.
+  if (
+    anomaly.validation_status === 'valide' &&
+    anomaly.status === 'treated' &&
+    !anomaly.validated_by &&
+    !options?.validationRequired
+  ) {
+    return true;
+  }
   return anomaly.validation_status !== 'valide';
 }
