@@ -325,16 +325,24 @@ export const AdminScooterFleetPanel: React.FC<AdminScooterFleetPanelProps> = ({
             Batterie moyenne flotte
           </div>
           <div className="mt-1 font-mono-tabular text-2xl font-extrabold text-ink">
-            {telemetry ? `${telemetry.summary.avgBatteryLevel}%` : '—'}
+            {telemetry && telemetry.summary.avgBatteryLevel !== null
+              ? `${telemetry.summary.avgBatteryLevel}%`
+              : '—'}
           </div>
           <div
             className={`mt-1 text-xs font-semibold ${
-              fleetSummary.lowBatteryCount > 0 ? 'text-ruby' : 'text-emerald'
+              fleetSummary.lowBatteryCount > 0
+                ? 'text-ruby'
+                : telemetry?.summary.avgBatteryLevel === null
+                  ? 'text-muted'
+                  : 'text-emerald'
             }`}
           >
             {fleetSummary.lowBatteryCount > 0
               ? `${fleetSummary.lowBatteryCount} scooter(s) ≤ ${lowBatteryThreshold}%`
-              : `Tous au-dessus de ${lowBatteryThreshold}%`}
+              : telemetry?.summary.avgBatteryLevel === null
+                ? 'Aucune mesure batterie reçue'
+                : `Tous au-dessus de ${lowBatteryThreshold}%`}
           </div>
         </div>
 

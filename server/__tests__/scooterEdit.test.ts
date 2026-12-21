@@ -1,0 +1,295 @@
+import fs from 'fs';
+import type http from 'http';
+import os from 'os';
+import path from 'path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from '../app';
+import type { AppDatabase } from '../db';
+import { getCurrentWeekId } from '../referentiel';
+
+class CookieClient {
+  private cookies = new Map<string, string>();
+  constructor(private readonly baseUrl: string) {}
+
+  private buildCookieHeader(): string {
+    return Array.from(this.cookies.entries())
+      .map(([k, v]) => `${k}=${v}`)
+      .join('; ');
+  }
+
+  private captureCookies(res: Response) {
+    const getSetCookie = (res.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie;
+    const rawList = typeof getSetCookie === 'function' ? getSetCookie.call(res.headers) : [];
+    const fallback = res.headers.get('set-cookie');
+    const all = rawList.length > 0 ? rawList : fallback ? [fallback] : [];
+    for (const header of all) {
+      const firstPart = header.split(';')[0]?.trim();
+      if (!firstPart) continue;
+      const eqIdx = firstPart.indexOf('=');
+      if (eqIdx <= 0) continue;
+      const name = firstPart.slice(0, eqIdx).trim();
+      const val = firstPart.slice(eqIdx + 1).trim();
+      if (!val || header.toLowerCase().includes('max-age=0')) {
+        this.cookies.delete(name);
+      } else {
+        this.cookies.set(name, val);
+      }
+    }
+  }
+
+  async request(
+    urlPath: string,
+    init: { method?: string; json?: unknown } = {}
+  ): Promise<Response> {
+    const headers: Record<string, string> = { Origin: this.baseUrl };
+    const cookieHeader = this.buildCookieHeader();
+    if (cookieHeader) headers.Cookie = cookieHeader;
+    let body: BodyInit | undefined;
+    if (init.json !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      body = JSON.stringify(init.json);
+    }
+    const res = await fetch(`${this.baseUrl}${urlPath}`, {
+      method: init.method || 'GET',
+      headers,
+      body,
+    });
+    this.captureCookies(res);
+    return res;
+  }
+}
+
+describe('Scooter editing of signalements and interceptions (PATCH /api/anomalies/:id)', () => {
+  let tmpDir: string;
+  let server: http.Server;
+  let baseUrl: string;
+  let db: AppDatabase;
+  let adminClient: CookieClient;
+  let scooterClient: CookieClient;
+  let week: string;
+
+  beforeAll(async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wilaya-scooter-edit-'));
+    const uploadDir = path.join(tmpDir, 'uploads');
+    process.env.DATABASE_URL = '';
+    process.env.UPLOAD_DIR = uploadDir;
+    process.env.ADMIN_INITIAL_PASSWORD = '';
+
+    const created = await createApp({
+      databaseUrl: '',
+      uploadDir,
+      disableRateLimit: true,
+    });
+    db = created.db;
+
+    await new Promise<void>((resolve) => {
+      server = created.app.listen(0, '127.0.0.1', () => {
+        const addr = server.address() as { port: number };
+        baseUrl = `http://127.0.0.1:${addr.port}`;
+        resolve();
+      });
+    });
+
+    adminClient = new CookieClient(baseUrl);
+    scooterClient = new CookieClient(baseUrl);
+    week = getCurrentWeekId();
+
+    const boot = await adminClient.request('/api/auth/bootstrap', {
+      method: 'POST',
+      json: {
+        username: 'admin.edit',
+        fullName: 'Admin Edit',
+        password: 'AdminPassword16!',
+        seedDemoAccounts: true,
+      },
+    });
+    expect(boot.status).toBe(201);
+
+    const createScooter = await adminClient.request('/api/users', {
+      method: 'POST',
+      json: {
+        username: 'scooter.editor',
+        fullName: 'Scooter Editor',
+        role: 'scooter',
+        phone: '0550009988',
+        temporaryPassword: 'TempSc16!Edit',
+      },
+    });
+    expect(createScooter.status).toBe(201);
+    const { user: scooterUser } = (await createScooter.json()) as {
+      user: { id: number };
+    };
+
+    const assign = await adminClient.request(`/api/users/${scooterUser.id}/assignments`, {
+      method: 'PUT',
+      json: {
+        items: [
+          { circonscriptionId: 'sidi_mhamed', commune: 'Alger-Centre', isPrimary: true },
+          { circonscriptionId: 'sidi_mhamed', commune: "Sidi M'Hamed", isPrimary: false },
+        ],
+        reason: 'Affectation multi-communes test',
+      },
+    });
+    expect(assign.status).toBe(200);
+
+    const login = await scooterClient.request('/api/auth/login', {
+      method: 'POST',
+      json: { username: 'scooter.editor', password: 'TempSc16!Edit' },
+    });
+    expect(login.status).toBe(200);
+
+    const pwdChange = await scooterClient.request('/api/auth/change-password', {
+      method: 'POST',
+      json: {
+        currentPassword: 'TempSc16!Edit',
+        newPassword: 'FinalSc16!Edit',
+      },
+    });
+    expect(pwdChange.status).toBe(200);
+  });
+
+  afterAll(async () => {
+    if (server) {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+    if (db) await db.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('allows scooter to add/update/clear sourceUrl, fix commune within scope, update taxonomy, and logs updated events', async () => {
+    // Scooter creates an interception without link and with wrong commune
+    const createRes = await scooterClient.request('/api/anomalies', {
+      method: 'POST',
+      json: {
+        week,
+        circonscription: 'sidi_mhamed',
+        commune: 'Alger-Centre',
+        type: 'dechets_menagers',
+        priority: 'normale',
+        epic: 'NETCOM',
+        status: 'untreated',
+        location: 'Rue Didouche Mourad 12',
+        origin: 'reseaux_sociaux',
+        reportNature: 'interception',
+      },
+    });
+    expect(createRes.status).toBe(201);
+    const { anomaly } = (await createRes.json()) as {
+      anomaly: { id: string; commune: string; sourceUrl?: string };
+    };
+    expect(anomaly.commune).toBe('Alger-Centre');
+    expect(anomaly.sourceUrl).toBeUndefined();
+
+    // Lookup valid taxonomy record from DB
+    const domain = await db.get<{ ordre: number; group_ordre: number; macro_type: string; domaine_ar: string }>(
+      'SELECT ordre, group_ordre, macro_type, domaine_ar FROM taxonomy_domains WHERE active = true LIMIT 1'
+    );
+    expect(domain).toBeTruthy();
+
+    // Scooter updates forgotten link, corrects commune to Sidi M'Hamed, edits location & taxonomy
+    const patchRes = await scooterClient.request(`/api/anomalies/${anomaly.id}`, {
+      method: 'PATCH',
+      json: {
+        commune: "Sidi M'Hamed",
+        sourceUrl: 'https://facebook.com/wilaya/posts/123456',
+        location: 'Rue Didouche Mourad 45',
+        priority: 'haute',
+        type: domain!.macro_type,
+        groupeOrdre: domain!.group_ordre,
+        domaineOrdre: domain!.ordre,
+        domaineAr: domain!.domaine_ar,
+      },
+    });
+    expect(patchRes.status).toBe(200);
+    const { anomaly: updated } = (await patchRes.json()) as {
+      anomaly: {
+        commune: string;
+        sourceUrl?: string;
+        location: string;
+        priority: string;
+        domaineOrdre?: number;
+      };
+    };
+    expect(updated.commune).toBe("Sidi M'Hamed");
+    expect(updated.sourceUrl).toBe('https://facebook.com/wilaya/posts/123456');
+    expect(updated.location).toBe('Rue Didouche Mourad 45');
+    expect(updated.priority).toBe('haute');
+    expect(updated.domaineOrdre).toBe(domain!.ordre);
+
+    // Event timeline includes 'updated' entry
+    const eventsRes = await scooterClient.request(`/api/anomalies/${anomaly.id}/events`);
+    expect(eventsRes.status).toBe(200);
+    const { events } = (await eventsRes.json()) as {
+      events: { event: string; comment?: string }[];
+    };
+    expect(events.some((e) => e.event === 'updated' && e.comment?.includes('commune'))).toBe(true);
+    expect(events.some((e) => e.event === 'updated' && e.comment?.includes('lien'))).toBe(true);
+
+    // Scooter can clear the link
+    const clearRes = await scooterClient.request(`/api/anomalies/${anomaly.id}`, {
+      method: 'PATCH',
+      json: { sourceUrl: null },
+    });
+    expect(clearRes.status).toBe(200);
+    const { anomaly: cleared } = (await clearRes.json()) as {
+      anomaly: { sourceUrl?: string };
+    };
+    expect(cleared.sourceUrl).toBeUndefined();
+  });
+
+  it('blocks unsafe URLs, out-of-scope communes, nature bypass, and edits after validation', async () => {
+    const createRes = await scooterClient.request('/api/anomalies', {
+      method: 'POST',
+      json: {
+        week,
+        circonscription: 'sidi_mhamed',
+        commune: 'Alger-Centre',
+        type: 'dechets_menagers',
+        priority: 'haute',
+        epic: 'NETCOM',
+        status: 'untreated',
+        location: 'Place Audin',
+        origin: 'reseaux_sociaux',
+        reportNature: 'interception',
+      },
+    });
+    expect(createRes.status).toBe(201);
+    const { anomaly } = (await createRes.json()) as { anomaly: { id: string } };
+
+    // Unsafe URL rejected
+    const badUrlRes = await scooterClient.request(`/api/anomalies/${anomaly.id}`, {
+      method: 'PATCH',
+      json: { sourceUrl: 'javascript:alert(1)' },
+    });
+    expect(badUrlRes.status).toBe(400);
+
+    // Out-of-scope commune rejected
+    const outScopeRes = await scooterClient.request(`/api/anomalies/${anomaly.id}`, {
+      method: 'PATCH',
+      json: { circonscription: 'rouiba', commune: 'Rouiba' },
+    });
+    expect(outScopeRes.status).toBe(403);
+    const outScopeBody = (await outScopeRes.json()) as { code: string };
+    expect(outScopeBody.code).toBe('OUT_OF_PERIMETER');
+
+    // Flipping interception -> signalement via PATCH blocked for scooter
+    const bypassRes = await scooterClient.request(`/api/anomalies/${anomaly.id}`, {
+      method: 'PATCH',
+      json: { reportNature: 'signalement' },
+    });
+    expect(bypassRes.status).toBe(403);
+
+    // Lock anomaly after validation
+    await db.run(
+      `UPDATE anomalies SET validation_status = 'valide' WHERE id = $1`,
+      [anomaly.id]
+    );
+    const lockedRes = await scooterClient.request(`/api/anomalies/${anomaly.id}`, {
+      method: 'PATCH',
+      json: { sourceUrl: 'https://facebook.com/wilaya/posts/999' },
+    });
+    expect(lockedRes.status).toBe(403);
+    const lockedBody = (await lockedRes.json()) as { code: string };
+    expect(lockedBody.code).toBe('LOCKED_AFTER_VALIDATION');
+  });
+});

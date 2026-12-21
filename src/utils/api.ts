@@ -266,6 +266,15 @@ export interface AnomalyPayload {
   confirmDuplicate?: boolean;
 }
 
+export type PatchAnomalyPayload = Partial<
+  Omit<AnomalyPayload, 'sourcePageId' | 'sourcePlatform' | 'sourceUrl'>
+> & {
+  sourcePageId?: string | null;
+  sourcePlatform?: SocialPlatform | null;
+  sourceUrl?: string | null;
+  assignedTo?: number | null;
+};
+
 export interface TaxonomyGroupPayload {
   ordre?: number;
   labelFr: string;
@@ -604,11 +613,12 @@ export const api = {
       json: payload,
     }),
 
-  patchAnomaly: (id: string, payload: Partial<AnomalyPayload> & { assignedTo?: number | null }) =>
+  patchAnomaly: (id: string, payload: PatchAnomalyPayload) =>
     apiFetch<{ anomaly: AnomalyRecord }>(`/api/anomalies/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       json: payload,
     }),
+
 
   qualifyInterception: (
     id: string,

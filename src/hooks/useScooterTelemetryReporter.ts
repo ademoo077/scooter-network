@@ -34,6 +34,7 @@ export interface LocalScooterDeviceTelemetry {
   gpsRequesting: boolean;
   isInsecureContext: boolean;
   requestGpsNow: () => Promise<{ lat: number; lng: number } | null>;
+  getLastGpsError: () => string | null;
 }
 
 export function isInsecureWindowContext(): boolean {
@@ -163,7 +164,7 @@ export function useScooterTelemetryReporter(
     : null;
 
   const [deviceSnapshot, setDeviceSnapshot] = useState<
-    Omit<LocalScooterDeviceTelemetry, 'requestGpsNow'>
+    Omit<LocalScooterDeviceTelemetry, 'requestGpsNow' | 'getLastGpsError'>
   >({
     batteryLevel: null,
     isCharging: null,
@@ -691,8 +692,11 @@ export function useScooterTelemetryReporter(
     };
   }, [enabled, clampedIntervalMs, requestGpsNow, startWatchIfNeeded, stopWatch]);
 
+  const getLastGpsError = useCallback(() => stateRef.current.gpsError, []);
+
   return {
     ...deviceSnapshot,
     requestGpsNow,
+    getLastGpsError,
   };
 }

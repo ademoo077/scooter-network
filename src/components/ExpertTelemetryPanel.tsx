@@ -644,7 +644,10 @@ ${trkpts}
             hint={
               (summary?.lowBatteryCount ?? 0) > 0
                 ? 'Recharge recommandée rapidement'
-                : 'Autonomie nominale sur la flotte'
+                : summary?.avgBatteryLevel === null ||
+                    summary?.avgBatteryLevel === undefined
+                  ? 'Aucune mesure batterie reçue'
+                  : 'Autonomie nominale sur la flotte'
             }
             icon={<AlertTriangle className="h-4 w-4" />}
             tone={(summary?.lowBatteryCount ?? 0) > 0 ? 'ruby' : 'emerald'}

@@ -99,11 +99,26 @@ const createAnomalySchema = z.object({
   confirmDuplicate: z.boolean().optional(),
 });
 
+function isSafeHttpUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 const patchAnomalySchema = z.object({
   circonscription: z.string().optional(),
   commune: z.string().trim().min(1).max(80).optional(),
+  type: z.string().trim().min(1).max(80).optional(),
+  groupeOrdre: z.number().int().min(1).max(9999).optional(),
+  domaineOrdre: z.number().int().min(1).max(9999).optional(),
+  domaineAr: z.string().trim().max(160).optional(),
+  subTypeOrdre: z.number().int().min(1).max(9999).optional(),
+  subTypeAr: z.string().trim().max(160).optional(),
   priority: z.enum(['critique', 'haute', 'normale']).optional(),
-  epic: z.string().optional(),
+  epic: z.string().trim().min(1).max(40).optional(),
   location: z.string().trim().min(2).max(240).optional(),
   notes: z.string().trim().max(1000).optional(),
   coordinates: z
@@ -124,7 +139,7 @@ const patchAnomalySchema = z.object({
     .string()
     .trim()
     .max(500)
-    .refine((v) => !v || /^https?:\/\/.+/i.test(v), 'URL http/https requise')
+    .refine((v) => !v || isSafeHttpUrl(v), 'URL http/https requise')
     .nullable()
     .optional(),
   assignedTo: z.number().int().positive().nullable().optional(),
@@ -965,7 +980,50 @@ export function createAnomalyRouter(
       }
 
       const d = parsed.data;
-      if (d.epic !== undefined) {
+
+      if (
+        req.authUser!.role === 'scooter' &&
+        d.reportNature !== undefined &&
+        d.reportNature !== (row.report_nature ?? 'signalement')
+      ) {
+        res.status(403).json({
+          code: 'FORBIDDEN',
+          error:
+            'Utilisez la qualification terrain (photo AVANT + GPS) pour transformer une interception en signalement.',
+        });
+        return;
+      }
+
+      const nextType = d.type ?? row.type;
+      const nextEpic = d.epic ?? row.epic;
+      const nextGroupeOrdre =
+        d.groupeOrdre !== undefined ? d.groupeOrdre : row.groupe_ordre ?? undefined;
+      const nextDomaineOrdre =
+        d.domaineOrdre !== undefined ? d.domaineOrdre : row.domaine_ordre ?? undefined;
+      const nextSubTypeOrdre =
+        d.subTypeOrdre !== undefined ? d.subTypeOrdre : row.sub_type_ordre ?? undefined;
+      const hasTaxonomyEdit =
+        d.type !== undefined ||
+        d.groupeOrdre !== undefined ||
+        d.domaineOrdre !== undefined ||
+        d.subTypeOrdre !== undefined;
+
+      if (hasTaxonomyEdit) {
+        const taxonomyError = await validateTaxonomyReferences(db, {
+          type: nextType,
+          epic: nextEpic,
+          groupeOrdre: nextGroupeOrdre,
+          domaineOrdre: nextDomaineOrdre,
+          subTypeOrdre: nextSubTypeOrdre,
+        });
+        if (taxonomyError) {
+          res.status(400).json({
+            code: 'INVALID_TAXONOMY',
+            error: taxonomyError,
+          });
+          return;
+        }
+      } else if (d.epic !== undefined) {
         const epicRow = await db.get<{ code: string }>(
           'SELECT code FROM taxonomy_epics WHERE code = $1 AND active = true',
           [d.epic]
@@ -978,6 +1036,7 @@ export function createAnomalyRouter(
           return;
         }
       }
+
       const nextCirc = (d.circonscription ?? row.circonscription) as CirconscriptionId;
       const nextCommune = d.commune ?? row.commune;
       if (!isValidCommuneInCirc(nextCirc, nextCommune)) {
@@ -1027,33 +1086,117 @@ export function createAnomalyRouter(
         }
       }
 
+      const nextPriority = d.priority ?? row.priority ?? 'normale';
+      const nextLocation = d.location ?? row.location ?? '';
+      const nextNotes = d.notes ?? row.notes ?? '';
+      const nextOrigin = d.origin ?? row.origin;
+      const nextReportNature =
+        d.reportNature ?? row.report_nature ?? 'signalement';
+      const nextSourcePageId =
+        d.sourcePageId !== undefined
+          ? d.sourcePageId || null
+          : row.source_page_id;
+      const nextSourcePlatform =
+        d.sourcePlatform !== undefined
+          ? d.sourcePlatform || null
+          : row.source_platform;
+      const nextSourceUrl =
+        d.sourceUrl !== undefined ? d.sourceUrl || null : row.source_url;
+      const nextDomaineAr =
+        d.domaineAr !== undefined ? d.domaineAr || null : row.domaine_ar;
+      const nextSubTypeAr =
+        d.subTypeAr !== undefined ? d.subTypeAr || null : row.sub_type_ar;
+
+      const changedFields: string[] = [];
+      if (nextCirc !== row.circonscription) changedFields.push('circonscription');
+      if (nextCommune !== row.commune) changedFields.push('commune');
+      if (nextType !== row.type || nextDomaineOrdre !== (row.domaine_ordre ?? undefined) || nextSubTypeOrdre !== (row.sub_type_ordre ?? undefined)) {
+        changedFields.push('catégorie');
+      }
+      if (nextPriority !== (row.priority ?? 'normale')) changedFields.push('priorité');
+      if (nextEpic !== row.epic) changedFields.push('epic');
+      if (nextLocation !== (row.location ?? '')) changedFields.push('adresse');
+      if (nextNotes !== (row.notes ?? '')) changedFields.push('notes');
+      if (d.coordinates && (d.coordinates.lat !== row.lat || d.coordinates.lng !== row.lng)) {
+        changedFields.push('gps');
+      }
+      if (nextOrigin !== row.origin) changedFields.push('origine');
+      if (nextReportNature !== (row.report_nature ?? 'signalement')) {
+        changedFields.push('nature');
+      }
+      if (nextSourcePageId !== row.source_page_id) changedFields.push('page');
+      if (nextSourceUrl !== row.source_url) changedFields.push('lien');
+
       await db.run(
         `UPDATE anomalies SET
-          circonscription = $1, commune = $2, priority = $3, epic = $4,
-          location = $5, notes = $6, lat = $7, lng = $8, place_id = $9,
-          origin = $10, report_nature = $11, source_page_id = $12,
-          source_platform = $13, source_url = $14,
-          assigned_to = $15, updated_at = now()
-         WHERE id = $16`,
+          circonscription = $1, commune = $2, type = $3,
+          groupe_ordre = $4, domaine_ordre = $5, domaine_ar = $6,
+          sub_type_ordre = $7, sub_type_ar = $8,
+          priority = $9, epic = $10,
+          location = $11, notes = $12, lat = $13, lng = $14, place_id = $15,
+          origin = $16, report_nature = $17, source_page_id = $18,
+          source_platform = $19, source_url = $20,
+          assigned_to = $21, updated_at = now()
+         WHERE id = $22`,
         [
           nextCirc,
           nextCommune,
-          d.priority ?? row.priority ?? 'normale',
-          d.epic ?? row.epic,
-          d.location ?? row.location ?? '',
-          d.notes ?? row.notes ?? '',
+          nextType,
+          nextGroupeOrdre ?? null,
+          nextDomaineOrdre ?? null,
+          nextDomaineAr,
+          nextSubTypeOrdre ?? null,
+          nextSubTypeAr,
+          nextPriority,
+          nextEpic,
+          nextLocation,
+          nextNotes,
           d.coordinates ? d.coordinates.lat : row.lat,
           d.coordinates ? d.coordinates.lng : row.lng,
           d.placeId !== undefined ? d.placeId : row.place_id,
-          d.origin ?? row.origin,
-          d.reportNature ?? row.report_nature ?? 'signalement',
-          d.sourcePageId !== undefined ? d.sourcePageId : row.source_page_id,
-          d.sourcePlatform !== undefined ? d.sourcePlatform : row.source_platform,
-          d.sourceUrl !== undefined ? d.sourceUrl : row.source_url,
+          nextOrigin,
+          nextReportNature,
+          nextSourcePageId,
+          nextSourcePlatform,
+          nextSourceUrl,
           nextAssigned,
           row.id,
         ]
       );
+
+      if (changedFields.length > 0) {
+        const fromParts: string[] = [];
+        const toParts: string[] = [];
+        if (nextCommune !== row.commune) {
+          fromParts.push(row.commune);
+          toParts.push(nextCommune);
+        }
+        if (nextSourceUrl !== row.source_url) {
+          fromParts.push(row.source_url ? 'lien renseigné' : 'sans lien');
+          toParts.push(nextSourceUrl ? 'lien mis à jour' : 'lien retiré');
+        }
+        await recordAnomalyEvent(db, {
+          anomalyId: row.id,
+          userId: req.authUser!.id,
+          event: 'updated',
+          fromValue: fromParts.length > 0 ? fromParts.join(' · ') : null,
+          toValue: toParts.length > 0 ? toParts.join(' · ') : null,
+          comment: `Données modifiées : ${changedFields.join(', ')}`,
+        });
+        await writeAuditLog(db, {
+          userId: req.authUser!.id,
+          action: 'UPDATE_ANOMALY',
+          entity: 'anomaly',
+          entityId: row.id,
+          details: {
+            reference: row.reference,
+            changedFields,
+            previousCommune: nextCommune !== row.commune ? row.commune : undefined,
+            commune: nextCommune,
+          },
+          ip: getClientIp(req),
+        });
+      }
 
       const updated = (await db.get<RawAnomalyRow>(
         `${ANOMALY_SELECT} WHERE a.id = $1`,

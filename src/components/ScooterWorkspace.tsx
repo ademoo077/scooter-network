@@ -31,6 +31,7 @@ import {
   Mic,
   MicOff,
   Navigation,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -89,6 +90,7 @@ import { BeforeAfterSlider } from './BeforeAfterSlider';
 import { FieldTreatmentModal } from './FieldTreatmentModal';
 import { ScooterLogo } from './ScooterLogo';
 import { DualPhotoPicker } from './scooter/DualPhotoPicker';
+import { ScooterEditAnomalyModal } from './scooter/ScooterEditAnomalyModal';
 import { ScooterGuideModal } from './scooter/ScooterGuideModal';
 import { ScooterHistorySection } from './scooter/ScooterHistorySection';
 import { ScooterMobileMap } from './scooter/ScooterMobileMap';
@@ -381,6 +383,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
   const [expertTreatmentId, setExpertTreatmentId] = useState<string | null>(
     null
   );
+  const [editingAnomalyId, setEditingAnomalyId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!focusRequest) return;
@@ -557,6 +560,10 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
   const expertTreatmentRecord = useMemo(
     () => anomalies.find((a) => a.id === expertTreatmentId) || null,
     [anomalies, expertTreatmentId]
+  );
+  const editingAnomaly = useMemo(
+    () => anomalies.find((a) => a.id === editingAnomalyId) || null,
+    [anomalies, editingAnomalyId]
   );
 
   useEffect(() => {
@@ -795,8 +802,16 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
       }
       return fix;
     }
+    const freshError = deviceTelemetry.getLastGpsError();
     setGpsNotice(
-      deviceTelemetry.gpsError || 'Accès GPS refusé ou indisponible.'
+      freshError ||
+        (isInsecureGpsContext
+          ? isAr
+            ? 'يتطلب HTTPS لتفعيل تحديد الموقع.'
+            : 'HTTPS requis pour activer la géolocalisation.'
+          : isAr
+            ? 'تعذر الحصول على الموقع حالياً. يرجى المحاولة مجدداً.'
+            : 'Impossible d’obtenir la position pour le moment. Réessayez.')
     );
     return null;
   };
@@ -2066,8 +2081,12 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                         platform.isIOS && (
                           <p className="mt-1 text-[11px] font-medium leading-relaxed text-ink/80">
                             {isAr
-                              ? 'Réglages > Confidentialité et sécurité > Service de localisation > Sites web Safari > « Lorsque l’app est active » + Position exacte'
-                              : 'الإعدادات > الخصوصية والأمن > خدمات الموقع > مواقع Safari > « أثناء استخدام التطبيق » + الموقع الدقيق'}
+                              ? platform.isStandalone
+                                ? 'Réglages > Confidentialité et sécurité > Service de localisation > Sites web Safari (ou app sur l’écran d’accueil) > « Lorsque l’app est active » + Position exacte'
+                                : 'Réglages > Confidentialité et sécurité > Service de localisation > Sites web Safari > « Lorsque l’app est active » + Position exacte'
+                              : platform.isStandalone
+                                ? 'الإعدادات > الخصوصية والأمن > خدمات الموقع > مواقع Safari (أو تطبيق الشاشة الرئيسية) > « أثناء استخدام التطبيق » + الموقع الدقيق'
+                                : 'الإعدادات > الخصوصية والأمن > خدمات الموقع > مواقع Safari > « أثناء استخدام التطبيق » + الموقع الدقيق'}
                           </p>
                         )}
                     </div>
@@ -2722,7 +2741,10 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     {(canQuickAct ||
                       item.status === 'treated' ||
                       item.coordinates ||
-                      (isInterception && item.sourceUrl)) && (
+                      (isInterception && item.sourceUrl) ||
+                      (!item.id.startsWith('offline_') &&
+                        (user?.role !== 'scooter' ||
+                          item.validationStatus !== 'valide'))) && (
                       <div
                         className="flex flex-wrap items-center gap-2 border-t border-line pt-2.5"
                         onClick={(e) => e.stopPropagation()}
@@ -2765,6 +2787,19 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                             </span>
                           </button>
                         )}
+
+                        {!item.id.startsWith('offline_') &&
+                          (user?.role !== 'scooter' ||
+                            item.validationStatus !== 'valide') && (
+                            <button
+                              type="button"
+                              onClick={() => setEditingAnomalyId(item.id)}
+                              className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border border-line bg-canvas-soft px-3 text-xs font-bold text-ink hover:bg-surface cursor-pointer"
+                            >
+                              <Pencil className="h-4 w-4 text-primary" />
+                              <span>{isAr ? 'تعديل' : 'Modifier'}</span>
+                            </button>
+                          )}
 
                         {isInterception && item.sourceUrl && (
                           <a
@@ -3763,6 +3798,23 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 </div>
               )}
 
+              {!selectedAnomaly.id.startsWith('offline_') &&
+                (user?.role !== 'scooter' ||
+                  selectedAnomaly.validationStatus !== 'valide') && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingAnomalyId(selectedAnomaly.id)}
+                    className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/8 px-3 text-xs font-bold text-primary hover:bg-primary/14 cursor-pointer"
+                  >
+                    <Pencil className="h-4 w-4" />
+                    <span>
+                      {isAr
+                        ? 'تعديل البيانات (الرابط، البلدية، العنوان...)'
+                        : 'Modifier les données (lien, commune, adresse…)'}
+                    </span>
+                  </button>
+                )}
+
               {selectedAnomaly.sourceUrl && (
                 <a
                   href={selectedAnomaly.sourceUrl}
@@ -4230,6 +4282,36 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
             isAr
               ? 'تم تسجيل المعالجة بنجاح.'
               : 'Traitement enregistré : photo APRÈS, localisation et rue détectée.'
+          );
+        }}
+      />
+
+      <ScooterEditAnomalyModal
+        anomaly={editingAnomaly}
+        scope={scope}
+        socialPages={socialPages}
+        canEditLocation={canEditLocation}
+        allowOfflineQueue={allowOfflineQueue}
+        onClose={() => setEditingAnomalyId(null)}
+        onSaved={async (mode) => {
+          const editedId = editingAnomalyId;
+          await onRefresh();
+          if (mode === 'online' && editedId && selectedId === editedId) {
+            try {
+              const evRes = await api.getAnomalyEvents(editedId);
+              setEvents(evRes.events);
+            } catch {
+              // ignore event refresh error
+            }
+          }
+          setActionMsg(
+            mode === 'offline'
+              ? isAr
+                ? 'تم حفظ التعديلات محلياً — ستتم المزامنة عند عودة الإنترنت.'
+                : 'Modifications enregistrées hors ligne — synchronisation automatique au retour du réseau.'
+              : isAr
+                ? 'تم حفظ التعديلات بنجاح ✓'
+                : 'Modifications enregistrées ✓'
           );
         }}
       />
