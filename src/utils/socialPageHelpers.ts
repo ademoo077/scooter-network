@@ -12,11 +12,16 @@ const TRACKING_QUERY_PARAMS = new Set([
   'igsh',
   'mibextid',
   'ref',
+  'refsrc',
   's',
   'si',
   't',
   'rdid',
   'share_url',
+  'paipv',
+  'eav',
+  '_rdr',
+  'hrc',
 ]);
 
 export function normalizeSocialPageUrlClient(raw: string): string {
@@ -29,8 +34,7 @@ export function normalizeSocialPageUrlClient(raw: string): string {
     const parsed = new URL(withScheme);
     const host = parsed.hostname
       .toLowerCase()
-      .replace(/^www\./, '')
-      .replace(/^m\./, '');
+      .replace(/^(?:www|m|mobile|web|mbasic)\./, '');
     const pathname = parsed.pathname.replace(/\/+$/, '');
     const keptParams: [string, string][] = [];
     parsed.searchParams.forEach((value, key) => {
@@ -46,7 +50,7 @@ export function normalizeSocialPageUrlClient(raw: string): string {
       : '';
     return `${host}${pathname}${qs}`.toLowerCase();
   } catch {
-    return trimmed.toLowerCase().replace(/\/+$/, '');
+    return trimmed.toLowerCase().replace(/#.*$/, '').replace(/\/+$/, '');
   }
 }
 

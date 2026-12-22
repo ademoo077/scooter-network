@@ -37,6 +37,7 @@ import {
   parseAnyDateToIso,
 } from '../referentiel';
 import { canEditAnomalyContent, isLocationInScope } from '../scope';
+import { normalizeSocialUrl } from '../socialUrl';
 import {
   AnomalyRecord,
   CirconscriptionId,
@@ -465,6 +466,98 @@ export function createAnomalyRouter(
     })
   );
 
+  async function findWilayaDuplicateBySourceUrl(
+    rawUrl: string,
+    scope: AuthenticatedRequest['authScope'],
+    excludeId?: string
+  ): Promise<{
+    reference: string;
+    commune: string;
+    circonscription: CirconscriptionId;
+    status: string;
+    reportNature: ReportNature;
+    inScope: boolean;
+    id?: string;
+    location?: string;
+  } | null> {
+    const normalized = normalizeSocialUrl(rawUrl);
+    if (!normalized) return null;
+
+    const candidates = await db.all<{
+      id: string;
+      reference: string;
+      circonscription: CirconscriptionId;
+      commune: string;
+      status: string;
+      report_nature: ReportNature | null;
+      location: string | null;
+      source_url: string;
+    }>(
+      excludeId
+        ? `SELECT id, reference, circonscription, commune, status, report_nature, location, source_url
+           FROM anomalies
+           WHERE deleted_at IS NULL AND source_url IS NOT NULL AND id != $1
+           ORDER BY CASE WHEN status = 'treated' THEN 1 ELSE 0 END ASC, updated_at DESC`
+        : `SELECT id, reference, circonscription, commune, status, report_nature, location, source_url
+           FROM anomalies
+           WHERE deleted_at IS NULL AND source_url IS NOT NULL
+           ORDER BY CASE WHEN status = 'treated' THEN 1 ELSE 0 END ASC, updated_at DESC`,
+      excludeId ? [excludeId] : []
+    );
+
+    for (const row of candidates) {
+      if (normalizeSocialUrl(row.source_url) !== normalized) continue;
+      const inScope = scope
+        ? isLocationInScope(row.circonscription, row.commune, scope)
+        : false;
+      if (inScope) {
+        return {
+          id: row.id,
+          reference: row.reference,
+          commune: row.commune,
+          circonscription: row.circonscription,
+          status: row.status,
+          reportNature: row.report_nature ?? 'signalement',
+          location: row.location ?? '',
+          inScope: true,
+        };
+      }
+      return {
+        reference: row.reference,
+        commune: row.commune,
+        circonscription: row.circonscription,
+        status: row.status,
+        reportNature: row.report_nature ?? 'signalement',
+        inScope: false,
+      };
+    }
+
+    return null;
+  }
+
+  // Wilaya-wide duplicate social URL check (privacy-safe for out-of-scope matches)
+  router.get(
+    '/anomalies/check-source-url',
+    requireAuth,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+      const excludeId =
+        typeof req.query.excludeId === 'string' && req.query.excludeId.trim()
+          ? req.query.excludeId.trim()
+          : undefined;
+      if (!rawUrl || rawUrl.length > 2000) {
+        res.json({ duplicate: null });
+        return;
+      }
+      const duplicate = await findWilayaDuplicateBySourceUrl(
+        rawUrl,
+        req.authScope!,
+        excludeId
+      );
+      res.json({ duplicate });
+    })
+  );
+
   // Scoped treatment & field activity history across user's perimeter
   router.get(
     '/anomalies/history',
@@ -606,6 +699,21 @@ export function createAnomalyRouter(
         return;
       }
 
+      if (d.sourceUrl?.trim()) {
+        const dup = await findWilayaDuplicateBySourceUrl(d.sourceUrl, scope);
+        if (dup) {
+          res.status(409).json({
+            code: 'DUPLICATE_SOURCE_URL',
+            error: dup.inScope
+              ? `Ce lien a déjà été déclaré (${dup.reference} · ${dup.commune}).`
+              : `Ce lien a déjà été déclaré dans ${dup.commune} (${dup.reference}, hors de votre secteur).`,
+            duplicateReference: dup.reference,
+            duplicate: dup,
+          });
+          return;
+        }
+      }
+
       if (!d.forceDuplicate && !d.confirmDuplicate) {
         const openRows = await db.all<{
           id: string;
@@ -613,28 +721,14 @@ export function createAnomalyRouter(
           location: string | null;
           lat: number | null;
           lng: number | null;
-          source_url: string | null;
         }>(
-          `SELECT id, reference, location, lat, lng, source_url
+          `SELECT id, reference, location, lat, lng
            FROM anomalies
            WHERE deleted_at IS NULL AND status != 'treated' AND circonscription = $1`,
           [d.circonscription]
         );
 
         for (const existing of openRows) {
-          if (
-            d.sourceUrl &&
-            existing.source_url &&
-            existing.source_url.trim().toLowerCase() ===
-              d.sourceUrl.trim().toLowerCase()
-          ) {
-            res.status(409).json({
-              code: 'DUPLICATE_SOURCE_URL',
-              error: `Un signalement ouvert (${existing.reference}) utilise déjà ce lien.`,
-              duplicateReference: existing.reference,
-            });
-            return;
-          }
           if (
             d.coordinates &&
             existing.lat !== null &&
@@ -1121,6 +1215,29 @@ export function createAnomalyRouter(
           : row.source_platform;
       const nextSourceUrl =
         d.sourceUrl !== undefined ? d.sourceUrl || null : row.source_url;
+      if (
+        d.sourceUrl !== undefined &&
+        nextSourceUrl &&
+        normalizeSocialUrl(nextSourceUrl) !==
+          normalizeSocialUrl(row.source_url ?? '')
+      ) {
+        const dup = await findWilayaDuplicateBySourceUrl(
+          nextSourceUrl,
+          req.authScope!,
+          row.id
+        );
+        if (dup) {
+          res.status(409).json({
+            code: 'DUPLICATE_SOURCE_URL',
+            error: dup.inScope
+              ? `Ce lien a déjà été déclaré (${dup.reference} · ${dup.commune}).`
+              : `Ce lien a déjà été déclaré dans ${dup.commune} (${dup.reference}, hors de votre secteur).`,
+            duplicateReference: dup.reference,
+            duplicate: dup,
+          });
+          return;
+        }
+      }
       const nextDomaineAr =
         d.domaineAr !== undefined ? d.domaineAr || null : row.domaine_ar;
       const nextSubTypeAr =

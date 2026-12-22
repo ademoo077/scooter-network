@@ -17,44 +17,9 @@ import {
   SOCIAL_PLATFORMS,
 } from '../referentiel';
 import { isLocationInScope } from '../scope';
+import { normalizeSocialUrl as normalizeSocialPageUrl } from '../socialUrl';
 import { loadTaxonomy } from '../taxonomyStore';
 import { CirconscriptionId } from '../../src/types/anomaly';
-
-const TRACKING_QUERY_PARAMS = new Set([
-  'fbclid',
-  'igshid',
-  'igsh',
-  'mibextid',
-  'ref',
-  's',
-  'si',
-  't',
-  'rdid',
-  'share_url',
-]);
-
-function normalizeSocialPageUrl(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return '';
-  try {
-    const parsed = new URL(trimmed);
-    const host = parsed.hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
-    const pathname = parsed.pathname.replace(/\/+$/, '');
-    const keptParams: [string, string][] = [];
-    parsed.searchParams.forEach((value, key) => {
-      const lower = key.toLowerCase();
-      if (lower.startsWith('utm_') || TRACKING_QUERY_PARAMS.has(lower)) return;
-      keptParams.push([lower, value]);
-    });
-    keptParams.sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
-    const qs = keptParams.length
-      ? `?${keptParams.map(([k, v]) => `${k}=${v}`).join('&')}`
-      : '';
-    return `${host}${pathname}${qs}`.toLowerCase();
-  } catch {
-    return trimmed.toLowerCase().replace(/\/+$/, '');
-  }
-}
 
 const socialPageSchema = z.object({
   name: z.string().trim().min(2).max(120),

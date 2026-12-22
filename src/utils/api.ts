@@ -982,6 +982,23 @@ export const api = {
       label?: string;
     }>(`/api/geo/resolve-link?url=${encodeURIComponent(url)}`),
 
+  checkSourceUrlDuplicate: (url: string, excludeId?: string) => {
+    const params = new URLSearchParams({ url });
+    if (excludeId) params.set('excludeId', excludeId);
+    return apiFetch<{
+      duplicate: {
+        reference: string;
+        commune: string;
+        circonscription: CirconscriptionId;
+        status: AnomalyStatus;
+        reportNature: ReportNature;
+        inScope: boolean;
+        id?: string;
+        location?: string;
+      } | null;
+    }>(`/api/anomalies/check-source-url?${params.toString()}`);
+  },
+
   // Fleet broadcasts
   listActiveBroadcasts: () =>
     apiFetch<{ broadcasts: import('../types/anomaly').FleetBroadcastRecord[] }>(

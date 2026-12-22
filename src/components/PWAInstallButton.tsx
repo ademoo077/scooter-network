@@ -342,9 +342,20 @@ export const OfflineIndicator: React.FC<{
   isSyncing: boolean;
   onSyncNow?: () => void;
   compact?: boolean;
-}> = ({ pendingCount, isSyncing, onSyncNow, compact = false }) => {
+  hideWhenOnline?: boolean;
+}> = ({
+  pendingCount,
+  isSyncing,
+  onSyncNow,
+  compact = false,
+  hideWhenOnline = false,
+}) => {
   const online = useOnlineStatus();
   const { t } = useI18n();
+
+  if (hideWhenOnline && online && pendingCount === 0) {
+    return null;
+  }
 
   return (
     <div className="flex items-center gap-1.5">

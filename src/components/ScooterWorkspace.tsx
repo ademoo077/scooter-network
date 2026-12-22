@@ -83,6 +83,7 @@ import {
   formatOsmStreet,
   isInAlgiers,
   matchAlgiersAdminFromText,
+  resolveGpsLinkOrCoords,
   reverseGeocodeOsm,
 } from '../utils/osm';
 import { AnomalyLocationPicker } from './AnomalyLocationPicker';
@@ -100,6 +101,7 @@ import { AuthImg } from './ui';
 import {
   filterSocialPagesForScope,
   getSocialPageCountsForPeriod,
+  normalizeSocialPageUrlClient,
 } from '../utils/socialPageHelpers';
 import {
   matchQuickCategoryDomain,
@@ -528,16 +530,40 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
   const [showMapPicker, setShowMapPicker] = useState(false);
   const [createGpsBusy, setCreateGpsBusy] = useState(false);
   const [createGpsStatus, setCreateGpsStatus] = useState<string | null>(null);
+  const [gpsPasteInput, setGpsPasteInput] = useState('');
+  const [gpsPasteBusy, setGpsPasteBusy] = useState(false);
+  const [gpsPasteError, setGpsPasteError] = useState<string | null>(null);
+  const [gpsOutOfScopeHint, setGpsOutOfScopeHint] = useState<string | null>(null);
   const [beforePreview, setBeforePreview] = useState<string | null>(null);
   const [createOrigin, setCreateOrigin] = useState<AnomalyOrigin>('reseaux_sociaux');
   const [sourcePageId, setSourcePageId] = useState('');
   const [sourceUrl, setSourceUrl] = useState('');
+  const [sourceUrlChecking, setSourceUrlChecking] = useState(false);
+  const [sourceUrlDup, setSourceUrlDup] = useState<{
+    reference: string;
+    commune: string;
+    circonscription: CirconscriptionId;
+    status: AnomalyStatus;
+    reportNature: ReportNature;
+    inScope: boolean;
+    id?: string;
+    location?: string;
+  } | null>(null);
   const [createBusy, setCreateBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
   const [createStep, setCreateStep] = useState<1 | 2>(1);
   const [showAllDomains, setShowAllDomains] = useState(false);
   const [showSocialDetails, setShowSocialDetails] = useState(false);
+  const [broadcastsExpanded, setBroadcastsExpanded] = useState(false);
+  const [showGpsHelpDetails, setShowGpsHelpDetails] = useState(false);
+  const [dismissedWelcomeText, setDismissedWelcomeText] = useState<string>(() => {
+    try {
+      return localStorage.getItem('wilaya_scooter_dismissed_welcome') || '';
+    } catch {
+      return '';
+    }
+  });
 
   const createAddressVoice = useVoiceDictation(lang, (spoken) => {
     setLocation((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken));
@@ -918,43 +944,114 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     void activateLiveGps({ sortByNearest: true });
   };
 
-  const applyDetectedCoordinates = async (lat: number, lng: number) => {
+  const applyDetectedCoordinates = async (
+    lat: number,
+    lng: number,
+    options?: { overwriteLocation?: boolean; fallbackLabel?: string }
+  ) => {
+    const overwriteLocation = Boolean(options?.overwriteLocation);
     setCoords({ lat, lng });
     setPlaceId(`osm:${lat.toFixed(6)},${lng.toFixed(6)}`);
+    setGpsOutOfScopeHint(null);
     if (!navigator.onLine) {
-      if (!location.trim()) {
-        setLocation(`Point GPS (${lat.toFixed(5)}, ${lng.toFixed(5)})`);
+      if (overwriteLocation || !location.trim()) {
+        setLocation(
+          options?.fallbackLabel?.trim() ||
+            `Point GPS (${lat.toFixed(5)}, ${lng.toFixed(5)})`
+        );
       }
       setCreateGpsStatus(`GPS hors ligne : ${lat.toFixed(5)}, ${lng.toFixed(5)}`);
       return;
     }
-    setCreateGpsStatus('Position GPS détectée · lecture de la rue…');
+    setCreateGpsStatus(
+      isAr
+        ? 'تم التقاط الموقع · جاري تحديد العنوان…'
+        : 'Position GPS détectée · lecture de la rue…'
+    );
     try {
       const reverse = await reverseGeocodeOsm(lat, lng);
-      const street = formatOsmStreet(reverse);
-      if (street && !location.trim()) {
+      const street =
+        formatOsmStreet(reverse) || options?.fallbackLabel?.trim() || '';
+      if (street && (overwriteLocation || !location.trim())) {
         setLocation(street);
-      } else if (!street && !location.trim()) {
+      } else if (!street && (overwriteLocation || !location.trim())) {
         setLocation(`Point GPS (${lat.toFixed(5)}, ${lng.toFixed(5)})`);
       }
-      const admin = matchAlgiersAdminFromText(reverse.displayName);
+      const admin = matchAlgiersAdminFromText(
+        `${reverse.commune || ''} ${reverse.displayName || ''}`
+      );
       if (
         admin.circonscription &&
         allowedCircs.some((c) => c.id === admin.circonscription)
       ) {
         setCircId(admin.circonscription);
       }
-      if (admin.commune && (!scope || scope.all || scope.communes.includes(admin.commune))) {
-        setCommune(admin.commune);
+      if (admin.commune) {
+        const communeAllowed =
+          !scope || scope.all || scope.communes.includes(admin.commune);
+        if (communeAllowed) {
+          setCommune(admin.commune);
+        } else {
+          setGpsOutOfScopeHint(
+            isAr
+              ? `هذه الإحداثيات تقع في بلدية ${admin.commune} (خارج نطاق عملك).`
+              : `Point situé à ${admin.commune} (hors de votre secteur affecté).`
+          );
+        }
       }
       setCreateGpsStatus(
-        street ? `GPS + rue : ${street}` : `GPS ${lat.toFixed(5)}, ${lng.toFixed(5)}`
+        street
+          ? `${street} (${lat.toFixed(5)}, ${lng.toFixed(5)})`
+          : `GPS ${lat.toFixed(5)}, ${lng.toFixed(5)}`
       );
     } catch {
-      if (!location.trim()) {
-        setLocation(`Point GPS (${lat.toFixed(5)}, ${lng.toFixed(5)})`);
+      if (overwriteLocation || !location.trim()) {
+        setLocation(
+          options?.fallbackLabel?.trim() ||
+            `Point GPS (${lat.toFixed(5)}, ${lng.toFixed(5)})`
+        );
       }
       setCreateGpsStatus(`GPS ${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+    }
+  };
+
+  const detectCoordinatesFromPaste = async (rawOverride?: string) => {
+    const raw = (rawOverride ?? gpsPasteInput).trim();
+    if (!raw) {
+      setGpsPasteError(
+        isAr
+          ? 'الصق إحداثيات GPS أو رابط خرائط Google.'
+          : 'Collez des coordonnées GPS (ex. 36.7538, 3.0588) ou un lien Google Maps.'
+      );
+      return;
+    }
+    setGpsPasteError(null);
+    setGpsOutOfScopeHint(null);
+    setGpsPasteBusy(true);
+    try {
+      const resolved = await resolveGpsLinkOrCoords(raw);
+      if (!isInAlgiers({ lat: resolved.lat, lng: resolved.lng })) {
+        setGpsPasteError(
+          isAr
+            ? 'هذه الإحداثيات خارج ولاية الجزائر (16).'
+            : 'Ces coordonnées sont hors de la Wilaya d’Alger (16).'
+        );
+        return;
+      }
+      await applyDetectedCoordinates(resolved.lat, resolved.lng, {
+        overwriteLocation: true,
+        fallbackLabel: resolved.label,
+      });
+    } catch (err) {
+      setGpsPasteError(
+        err instanceof Error
+          ? err.message
+          : isAr
+            ? 'تعذّر استخراج الإحداثيات من هذا النص.'
+            : 'Impossible de détecter des coordonnées GPS valides.'
+      );
+    } finally {
+      setGpsPasteBusy(false);
     }
   };
 
@@ -1059,6 +1156,72 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
         ? 'signalement'
         : 'interception';
 
+  // Live Wilaya-wide duplicate check for social post URLs
+  useEffect(() => {
+    if (!showCreate || effectiveCreateOrigin !== 'reseaux_sociaux') {
+      setSourceUrlDup(null);
+      setSourceUrlChecking(false);
+      return;
+    }
+    const trimmed = sourceUrl.trim();
+    const normalized = normalizeSocialPageUrlClient(trimmed);
+    if (!trimmed || trimmed.length < 8 || !normalized.includes('.')) {
+      setSourceUrlDup(null);
+      setSourceUrlChecking(false);
+      return;
+    }
+
+    let cancelled = false;
+    // Instant local match check (works offline too)
+    const localMatch = anomalies.find(
+      (a) =>
+        a.sourceUrl &&
+        normalizeSocialPageUrlClient(a.sourceUrl) === normalized
+    );
+    if (localMatch) {
+      setSourceUrlDup({
+        id: localMatch.id,
+        reference: localMatch.reference,
+        commune: localMatch.commune,
+        circonscription: localMatch.circonscription,
+        status: localMatch.status,
+        reportNature: localMatch.reportNature ?? 'signalement',
+        location: localMatch.location,
+        inScope: true,
+      });
+      setSourceUrlChecking(false);
+      return;
+    }
+
+    if (!navigator.onLine) {
+      setSourceUrlDup(null);
+      setSourceUrlChecking(false);
+      return;
+    }
+
+    setSourceUrlChecking(true);
+    const timer = window.setTimeout(() => {
+      void api
+        .checkSourceUrlDuplicate(trimmed)
+        .then((res) => {
+          if (cancelled) return;
+          setSourceUrlDup(res.duplicate);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setSourceUrlDup(null);
+        })
+        .finally(() => {
+          if (!cancelled) setSourceUrlChecking(false);
+        });
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [showCreate, effectiveCreateOrigin, sourceUrl, anomalies]);
+
   const resetCreateForm = (targetCircId?: CirconscriptionId) => {
     setLocation('');
     setNotes('');
@@ -1068,8 +1231,13 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     setCreateOrigin('reseaux_sociaux');
     setSourcePageId('');
     setSourceUrl('');
+    setSourceUrlDup(null);
+    setSourceUrlChecking(false);
     setShowMapPicker(false);
     setCreateGpsStatus(null);
+    setGpsPasteInput('');
+    setGpsPasteError(null);
+    setGpsOutOfScopeHint(null);
     setDuplicateWarning(null);
     setCreateError(null);
     setCreateStep(1);
@@ -1117,7 +1285,8 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     }
     setCreateOrigin('reseaux_sociaux');
     setSourcePageId(page.id);
-    setSourceUrl(page.pageUrl);
+    // Leave sourceUrl empty so the agent pastes the specific post URL (avoids colliding on the page home URL)
+    setSourceUrl('');
     setShowSocialDetails(true);
     setCreateStep(1);
     setShowCreate(true);
@@ -1129,6 +1298,18 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     if (!canCreate) {
       setCreateError(
         'La création de signalements par les scooters est désactivée par l’administration.'
+      );
+      return;
+    }
+    if (effectiveCreateOrigin === 'reseaux_sociaux' && sourceUrlDup) {
+      setCreateError(
+        sourceUrlDup.inScope
+          ? isAr
+            ? `هذا الرابط مسجل مسبقاً (${sourceUrlDup.reference}).`
+            : `Ce lien est déjà déclaré (${sourceUrlDup.reference} · ${sourceUrlDup.commune}).`
+          : isAr
+            ? `هذا الرابط مسجل مسبقاً في بلدية ${sourceUrlDup.commune} (${sourceUrlDup.reference}).`
+            : `Ce lien est déjà déclaré dans ${sourceUrlDup.commune} (${sourceUrlDup.reference}, hors de votre secteur).`
       );
       return;
     }
@@ -1204,10 +1385,17 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
           : `Signalement enregistré dans « Signalés » (${currentWeekId}) et transmis à votre secteur.`
       );
     } catch (err) {
-      if (
+      if (err instanceof ApiError && err.code === 'DUPLICATE_SOURCE_URL') {
+        const dup = (err.details as { duplicate?: typeof sourceUrlDup } | undefined)
+          ?.duplicate;
+        if (dup) {
+          setSourceUrlDup(dup);
+          setCreateStep(1);
+        }
+        setCreateError(err.message);
+      } else if (
         err instanceof ApiError &&
         (err.status === 409 ||
-          err.code === 'DUPLICATE_SOURCE_URL' ||
           err.code === 'DUPLICATE_PROXIMITY' ||
           err.code === 'DUPLICATE_WARNING')
       ) {
@@ -1645,15 +1833,31 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
         </div>
       )}
 
-      {settings?.mobileWelcomeBanner?.trim() && (
-        <div className="mb-3 flex items-center gap-2.5 rounded-2xl border border-primary/25 bg-primary/10 px-4 py-2.5 text-xs font-semibold text-primary">
-          <Megaphone className="h-4 w-4 shrink-0" />
-          <span>{settings.mobileWelcomeBanner}</span>
-        </div>
-      )}
+      {settings?.mobileWelcomeBanner?.trim() &&
+        dismissedWelcomeText !== settings.mobileWelcomeBanner.trim() && (
+          <div className="mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-primary/20 bg-primary/8 ps-3.5 pe-1.5 py-2 text-xs font-medium text-ink">
+            <span className="min-w-0 truncate">{settings.mobileWelcomeBanner}</span>
+            <button
+              type="button"
+              onClick={() => {
+                const msg = settings.mobileWelcomeBanner?.trim() || '';
+                setDismissedWelcomeText(msg);
+                try {
+                  localStorage.setItem('wilaya_scooter_dismissed_welcome', msg);
+                } catch {
+                  // ignore storage quota errors
+                }
+              }}
+              aria-label={t('close')}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-primary/10 hover:text-ink cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
 
       {(settings?.mobileCustomActions ?? []).some((a) => a.enabled) && (
-        <div className="mb-3 flex flex-wrap gap-2">
+        <div className="mb-2.5 flex flex-wrap gap-1.5">
           {(settings?.mobileCustomActions ?? [])
             .filter((a) => a.enabled)
             .map((act) => {
@@ -1664,7 +1868,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   <a
                     key={act.id}
                     href={`tel:${cleaned}`}
-                    className="inline-flex min-h-10 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-bold text-ink hover:bg-canvas-soft"
+                    className="inline-flex min-h-9 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-ink hover:bg-canvas-soft"
                   >
                     <Info className="h-3.5 w-3.5 text-emerald" />
                     <span>{label}</span>
@@ -1678,7 +1882,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     href={act.value}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-10 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-bold text-ink hover:bg-canvas-soft"
+                    className="inline-flex min-h-9 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-ink hover:bg-canvas-soft"
                   >
                     <ExternalLink className="h-3.5 w-3.5 text-primary" />
                     <span>{label}</span>
@@ -1690,7 +1894,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   key={act.id}
                   type="button"
                   onClick={() => setActionMsg(`${label} : ${act.value}`)}
-                  className="inline-flex min-h-10 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-bold text-ink hover:bg-canvas-soft cursor-pointer"
+                  className="inline-flex min-h-9 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-ink hover:bg-canvas-soft cursor-pointer"
                 >
                   <Info className="h-3.5 w-3.5 text-amber" />
                   <span>{label}</span>
@@ -1704,73 +1908,65 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
         <div
           role="region"
           aria-label="Consignes prioritaires de l'administration"
-          className="mb-3 space-y-2"
+          className="mb-2.5 space-y-1.5"
         >
-          {visibleBroadcasts.slice(0, 2).map((b) => {
-            const isUrgent = b.priority === 'urgent';
-            const isInfo = b.priority === 'info';
-            return (
-              <div
-                key={b.id}
-                className={`flex items-start justify-between gap-3 rounded-2xl border px-3.5 py-2.5 shadow-xs ${
-                  isUrgent
-                    ? 'border-ruby/40 bg-ruby/10 text-ink'
-                    : isInfo
-                      ? 'border-sky-500/35 bg-sky-500/10 text-ink'
-                      : 'border-amber/40 bg-amber/12 text-ink'
-                }`}
-              >
-                <div className="flex min-w-0 items-start gap-2.5">
-                  <span
-                    className={`mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
-                      isUrgent
-                        ? 'bg-ruby text-white'
-                        : isInfo
-                          ? 'bg-sky-600 text-white'
-                          : 'bg-amber text-white'
-                    }`}
-                  >
-                    {isUrgent ? (
-                      <AlertTriangle className="h-4 w-4" />
-                    ) : isInfo ? (
-                      <Info className="h-4 w-4" />
-                    ) : (
-                      <Megaphone className="h-4 w-4" />
-                    )}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-extrabold">
-                      <span>{b.title}</span>
-                      <span className="text-muted font-semibold">·</span>
-                      <span className="text-[11px] font-semibold text-muted">
-                        {b.targetType === 'all'
-                          ? 'Flotte générale'
-                          : b.targetType === 'section'
-                            ? b.targetSectionName || 'Section'
-                            : b.targetType === 'commune'
-                              ? 'Communes ciblées'
-                              : b.targetType === 'scooter'
-                                ? 'Message direct'
-                                : b.targetCirconscription || 'Secteur'}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-xs leading-snug text-ink/90">
-                      {b.message}
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => dismissBroadcast(b.id)}
-                  aria-label="Masquer cette consigne"
-                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-black/5 hover:text-ink cursor-pointer"
+          {(broadcastsExpanded ? visibleBroadcasts : visibleBroadcasts.slice(0, 1)).map(
+            (b) => {
+              const isUrgent = b.priority === 'urgent';
+              const isInfo = b.priority === 'info';
+              return (
+                <div
+                  key={b.id}
+                  className={`flex items-start justify-between gap-2 rounded-xl border px-3 py-2 ${
+                    isUrgent
+                      ? 'border-ruby/35 bg-ruby/8 text-ink'
+                      : isInfo
+                        ? 'border-sky-500/30 bg-sky-500/8 text-ink'
+                        : 'border-amber/35 bg-amber/10 text-ink'
+                  }`}
                 >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            );
-          })}
+                  <div className="flex min-w-0 items-start gap-2">
+                    {isUrgent ? (
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-ruby" />
+                    ) : isInfo ? (
+                      <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
+                    ) : (
+                      <Megaphone className="mt-0.5 h-4 w-4 shrink-0 text-amber" />
+                    )}
+                    <div className="min-w-0 text-xs">
+                      <span className="font-bold">{b.title}</span>
+                      <span className="mx-1.5 text-muted">·</span>
+                      <span className="text-ink/85 leading-snug">{b.message}</span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => dismissBroadcast(b.id)}
+                    aria-label="Masquer cette consigne"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-black/5 hover:text-ink cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              );
+            }
+          )}
+          {visibleBroadcasts.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setBroadcastsExpanded((v) => !v)}
+              className="px-1 text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+            >
+              {broadcastsExpanded
+                ? isAr
+                  ? 'إخفاء التنبيهات الإضافية'
+                  : 'Réduire les consignes'
+                : isAr
+                  ? `عرض ${visibleBroadcasts.length - 1} تنبيهات إضافية`
+                  : `Voir ${visibleBroadcasts.length - 1} autre(s) consigne(s)`}
+            </button>
+          )}
         </div>
       )}
 
@@ -2185,21 +2381,15 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
               </button>
             </div>
 
-            {/* Plain-language Readiness Strip (no raw GPS decimal soup) */}
+            {/* Compact Readiness Strip (only shows offline status when disconnected) */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5 text-xs text-muted">
-              <div className="flex flex-wrap items-center gap-3 font-semibold">
-                <span
-                  className={`inline-flex items-center gap-1.5 ${
-                    online ? 'text-emerald' : 'text-amber'
-                  }`}
-                >
-                  {online ? (
-                    <Wifi className="h-4 w-4" />
-                  ) : (
-                    <WifiOff className="h-4 w-4" />
-                  )}
-                  {online ? t('online') : t('offline')}
-                </span>
+              <div className="flex flex-wrap items-center gap-3 font-medium">
+                {!online && (
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-amber">
+                    <WifiOff className="h-3.5 w-3.5" />
+                    {t('offline')}
+                  </span>
+                )}
 
                 <span
                   className={`inline-flex items-center gap-1.5 ${
@@ -2209,10 +2399,10 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                         ? 'text-amber'
                         : deviceTelemetry.gpsStatus === 'denied'
                           ? 'text-ruby'
-                          : 'text-amber'
+                          : 'text-muted'
                   }`}
                 >
-                  <Compass className="h-4 w-4" />
+                  <Compass className="h-3.5 w-3.5" />
                   {deviceTelemetry.lat !== null || userGps
                     ? t('gpsActive')
                     : isInsecureGpsContext
@@ -2225,7 +2415,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                           : 'GPS bloqué'
                         : isAr
                           ? 'GPS غير مفعّل'
-                          : 'GPS à activer'}
+                          : 'GPS inactif'}
                 </span>
 
                 {deviceTelemetry.batteryLevel !== null && (
@@ -2234,26 +2424,26 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                       deviceTelemetry.batteryLevel <= lowBatteryAlertPct &&
                       !deviceTelemetry.isCharging
                         ? 'text-ruby font-bold'
-                        : 'text-ink'
+                        : 'text-muted'
                     }`}
                   >
                     {deviceTelemetry.isCharging ? (
-                      <BatteryCharging className="h-4 w-4 text-primary" />
+                      <BatteryCharging className="h-3.5 w-3.5 text-primary" />
                     ) : deviceTelemetry.batteryLevel <= lowBatteryAlertPct ? (
-                      <BatteryLow className="h-4 w-4 text-ruby" />
+                      <BatteryLow className="h-3.5 w-3.5 text-ruby" />
                     ) : (
-                      <BatteryFull className="h-4 w-4 text-emerald" />
+                      <BatteryFull className="h-3.5 w-3.5 text-emerald" />
                     )}
                     {deviceTelemetry.batteryLevel}%
                   </span>
                 )}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setShowGuide(true)}
-                  className="inline-flex min-h-10 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border border-line bg-canvas-soft px-3 text-xs font-bold text-primary hover:bg-surface cursor-pointer"
+                  className="inline-flex min-h-9 shrink-0 whitespace-nowrap items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer"
                 >
                   <BookOpen className="h-3.5 w-3.5" />
                   <span>{isAr ? 'شرح' : 'Aide'}</span>
@@ -2262,7 +2452,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   type="button"
                   onClick={() => void activateLiveGps()}
                   disabled={gpsBusy || deviceTelemetry.gpsRequesting}
-                  className="inline-flex min-h-10 shrink-0 whitespace-nowrap items-center gap-1 rounded-xl px-2.5 text-xs font-bold text-primary hover:bg-primary/8 cursor-pointer"
+                  className="inline-flex min-h-9 shrink-0 whitespace-nowrap items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-primary hover:bg-primary/10 cursor-pointer"
                 >
                   {gpsBusy || deviceTelemetry.gpsRequesting
                     ? t('gpsLocating')
@@ -2283,115 +2473,113 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 <div
                   role="region"
                   aria-label="Activation du suivi GPS en direct"
-                  className={`flex flex-col gap-2.5 rounded-2xl border p-3.5 sm:flex-row sm:items-center sm:justify-between ${
+                  className={`rounded-xl border px-3 py-2.5 text-xs ${
                     isInsecureGpsContext
-                      ? 'border-amber/30 bg-amber/10'
+                      ? 'border-amber/30 bg-amber/8'
                       : deviceTelemetry.gpsStatus === 'denied'
-                        ? 'border-ruby/30 bg-ruby/10'
-                        : 'border-primary/25 bg-primary/8'
+                        ? 'border-ruby/30 bg-ruby/8'
+                        : 'border-primary/20 bg-primary/6'
                   }`}
                 >
-                  <div className="flex items-start gap-2.5">
-                    <Navigation
-                      className={`mt-0.5 h-5 w-5 shrink-0 ${
-                        isInsecureGpsContext
-                          ? 'text-amber'
-                          : deviceTelemetry.gpsStatus === 'denied'
-                            ? 'text-ruby'
-                            : 'text-primary'
-                      }`}
-                    />
-                    <div className="text-xs">
-                      <div className="font-extrabold text-ink">
+                  <div className="flex items-center justify-between gap-2.5">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Navigation
+                        className={`h-4 w-4 shrink-0 ${
+                          isInsecureGpsContext
+                            ? 'text-amber'
+                            : deviceTelemetry.gpsStatus === 'denied'
+                              ? 'text-ruby'
+                              : 'text-primary'
+                        }`}
+                      />
+                      <span className="truncate font-semibold text-ink">
                         {isInsecureGpsContext
                           ? isAr
                             ? 'يتطلب HTTPS لتفعيل GPS'
-                            : 'HTTPS requis pour activer le GPS'
+                            : 'HTTPS requis pour le GPS'
                           : deviceTelemetry.gpsStatus === 'denied'
                             ? isAr
                               ? 'GPS مرفوض في الهاتف'
-                              : 'GPS bloqué sur votre téléphone'
+                              : 'GPS bloqué sur le téléphone'
                             : isAr
-                              ? 'فعّل GPS لإظهار النقاط القريبة منك'
-                              : 'Activez votre GPS pour voir les points les plus proches'}
-                      </div>
-                      <p className="mt-0.5 text-xs leading-relaxed text-muted">
-                        {isInsecureGpsContext
-                          ? isAr
-                            ? 'افتح التطبيق عبر رابط آمن HTTPS لاستخدام خدمة تحديد الموقع.'
-                            : 'Ouvrez l’application en HTTPS sécurisé pour autoriser la géolocalisation.'
-                          : deviceTelemetry.gpsStatus === 'denied'
-                            ? platform.isIOS
-                              ? isAr
-                                ? platform.isStandalone
-                                  ? 'الإعدادات > الخصوصية والأمن > خدمات الموقع > مواقع Safari (أو تطبيق الشاشة الرئيسية) > « أثناء استخدام التطبيق » + الموقع الدقيق، ثم أعد تحميل التطبيق.'
-                                  : 'الإعدادات > الخصوصية والأمن > خدمات الموقع > مواقع Safari > « أثناء استخدام التطبيق » + الموقع الدقيق، ثم أعد تحميل الصفحة.'
-                                : platform.isStandalone
-                                  ? 'Réglages > Confidentialité et sécurité > Service de localisation > Sites web Safari (ou app sur l’écran d’accueil) > « Lorsque l’app est active » + Position exacte, puis rechargez.'
-                                  : 'Réglages > Confidentialité et sécurité > Service de localisation > Sites web Safari > « Lorsque l’app est active » + Position exacte, puis rechargez.'
-                              : isAr
-                                ? 'اسمح للموقع من إعدادات المتصفح ثم اضغط إعادة المحاولة.'
-                                : 'Autorisez la position dans votre téléphone puis appuyez sur Réessayer.'
-                            : isAr
-                              ? 'يساعدك في ترتيب المهام حسب المسافة وفتح المسار بسرعة.'
-                              : 'Permet de classer vos missions du plus proche au plus loin.'}
-                      </p>
-                      {!isInsecureGpsContext &&
-                        deviceTelemetry.gpsStatus === 'denied' &&
-                        platform.isIOS && (
-                          <p className="mt-1 text-[11px] font-medium leading-relaxed text-ink/80">
-                            {isAr
-                              ? platform.isStandalone
-                                ? 'Réglages > Confidentialité et sécurité > Service de localisation > Sites web Safari (ou app sur l’écran d’accueil) > « Lorsque l’app est active » + Position exacte'
-                                : 'Réglages > Confidentialité et sécurité > Service de localisation > Sites web Safari > « Lorsque l’app est active » + Position exacte'
-                              : platform.isStandalone
-                                ? 'الإعدادات > الخصوصية والأمن > خدمات الموقع > مواقع Safari (أو تطبيق الشاشة الرئيسية) > « أثناء استخدام التطبيق » + الموقع الدقيق'
-                                : 'الإعدادات > الخصوصية والأمن > خدمات الموقع > مواقع Safari > « أثناء استخدام التطبيق » + الموقع الدقيق'}
-                          </p>
-                        )}
+                              ? 'فعّل GPS لترتيب المهام حسب القرب'
+                              : 'Activez le GPS pour trier par proximité'}
+                      </span>
                     </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {!isInsecureGpsContext &&
-                      deviceTelemetry.gpsStatus === 'denied' &&
-                      platform.isIOS && (
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {!isInsecureGpsContext && deviceTelemetry.gpsStatus === 'denied' && (
                         <button
                           type="button"
-                          onClick={() => window.location.reload()}
-                          className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl border border-ruby/40 bg-surface px-4 text-sm font-bold text-ruby shadow-xs transition hover:bg-ruby/5 cursor-pointer"
+                          onClick={() => setShowGpsHelpDetails((v) => !v)}
+                          className="min-h-9 rounded-lg px-2 text-xs font-semibold text-ink/80 underline-offset-2 hover:underline cursor-pointer"
                         >
-                          <RefreshCw className="h-4 w-4" />
-                          <span>{isAr ? 'إعادة التحميل' : 'Recharger'}</span>
+                          {showGpsHelpDetails
+                            ? isAr
+                              ? 'إخفاء'
+                              : 'Masquer'
+                            : isAr
+                              ? 'كيف؟'
+                              : 'Comment ?'}
                         </button>
                       )}
-                    {!isInsecureGpsContext && (
-                      <button
-                        type="button"
-                        onClick={() => void activateLiveGps({ sortByNearest: true })}
-                        disabled={gpsBusy || deviceTelemetry.gpsRequesting}
-                        className={`inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-white shadow-xs transition hover:brightness-110 disabled:opacity-60 cursor-pointer ${
-                          deviceTelemetry.gpsStatus === 'denied'
-                            ? 'bg-ruby'
-                            : 'bg-primary'
-                        }`}
-                      >
-                        {gpsBusy || deviceTelemetry.gpsRequesting ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <Crosshair className="h-4 w-4" />
-                        )}
-                        <span>
-                          {deviceTelemetry.gpsStatus === 'denied'
-                            ? isAr
-                              ? 'إعادة المحاولة'
-                              : 'Réessayer GPS'
-                            : isAr
-                              ? 'تفعيل GPS الآن'
-                              : 'Activer mon GPS'}
-                        </span>
-                      </button>
-                    )}
+                      {!isInsecureGpsContext && (
+                        <button
+                          type="button"
+                          onClick={() => void activateLiveGps({ sortByNearest: true })}
+                          disabled={gpsBusy || deviceTelemetry.gpsRequesting}
+                          className={`inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-bold text-white hover:brightness-110 disabled:opacity-60 cursor-pointer ${
+                            deviceTelemetry.gpsStatus === 'denied'
+                              ? 'bg-ruby'
+                              : 'bg-primary'
+                          }`}
+                        >
+                          {gpsBusy || deviceTelemetry.gpsRequesting ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Crosshair className="h-3.5 w-3.5" />
+                          )}
+                          <span>
+                            {deviceTelemetry.gpsStatus === 'denied'
+                              ? isAr
+                                ? 'إعادة'
+                                : 'Réessayer'
+                              : isAr
+                                ? 'تفعيل'
+                                : 'Activer'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
                   </div>
+                  {showGpsHelpDetails &&
+                    !isInsecureGpsContext &&
+                    deviceTelemetry.gpsStatus === 'denied' && (
+                      <div className="mt-2 space-y-1.5 border-t border-ruby/20 pt-2 text-[11px] leading-relaxed text-muted">
+                        <p>
+                          {platform.isIOS
+                            ? isAr
+                              ? platform.isStandalone
+                                ? 'الإعدادات > الخصوصية والأمن > خدمات الموقع > مواقع Safari (أو تطبيق الشاشة الرئيسية) > « أثناء استخدام التطبيق » + الموقع الدقيق، ثم أعد تحميل التطبيق.'
+                                : 'الإعدادات > الخصوصية والأمن > خدمات الموقع > مواقع Safari > « أثناء استخدام التطبيق » + الموقع الدقيق، ثم أعد تحميل الصفحة.'
+                              : platform.isStandalone
+                                ? 'Réglages > Confidentialité et sécurité > Service de localisation > Sites web Safari (ou app sur l’écran d’accueil) > « Lorsque l’app est active » + Position exacte, puis rechargez.'
+                                : 'Réglages > Confidentialité et sécurité > Service de localisation > Sites web Safari > « Lorsque l’app est active » + Position exacte, puis rechargez.'
+                            : isAr
+                              ? 'اسمح للموقع من إعدادات المتصفح ثم اضغط إعادة المحاولة.'
+                              : 'Autorisez la position dans les réglages de votre navigateur puis appuyez sur Réessayer.'}
+                        </p>
+                        {platform.isIOS && (
+                          <button
+                            type="button"
+                            onClick={() => window.location.reload()}
+                            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-ruby/35 bg-surface px-3 text-xs font-semibold text-ruby hover:bg-ruby/5 cursor-pointer"
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" />
+                            <span>{isAr ? 'إعادة التحميل' : 'Recharger'}</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
                 </div>
               )}
 
@@ -3319,29 +3507,26 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   </button>
                 </div>
 
-                {/* Live Categorization Preview */}
-                <div
-                  className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-[11px] font-semibold ${
+                {/* Quiet 1-line Live Categorization Hint */}
+                <p
+                  className={`px-1 text-[11px] font-medium ${
                     predictedReportNature === 'interception'
-                      ? 'border-amber/40 bg-amber/10 text-amber'
-                      : 'border-emerald/35 bg-emerald/10 text-emerald'
+                      ? 'text-amber'
+                      : 'text-emerald'
                   }`}
                 >
-                  <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <span>
-                    {predictedReportNature === 'interception'
+                  {predictedReportNature === 'interception'
+                    ? isAr
+                      ? `اعتراض (${activeCalendarWeek}) · أضف صورة قبل + GPS للتحويل إلى بلاغ.`
+                      : `Interception (${activeCalendarWeek}) · Photo AVANT + GPS pour passer en Signalement.`
+                    : effectiveCreateOrigin === 'terrain'
                       ? isAr
-                        ? `سيتم التسجيل كـ «اعتراض» (${activeCalendarWeek}) — أضف صورة قبل + GPS لتحويله إلى بلاغ.`
-                        : `Classé en Interception (« À capter », ${activeCalendarWeek}) — ajoutez Photo AVANT + GPS pour enregistrer directement en Signalement.`
-                      : effectiveCreateOrigin === 'terrain'
-                        ? isAr
-                          ? `سيتم التسجيل كـ «بلاغ ميداني» مباشر (${activeCalendarWeek}).`
-                          : `Classé en Signalement terrain (${activeCalendarWeek}) — prêt pour suivi et clôture.`
-                        : isAr
-                          ? `سيتم التسجيل كـ «بلاغ شبكات التواصل» جاهز (${activeCalendarWeek}).`
-                          : `Classé en Signalement réseaux sociaux prêt (${activeCalendarWeek}) — Photo AVANT + GPS fournis.`}
-                  </span>
-                </div>
+                        ? `بلاغ ميداني مباشر (${activeCalendarWeek}).`
+                        : `Signalement terrain direct (${activeCalendarWeek}).`
+                      : isAr
+                        ? `بلاغ شبكات التواصل جاهز (${activeCalendarWeek}).`
+                        : `Signalement réseaux sociaux prêt (${activeCalendarWeek}).`}
+                </p>
               </div>
 
               {createStep === 1 ? (
@@ -3366,14 +3551,91 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                         </span>
                       </div>
 
-                      <input
-                        id="scooter-create-source-url"
-                        type="url"
-                        placeholder="https://facebook.com/... / https://..."
-                        value={sourceUrl}
-                        onChange={(e) => setSourceUrl(e.target.value)}
-                        className="w-full min-h-12 rounded-xl border border-line bg-surface px-3.5 text-sm text-ink placeholder:text-muted/70 focus:border-amber focus:outline-none"
-                      />
+                      <div className="relative">
+                        <input
+                          id="scooter-create-source-url"
+                          type="url"
+                          dir="ltr"
+                          placeholder="https://facebook.com/... / https://..."
+                          value={sourceUrl}
+                          onChange={(e) => {
+                            setSourceUrl(e.target.value);
+                            if (createError) setCreateError(null);
+                          }}
+                          className={`w-full min-h-12 rounded-xl border bg-surface px-3.5 pe-10 text-sm text-ink placeholder:text-muted/70 focus:outline-none ${
+                            sourceUrlDup
+                              ? 'border-ruby focus:border-ruby'
+                              : 'border-line focus:border-amber'
+                          }`}
+                        />
+                        {sourceUrlChecking && (
+                          <Loader2 className="pointer-events-none absolute end-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted" />
+                        )}
+                      </div>
+
+                      {sourceUrlDup && (
+                        <div
+                          role="alert"
+                          className="space-y-2 rounded-xl border border-ruby/35 bg-ruby/10 p-3 text-xs"
+                        >
+                          <div className="flex items-start gap-2 text-ruby">
+                            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="font-bold">
+                                {isAr
+                                  ? 'هذا الرابط مسجل مسبقاً — تم منع التكرار'
+                                  : 'Lien déjà déclaré — doublon bloqué'}
+                              </div>
+                              <p className="text-ink/85">
+                                <span className="font-mono-tabular font-semibold">
+                                  {sourceUrlDup.reference}
+                                </span>{' '}
+                                · {sourceUrlDup.commune} ·{' '}
+                                {sourceUrlDup.status === 'treated'
+                                  ? isAr
+                                    ? 'معالج'
+                                    : 'Traité'
+                                  : sourceUrlDup.reportNature === 'interception'
+                                    ? isAr
+                                      ? 'قيد الرصد'
+                                      : 'À capter'
+                                    : isAr
+                                      ? 'قيد المعالجة'
+                                      : 'En cours'}
+                                {!sourceUrlDup.inScope && (
+                                  <span className="text-muted">
+                                    {' '}
+                                    (
+                                    {isAr
+                                      ? 'خارج قطاعك'
+                                      : 'hors de votre secteur'}
+                                    )
+                                  </span>
+                                )}
+                              </p>
+                            </div>
+                          </div>
+                          {sourceUrlDup.inScope && sourceUrlDup.id && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const targetId = sourceUrlDup.id!;
+                                setShowCreate(false);
+                                resetCreateForm();
+                                setSelectedId(targetId);
+                              }}
+                              className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-ruby px-3 text-xs font-bold text-white hover:brightness-110 cursor-pointer"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                              <span>
+                                {isAr
+                                  ? 'عرض البلاغ الموجود'
+                                  : 'Voir le signalement existant'}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      )}
 
                       <div>
                         <label
@@ -3409,9 +3671,6 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                                   scope.communes.includes(chosen.commune))
                               ) {
                                 setCommune(chosen.commune);
-                              }
-                              if (!sourceUrl.trim() && chosen.pageUrl) {
-                                setSourceUrl(chosen.pageUrl);
                               }
                             }
                           }}
@@ -3498,10 +3757,89 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                       </button>
                     </div>
 
+                    {canEditLocation && (
+                      <div className="space-y-1.5">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <input
+                            type="text"
+                            dir="ltr"
+                            value={gpsPasteInput}
+                            onChange={(e) => {
+                              setGpsPasteInput(e.target.value);
+                              if (gpsPasteError) setGpsPasteError(null);
+                            }}
+                            onPaste={(e) => {
+                              const pasted = e.clipboardData.getData('text').trim();
+                              if (!pasted) return;
+                              e.preventDefault();
+                              setGpsPasteInput(pasted);
+                              void detectCoordinatesFromPaste(pasted);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void detectCoordinatesFromPaste();
+                              }
+                            }}
+                            placeholder={
+                              isAr
+                                ? '36.7538, 3.0588 أو رابط Google Maps'
+                                : '36.7538, 3.0588 ou lien Google Maps'
+                            }
+                            aria-label={
+                              isAr
+                                ? 'إحداثيات GPS أو رابط Google Maps'
+                                : 'Coordonnées GPS ou lien Google Maps'
+                            }
+                            className="min-h-11 min-w-0 flex-1 rounded-xl border border-line bg-surface px-3 font-mono text-xs text-ink placeholder:font-sans placeholder:text-muted/75 focus:border-primary-bright focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            disabled={gpsPasteBusy || !gpsPasteInput.trim()}
+                            onClick={() => void detectCoordinatesFromPaste()}
+                            className="inline-flex min-h-11 shrink-0 whitespace-nowrap items-center justify-center gap-1.5 rounded-xl border border-primary/25 bg-primary/10 px-3 text-xs font-bold text-primary hover:bg-primary/15 disabled:opacity-45 cursor-pointer"
+                          >
+                            {gpsPasteBusy ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <MapPin className="h-3.5 w-3.5" />
+                            )}
+                            <span>{isAr ? 'كشف' : 'Détecter'}</span>
+                          </button>
+                        </div>
+                        {gpsPasteError && (
+                          <p className="text-[11px] font-semibold text-ruby">
+                            {gpsPasteError}
+                          </p>
+                        )}
+                        {gpsOutOfScopeHint && (
+                          <p className="text-[11px] font-semibold text-amber">
+                            {gpsOutOfScopeHint}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
                     {createGpsStatus && (
-                      <p className="text-xs font-bold text-emerald">
-                        {createGpsStatus}
-                      </p>
+                      <div className="flex items-center justify-between gap-2 text-xs font-semibold text-emerald">
+                        <span className="min-w-0 truncate">{createGpsStatus}</span>
+                        {coords && canEditLocation && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCoords(undefined);
+                              setPlaceId(undefined);
+                              setCreateGpsStatus(null);
+                              setGpsPasteInput('');
+                              setGpsPasteError(null);
+                              setGpsOutOfScopeHint(null);
+                            }}
+                            className="shrink-0 text-[11px] font-semibold text-muted hover:text-ruby cursor-pointer"
+                          >
+                            {isAr ? 'مسح' : 'Effacer'}
+                          </button>
+                        )}
+                      </div>
                     )}
 
                     <div className="flex items-center gap-2">
@@ -3862,7 +4200,22 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
               {createStep === 1 ? (
                 <button
                   type="button"
+                  disabled={
+                    effectiveCreateOrigin === 'reseaux_sociaux' &&
+                    Boolean(sourceUrlDup)
+                  }
                   onClick={() => {
+                    if (
+                      effectiveCreateOrigin === 'reseaux_sociaux' &&
+                      sourceUrlDup
+                    ) {
+                      setCreateError(
+                        isAr
+                          ? 'هذا الرابط مسجل مسبقاً. افتح البلاغ الموجود أو غيّر الرابط.'
+                          : 'Ce lien est déjà déclaré. Ouvrez le signalement existant ou modifiez le lien.'
+                      );
+                      return;
+                    }
                     if (!commune || !location.trim()) {
                       setCreateError(
                         isAr
@@ -3874,7 +4227,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     setCreateError(null);
                     setCreateStep(2);
                   }}
-                  className="flex min-h-12 w-full whitespace-nowrap items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-extrabold text-white shadow-sm transition-[filter,transform] duration-150 hover:brightness-110 active:scale-[0.99] motion-reduce:transition-none cursor-pointer"
+                  className="flex min-h-12 w-full whitespace-nowrap items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-extrabold text-white shadow-sm transition-[filter,transform] duration-150 hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none cursor-pointer"
                 >
                   <span>
                     {isAr
@@ -3903,9 +4256,13 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   </button>
                   <button
                     type="button"
-                    disabled={createBusy}
+                    disabled={
+                      createBusy ||
+                      (effectiveCreateOrigin === 'reseaux_sociaux' &&
+                        Boolean(sourceUrlDup))
+                    }
                     onClick={() => void submitNewAnomaly(false)}
-                    className={`flex min-h-12 flex-1 whitespace-nowrap items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold text-white shadow-sm transition-[filter,transform] duration-150 hover:brightness-110 active:scale-[0.98] disabled:opacity-50 motion-reduce:transition-none cursor-pointer ${
+                    className={`flex min-h-12 flex-1 whitespace-nowrap items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold text-white shadow-sm transition-[filter,transform] duration-150 hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none cursor-pointer ${
                       predictedReportNature === 'interception'
                         ? 'bg-amber'
                         : 'bg-emerald'

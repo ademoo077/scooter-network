@@ -1669,8 +1669,8 @@ export default function App() {
 
     return (
       <div className="min-h-dvh w-full min-w-0 overflow-x-clip bg-canvas text-ink">
-        <header className="no-print sticky top-0 z-40 border-b border-line bg-surface/92 backdrop-blur-md pt-[env(safe-area-inset-top)]">
-          <div className="mx-auto flex h-[54px] max-w-6xl items-center justify-between gap-1.5 px-2.5 sm:gap-2 sm:px-5">
+        <header className="no-print sticky top-0 z-40 border-b border-line bg-surface/94 backdrop-blur-md pt-[env(safe-area-inset-top)]">
+          <div className="mx-auto flex h-[52px] max-w-6xl items-center justify-between gap-2 px-3 sm:px-5">
             <div className="flex min-w-0 flex-1 items-center gap-2">
               {canSwitchChefValidation && chefViewMode === 'validation' ? (
                 <WilayaLogo size="sm" className="shrink-0" />
@@ -1678,10 +1678,10 @@ export default function App() {
                 <ScooterLogo size="sm" className="shrink-0" />
               )}
               <div className="min-w-0 flex-1">
-                <div className="truncate font-display text-sm font-extrabold leading-tight text-ink">
+                <div className="truncate font-display text-[15px] font-bold leading-tight text-ink">
                   {mobileHeaderTitle}
                 </div>
-                <div className="truncate text-[11px] leading-tight text-muted">
+                <div className="hidden truncate text-[11px] leading-tight text-muted sm:block">
                   {user.fullName} ·{' '}
                   {scope?.all
                     ? 'Wilaya 16'
@@ -1699,7 +1699,7 @@ export default function App() {
                       m === 'field' ? 'validation' : 'field'
                     )
                   }
-                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/10 px-2.5 text-xs font-bold text-primary hover:bg-primary/15 cursor-pointer"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-primary/10 px-2.5 text-xs font-semibold text-primary hover:bg-primary/15 cursor-pointer"
                 >
                   <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
                   <span className="sm:hidden">
@@ -1717,7 +1717,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setScooterMobileMode(false)}
-                  className="inline-flex h-10 items-center gap-1 rounded-xl border border-primary/25 bg-primary/10 px-2 sm:px-2.5 text-xs font-bold text-primary hover:bg-primary/15 cursor-pointer"
+                  className="inline-flex h-10 items-center gap-1 rounded-xl bg-primary/10 px-2.5 text-xs font-semibold text-primary hover:bg-primary/15 cursor-pointer"
                 >
                   <span className="sm:hidden">Admin</span>
                   <span className="hidden sm:inline">{t('backToAdmin')}</span>
@@ -1726,6 +1726,7 @@ export default function App() {
 
               <OfflineIndicator
                 compact
+                hideWhenOnline
                 pendingCount={pendingCount}
                 isSyncing={isSyncing}
                 onSyncNow={() => void triggerSync()}
@@ -1737,7 +1738,7 @@ export default function App() {
                   onClick={() => setScooterGuideOpen(true)}
                   aria-label={t('scooterGuideTitle')}
                   title={t('scooterGuideTitle')}
-                  className="hidden sm:inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-line bg-surface text-primary hover:bg-primary/10 cursor-pointer"
+                  className="hidden sm:inline-flex min-h-10 min-w-10 items-center justify-center rounded-xl text-primary hover:bg-primary/10 cursor-pointer"
                 >
                   <HelpCircle className="h-4.5 w-4.5" />
                 </button>
@@ -1748,7 +1749,7 @@ export default function App() {
                 onClick={() => void refreshData()}
                 disabled={dataLoading}
                 aria-label="Actualiser les données"
-                className="inline-flex h-10 w-10 sm:min-h-11 sm:min-w-11 items-center justify-center rounded-xl border border-line bg-surface text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer"
               >
                 <RefreshCw
                   className={`h-4 w-4 ${dataLoading ? 'animate-spin' : ''}`}
@@ -1773,7 +1774,9 @@ export default function App() {
                 onNavigate={handleNotificationNavigate}
               />
 
-              <PWAInstallButton compactOnMobile />
+              <div className="hidden sm:block">
+                <PWAInstallButton compactOnMobile />
+              </div>
 
               <div className="hidden lg:flex items-center gap-1.5">
                 <ThemeToggle
