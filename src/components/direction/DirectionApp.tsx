@@ -26,6 +26,7 @@ import {
   saveDirectionCache,
 } from '../../utils/offlineCache';
 import { WilayaLogo } from '../WilayaLogo';
+import { DirectionAnomalyDetailModal } from './DirectionAnomalyDetailModal';
 import { DirectionBackdrop } from './DirectionBackdrop';
 import { formatShortTime } from './directionHelpers';
 import {
@@ -153,6 +154,7 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
     receiptSummary: FleetBroadcastReceiptSummary;
     seq: number;
   } | null>(null);
+  const [selectedAnomaly, setSelectedAnomaly] = useState<AnomalyRecord | null>(null);
 
   const isPreview = user?.role === 'admin';
   const mountedRef = useRef(true);
@@ -297,6 +299,14 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
   const handleLogout = useCallback(() => {
     void logout();
   }, [logout]);
+
+  const handleSelectAnomaly = useCallback((item: AnomalyRecord) => {
+    setSelectedAnomaly(item);
+  }, []);
+
+  const handleCloseAnomaly = useCallback(() => {
+    setSelectedAnomaly(null);
+  }, []);
 
   // Idle prefetch of Territory & Fleet chunks after first paint for snappy navigation
   useEffect(() => {
@@ -653,6 +663,7 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
               error={error}
               onRetry={handleRetry}
               onNavigateTab={handleNavigateTab}
+              onSelectAnomaly={handleSelectAnomaly}
             />
           ) : activeTab === 'territory' ? (
             <DirectionTerritoryScreen
@@ -663,6 +674,7 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
               loading={loading}
               error={error}
               onRetry={handleRetry}
+              onSelectAnomaly={handleSelectAnomaly}
             />
           ) : activeTab === 'scooters' ? (
             <DirectionScootersScreen
@@ -740,6 +752,14 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
           })}
         </div>
       </nav>
+
+      {/* Responsive Read-Only Anomaly Detail & Photo Viewer */}
+      <DirectionAnomalyDetailModal
+        anomaly={selectedAnomaly}
+        isDark={darkMode}
+        online={online}
+        onClose={handleCloseAnomaly}
+      />
     </div>
   );
 };

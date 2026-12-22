@@ -4,6 +4,7 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   BatteryLow,
+  Camera,
   CheckCircle2,
   ChevronRight,
   Clock,
@@ -23,6 +24,7 @@ import type {
 import { useI18n } from '../../i18n';
 import {
   CONTENT_VISIBILITY_ITEM_STYLE,
+  countAnomalyPhotos,
   formatShortDate,
   getCirconscriptionLabel,
   getDirectionSurfaceClass,
@@ -47,6 +49,7 @@ interface DirectionOverviewScreenProps {
   error: string | null;
   onRetry: () => void;
   onNavigateTab: (tab: 'territory' | 'scooters' | 'broadcast') => void;
+  onSelectAnomaly?: (item: AnomalyRecord) => void;
 }
 
 interface WeeklyBucket {
@@ -67,6 +70,7 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
     error,
     onRetry,
     onNavigateTab,
+    onSelectAnomaly,
   }) {
     const { t, lang, dir } = useI18n();
     const isAr = lang === 'ar';
@@ -693,42 +697,74 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
                   </div>
                 ) : (
                   <ul className={`divide-y ${dividerClass}`}>
-                    {criticalOpenAlerts.map((item) => (
-                      <li
-                        key={item.id}
-                        style={CONTENT_VISIBILITY_ITEM_STYLE}
-                        className="py-2.5 first:pt-1 last:pb-0"
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0 flex-1 space-y-0.5">
-                            <p className={`truncate text-sm font-semibold ${primaryText}`}>
-                              {item.commune}
-                            </p>
-                            <p dir="auto" className={`truncate text-xs ${mutedText}`}>
-                              {item.location || t('directionNoLocation')}
-                            </p>
-                            <p className={`text-[11px] tabular-nums ${subtleText}`}>
-                              {item.reference} · {item.epic} · {formatShortDate(item.reportedAt, isAr)}
-                            </p>
-                          </div>
-                          <span
-                            className={`shrink-0 whitespace-nowrap text-xs font-semibold ${
-                              item.status === 'in_progress'
-                                ? isDark
-                                  ? 'text-amber-300'
-                                  : 'text-amber-700'
-                                : isDark
-                                  ? 'text-rose-300'
-                                  : 'text-red-700'
+                    {criticalOpenAlerts.map((item) => {
+                      const photoCount = countAnomalyPhotos(item);
+                      return (
+                        <li
+                          key={item.id}
+                          style={CONTENT_VISIBILITY_ITEM_STYLE}
+                          className="first:pt-0.5 last:pb-0"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onSelectAnomaly?.(item)}
+                            className={`-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-xl px-2 py-2.5 text-start transition-colors motion-reduce:transition-none cursor-pointer ${
+                              isDark ? 'hover:bg-white/[0.06]' : 'hover:bg-slate-100/80'
                             }`}
                           >
-                            {item.status === 'in_progress'
-                              ? t('directionKpiInProgress')
-                              : t('directionPriorityCritique')}
-                          </span>
-                        </div>
-                      </li>
-                    ))}
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="flex items-center gap-2">
+                                <p className={`truncate text-sm font-semibold ${primaryText}`}>
+                                  {item.commune}
+                                </p>
+                                {photoCount > 0 ? (
+                                  <span
+                                    className={`inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+                                      isDark
+                                        ? 'bg-white/10 text-slate-200'
+                                        : 'bg-slate-200/80 text-slate-700'
+                                    }`}
+                                    aria-label={`${photoCount} photos`}
+                                  >
+                                    <Camera className="h-2.5 w-2.5" aria-hidden="true" />
+                                    {photoCount}
+                                  </span>
+                                ) : null}
+                              </div>
+                              <p dir="auto" className={`truncate text-xs ${mutedText}`}>
+                                {item.location || t('directionNoLocation')}
+                              </p>
+                              <p className={`truncate text-[11px] tabular-nums ${subtleText}`}>
+                                {item.reference} · {item.epic} · {formatShortDate(item.reportedAt, isAr)}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <span
+                                className={`whitespace-nowrap text-xs font-semibold ${
+                                  item.status === 'in_progress'
+                                    ? isDark
+                                      ? 'text-amber-300'
+                                      : 'text-amber-700'
+                                    : isDark
+                                      ? 'text-rose-300'
+                                      : 'text-red-700'
+                                }`}
+                              >
+                                {item.status === 'in_progress'
+                                  ? t('directionKpiInProgress')
+                                  : t('directionPriorityCritique')}
+                              </span>
+                              <ChevronRight
+                                className={`h-4 w-4 shrink-0 ${subtleText} ${
+                                  dir === 'rtl' ? 'rotate-180' : ''
+                                }`}
+                                aria-hidden="true"
+                              />
+                            </div>
+                          </button>
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </section>

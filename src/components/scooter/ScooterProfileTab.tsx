@@ -102,25 +102,25 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
   const lowBatThreshold = settings?.lowBatteryAlertPct ?? 20;
 
   return (
-    <div className="space-y-4">
+    <div className="w-full min-w-0 max-w-full space-y-4">
       {/* Quick Help Banners */}
-      <div className={`grid gap-3 ${onOpenGuide ? 'lg:grid-cols-2' : ''}`}>
+      <div className={`grid w-full min-w-0 gap-3 ${onOpenGuide ? 'lg:grid-cols-2' : ''}`}>
         {/* Quick Visual Guide Banner */}
         {onOpenGuide && (
           <button
             type="button"
             onClick={onOpenGuide}
-            className="ui-card flex min-h-14 w-full items-center justify-between gap-3 border-primary/25 bg-primary/8 px-4 py-3 text-start transition-[colors,transform] duration-150 hover:bg-primary/12 active:scale-[0.99] motion-reduce:transition-none cursor-pointer"
+            className="ui-card flex min-h-14 w-full min-w-0 max-w-full items-center justify-between gap-2.5 overflow-hidden border-primary/25 bg-primary/8 px-3.5 py-3 text-start transition-[colors,transform] duration-150 hover:bg-primary/12 active:scale-[0.99] motion-reduce:transition-none sm:px-4 cursor-pointer"
           >
-            <div className="flex min-w-0 items-center gap-3">
-              <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary text-white">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <span className="inline-flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-2xl bg-primary text-white">
                 <BookOpen className="h-5 w-5" />
               </span>
-              <div className="min-w-0">
-                <div className="truncate text-sm font-extrabold text-ink">
+              <div className="min-w-0 flex-1">
+                <div className="break-words text-sm font-extrabold leading-snug text-ink sm:truncate">
                   {t('scooterGuideTitle')}
                 </div>
-                <div className="truncate text-xs text-muted">
+                <div className="break-words text-xs leading-snug text-muted sm:truncate">
                   {isAr
                     ? 'شرح مصوّر في 3 خطوات لاستعمال التطبيق'
                     : 'Voir les 3 étapes simples : Photo, GPS, Envoyer'}
@@ -138,19 +138,19 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
           href="https://canva.link/32j4nrdlrbmjo9u"
           target="_blank"
           rel="noopener noreferrer"
-          className="ui-card flex min-h-14 w-full items-center justify-between gap-3 border-emerald/25 bg-emerald/8 px-4 py-3 text-start transition-[colors,transform] duration-150 hover:bg-emerald/12 active:scale-[0.99] motion-reduce:transition-none"
+          className="ui-card flex min-h-14 w-full min-w-0 max-w-full items-center justify-between gap-2.5 overflow-hidden border-emerald/25 bg-emerald/8 px-3.5 py-3 text-start transition-[colors,transform] duration-150 hover:bg-emerald/12 active:scale-[0.99] motion-reduce:transition-none sm:px-4"
         >
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald text-white">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <span className="inline-flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald text-white">
               <Presentation className="h-5 w-5" />
             </span>
-            <div className="min-w-0">
-              <div className="truncate text-sm font-extrabold text-ink">
+            <div className="min-w-0 flex-1">
+              <div className="break-words text-sm font-extrabold leading-snug text-ink sm:truncate">
                 {isAr
                   ? 'العرض التقديمي لشرح استعمال التطبيق'
                   : 'Présentation : comment utiliser l’application'}
               </div>
-              <div className="truncate text-xs text-muted">
+              <div className="break-words text-xs leading-snug text-muted sm:truncate">
                 {isAr
                   ? 'فتح الدليل التفاعلي خطوة بخطوة (Canva)'
                   : 'Consulter le support de formation complet (Canva)'}
@@ -165,13 +165,13 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
       </div>
 
       {/* Identity & Personal Activity */}
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid w-full min-w-0 gap-4 lg:grid-cols-2">
         {/* Identity & Assigned Perimeter */}
-        <section className="ui-card flex flex-col justify-between p-4 sm:p-5">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-3">
+        <section className="ui-card flex min-w-0 max-w-full flex-col justify-between overflow-hidden p-4 sm:p-5">
+          <div className="flex min-w-0 items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
               <ScooterLogo size="lg" />
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="text-xs font-bold text-emerald">
                   {user?.role === 'admin'
                     ? t('roleAdmin')
@@ -190,12 +190,12 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
             </div>
           </div>
 
-          <div className="mt-4 border-t border-line pt-3.5">
-            <div className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-ink">
+          <div className="mt-4 min-w-0 border-t border-line pt-3.5">
+            <div className="mb-1.5 flex min-w-0 items-center gap-1.5 text-xs font-bold text-ink">
               <MapPin className="h-4 w-4 shrink-0 text-primary" strokeWidth={1.75} />
-              <span>{isAr ? 'منطقة العمل المخصّصة لك' : 'Vos communes d’intervention'}</span>
+              <span className="break-words">{isAr ? 'منطقة العمل المخصّصة لك' : 'Vos communes d’intervention'}</span>
             </div>
-            <p className="text-xs text-muted">
+            <p className="break-words text-xs text-muted">
               {scope?.all
                 ? 'Toutes les circonscriptions (14 CA · 57 communes)'
                 : `${circLabels.join(' · ') || 'Aucune CA'} — ${
@@ -203,7 +203,7 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
                   } commune(s)`}
             </p>
             {!scope?.all && (scope?.communes.length ?? 0) > 0 && (
-              <p className="mt-1.5 text-xs font-medium leading-relaxed text-ink">
+              <p className="mt-1.5 break-words text-xs font-medium leading-relaxed text-ink">
                 {scope?.communes.join(' · ')}
               </p>
             )}
@@ -211,7 +211,7 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
         </section>
 
         {/* Personal Performance Snapshot */}
-        <section className="ui-card flex flex-col justify-between p-4 sm:p-5">
+        <section className="ui-card flex min-w-0 max-w-full flex-col justify-between overflow-hidden p-4 sm:p-5">
           <h3 className="mb-3 text-sm font-bold text-ink">
             {isAr ? 'حصيلة عملي الميداني' : 'Mon activité terrain'}
           </h3>
@@ -271,16 +271,16 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
       </div>
 
       {/* Display & Language Preferences (XL Sun Mode + Theme + Language) */}
-      <section className="ui-card divide-y divide-line overflow-hidden">
+      <section className="ui-card w-full min-w-0 max-w-full divide-y divide-line overflow-hidden">
         {onToggleXlMode && (
           <button
             type="button"
             role="switch"
             aria-checked={xlMode}
             onClick={onToggleXlMode}
-            className="flex min-h-16 w-full items-center justify-between gap-3 px-4 py-3 text-start transition-colors duration-150 hover:bg-canvas-soft motion-reduce:transition-none cursor-pointer"
+            className="flex min-h-16 w-full min-w-0 items-center justify-between gap-2.5 px-3.5 py-3 text-start transition-colors duration-150 hover:bg-canvas-soft motion-reduce:transition-none sm:px-4 cursor-pointer"
           >
-            <div className="flex min-w-0 items-center gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
               <span
                 className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors duration-150 motion-reduce:transition-none ${
                   xlMode
@@ -290,11 +290,11 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
               >
                 <Eye className="h-5 w-5" />
               </span>
-              <div className="min-w-0">
-                <div className="text-sm font-extrabold text-ink">
+              <div className="min-w-0 flex-1">
+                <div className="break-words text-sm font-extrabold leading-snug text-ink">
                   {t('scooterXlMode')}
                 </div>
-                <div className="text-xs text-muted">{t('scooterXlDesc')}</div>
+                <div className="break-words text-xs leading-snug text-muted">{t('scooterXlDesc')}</div>
               </div>
             </div>
             <span className="flex shrink-0 items-center gap-2">
@@ -326,16 +326,16 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
         <button
           type="button"
           onClick={onToggleDarkMode}
-          className="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-3 text-start hover:bg-canvas-soft cursor-pointer"
+          className="flex min-h-14 w-full min-w-0 items-center justify-between gap-2.5 px-3.5 py-3 text-start hover:bg-canvas-soft sm:px-4 cursor-pointer"
         >
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
             {darkMode ? (
-              <Sun className="h-5 w-5 text-amber" />
+              <Sun className="h-5 w-5 shrink-0 text-amber" />
             ) : (
-              <Moon className="h-5 w-5 text-primary" />
+              <Moon className="h-5 w-5 shrink-0 text-primary" />
             )}
-            <div>
-              <div className="text-sm font-semibold text-ink">
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-semibold text-ink">
                 {darkMode
                   ? isAr
                     ? 'الوضع الفاتح (للنهار)'
@@ -344,33 +344,33 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
                     ? 'الوضع الداكن (للمساء)'
                     : 'Mode nuit / sombre'}
               </div>
-              <div className="text-xs text-muted">
+              <div className="truncate text-xs text-muted">
                 {t(darkMode ? 'themeLight' : 'themeDark')}
               </div>
             </div>
           </div>
-          <span className="text-xs font-bold text-primary">
-            {darkMode ? 'Sombre' : 'Clair'}
+          <span className="shrink-0 whitespace-nowrap text-xs font-bold text-primary">
+            {darkMode ? (isAr ? 'داكن' : 'Sombre') : isAr ? 'فاتح' : 'Clair'}
           </span>
         </button>
 
         <button
           type="button"
           onClick={toggleLang}
-          className="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-3 text-start hover:bg-canvas-soft cursor-pointer"
+          className="flex min-h-14 w-full min-w-0 items-center justify-between gap-2.5 px-3.5 py-3 text-start hover:bg-canvas-soft sm:px-4 cursor-pointer"
         >
-          <div className="flex items-center gap-3">
-            <Globe className="h-5 w-5 text-emerald" />
-            <div>
-              <div className="text-sm font-semibold text-ink">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <Globe className="h-5 w-5 shrink-0 text-emerald" />
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-semibold text-ink">
                 Langue / اللغة
               </div>
-              <div className="text-xs text-muted">
+              <div className="truncate text-xs text-muted">
                 {lang === 'fr' ? 'Français (LTR)' : 'العربية (RTL)'}
               </div>
             </div>
           </div>
-          <span className="text-xs font-bold text-primary">
+          <span className="shrink-0 whitespace-nowrap text-xs font-bold text-primary">
             {lang === 'fr' ? 'العربية' : 'FR'}
           </span>
         </button>
@@ -379,15 +379,15 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
           <button
             type="button"
             onClick={onExitPreview}
-            className="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-3 text-start hover:bg-canvas-soft cursor-pointer"
+            className="flex min-h-14 w-full min-w-0 items-center justify-between gap-2.5 px-3.5 py-3 text-start hover:bg-canvas-soft sm:px-4 cursor-pointer"
           >
-            <div className="flex items-center gap-3">
-              <ShieldCheck className="h-5 w-5 text-primary" />
-              <div>
-                <div className="text-sm font-semibold text-ink">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <ShieldCheck className="h-5 w-5 shrink-0 text-primary" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-semibold text-ink">
                   {t('backToAdmin')}
                 </div>
-                <div className="text-xs text-muted">
+                <div className="truncate text-xs text-muted">
                   Revenir à l&apos;interface de supervision
                 </div>
               </div>
@@ -398,19 +398,19 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
         <button
           type="button"
           onClick={() => void logout()}
-          className="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-3 text-start text-ruby hover:bg-ruby/5 cursor-pointer"
+          className="flex min-h-14 w-full min-w-0 items-center justify-between gap-2.5 px-3.5 py-3 text-start text-ruby hover:bg-ruby/5 sm:px-4 cursor-pointer"
         >
-          <div className="flex items-center gap-3">
-            <LogOut className="h-5 w-5" />
-            <span className="text-sm font-bold">{t('logout')}</span>
+          <div className="flex min-w-0 items-center gap-3">
+            <LogOut className="h-5 w-5 shrink-0" />
+            <span className="truncate text-sm font-bold">{t('logout')}</span>
           </div>
         </button>
       </section>
 
       {/* Offline Queue & GPS Readiness */}
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid w-full min-w-0 gap-4 lg:grid-cols-2">
         {/* Offline Queue & Network Sync */}
-        <section className="ui-card p-4 sm:p-5">
+        <section className="ui-card min-w-0 max-w-full overflow-hidden p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2.5">
               <span
@@ -510,7 +510,7 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
         </section>
 
         {/* GPS & Active Phone Readiness */}
-        <section className="ui-card space-y-3 p-4 sm:p-5">
+        <section className="ui-card min-w-0 max-w-full space-y-3 overflow-hidden p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <SlidersHorizontal className="h-4 w-4 shrink-0 text-primary" />
@@ -647,7 +647,7 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
       </div>
 
       {/* PWA Mobile Installation (Android & iPhone/iPad) */}
-      <section className="ui-card p-4 sm:p-5">
+      <section className="ui-card w-full min-w-0 max-w-full overflow-hidden p-4 sm:p-5">
         <div className="flex items-start gap-3">
           <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald/15 text-emerald">
             <Smartphone className="h-5 w-5" />
@@ -707,7 +707,7 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
       </section>
 
       {(onOpenLegal || onOpenCookieSettings) && (
-        <section className="ui-card px-4 py-1.5 text-xs text-muted">
+        <section className="ui-card w-full min-w-0 max-w-full overflow-hidden px-3 py-1.5 text-xs text-muted sm:px-4">
           <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
             {onOpenLegal && (
               <>

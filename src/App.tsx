@@ -1667,7 +1667,7 @@ export default function App() {
                 : t('tabProfile');
 
     return (
-      <div className="min-h-dvh bg-canvas text-ink">
+      <div className="min-h-dvh w-full min-w-0 overflow-x-clip bg-canvas text-ink">
         <header className="no-print sticky top-0 z-40 border-b border-line bg-surface/92 backdrop-blur-md pt-[env(safe-area-inset-top)]">
           <div className="mx-auto flex h-[54px] max-w-6xl items-center justify-between gap-1.5 px-2.5 sm:gap-2 sm:px-5">
             <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -1806,7 +1806,7 @@ export default function App() {
 
         {bootstrapCredentialsBanner}
 
-        <main className="mx-auto max-w-6xl px-2.5 py-3 sm:px-5 sm:py-5">
+        <main className="mx-auto w-full min-w-0 max-w-6xl px-2.5 py-3 sm:px-5 sm:py-5">
           <Suspense fallback={routeFallback}>
             {canSwitchChefValidation && chefViewMode === 'validation' ? (
               <ChefSectionView

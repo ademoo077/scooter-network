@@ -2,6 +2,7 @@ import React, { useDeferredValue, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Camera,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -23,6 +24,7 @@ import type {
 } from '../../types/anomaly';
 import {
   CONTENT_VISIBILITY_ITEM_STYLE,
+  countAnomalyPhotos,
   formatShortDate,
   getDirectionInputClass,
   getDirectionSurfaceClass,
@@ -56,6 +58,7 @@ interface DirectionTerritoryScreenProps {
   loading: boolean;
   error: string | null;
   onRetry: () => void;
+  onSelectAnomaly?: (item: AnomalyRecord) => void;
 }
 
 type SortKey = 'rate' | 'volume' | 'open';
@@ -100,6 +103,7 @@ export const DirectionTerritoryScreen: React.FC<DirectionTerritoryScreenProps> =
     loading,
     error,
     onRetry,
+    onSelectAnomaly,
   }) {
     const { t, lang, dir } = useI18n();
     const isAr = lang === 'ar';
@@ -118,6 +122,7 @@ export const DirectionTerritoryScreen: React.FC<DirectionTerritoryScreenProps> =
     null
   );
   const [expandedCommune, setExpandedCommune] = useState<string | null>(null);
+  const [showAllCommune, setShowAllCommune] = useState<string | null>(null);
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
@@ -594,50 +599,108 @@ export const DirectionTerritoryScreen: React.FC<DirectionTerritoryScreenProps> =
                       {t('directionTerritoryNoAnomaliesCommune')}
                     </p>
                   ) : (
-                    <ul className={`divide-y ${dividerClass}`}>
-                      {com.items.slice(0, 20).map((item) => {
-                        const statusColor =
-                          item.status === 'treated'
-                            ? isDark
-                              ? 'text-emerald-300'
-                              : 'text-emerald-700'
-                            : item.status === 'in_progress'
+                    <>
+                      <ul className={`divide-y ${dividerClass}`}>
+                        {(showAllCommune === com.nameFr
+                          ? com.items
+                          : com.items.slice(0, 20)
+                        ).map((item) => {
+                          const statusColor =
+                            item.status === 'treated'
                               ? isDark
-                                ? 'text-amber-300'
-                                : 'text-amber-700'
-                              : isDark
-                                ? 'text-red-300'
-                                : 'text-red-700';
+                                ? 'text-emerald-300'
+                                : 'text-emerald-700'
+                              : item.status === 'in_progress'
+                                ? isDark
+                                  ? 'text-amber-300'
+                                  : 'text-amber-700'
+                                : isDark
+                                  ? 'text-red-300'
+                                  : 'text-red-700';
 
-                        const statusLabel =
-                          item.status === 'treated'
-                            ? t('directionKpiTreated')
-                            : item.status === 'in_progress'
-                              ? t('directionKpiInProgress')
-                              : t('directionTerritoryUntreated');
+                          const statusLabel =
+                            item.status === 'treated'
+                              ? t('directionKpiTreated')
+                              : item.status === 'in_progress'
+                                ? t('directionKpiInProgress')
+                                : t('directionTerritoryUntreated');
 
-                        return (
-                          <li
-                            key={item.id}
-                            className="flex items-start justify-between gap-3 py-2.5 first:pt-1 last:pb-1"
-                          >
-                            <div className="min-w-0 flex-1 space-y-0.5">
-                              <p className={`truncate text-xs font-semibold ${primaryText}`}>
-                                {item.location || t('directionNoLocation')}
-                              </p>
-                              <p className={`text-[11px] tabular-nums ${subtleText}`}>
-                                {item.reference} · {item.epic} ·{' '}
-                                {formatPriority(item.priority)} ·{' '}
-                                {formatShortDate(item.reportedAt, isAr)}
-                              </p>
-                            </div>
-                            <span className={`shrink-0 text-[11px] font-semibold ${statusColor}`}>
-                              {statusLabel}
-                            </span>
-                          </li>
-                        );
-                      })}
-                    </ul>
+                          const photoCount = countAnomalyPhotos(item);
+
+                          return (
+                            <li key={item.id} className="first:pt-0.5 last:pb-0.5">
+                              <button
+                                type="button"
+                                onClick={() => onSelectAnomaly?.(item)}
+                                className={`-mx-2 flex min-h-[52px] w-[calc(100%+1rem)] items-center justify-between gap-2.5 rounded-xl px-2 py-2.5 text-start transition-colors motion-reduce:transition-none cursor-pointer ${
+                                  isDark ? 'hover:bg-white/[0.06]' : 'hover:bg-white/90'
+                                }`}
+                              >
+                                <div className="min-w-0 flex-1 space-y-0.5">
+                                  <div className="flex items-center gap-1.5">
+                                    <p dir="auto" className={`truncate text-xs font-semibold ${primaryText}`}>
+                                      {item.location || t('directionNoLocation')}
+                                    </p>
+                                    {photoCount > 0 ? (
+                                      <span
+                                        className={`inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+                                          isDark
+                                            ? 'bg-white/10 text-slate-200'
+                                            : 'bg-slate-200/80 text-slate-700'
+                                        }`}
+                                        aria-label={`${photoCount} photos`}
+                                      >
+                                        <Camera className="h-2.5 w-2.5" aria-hidden="true" />
+                                        {photoCount}
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  <p className={`truncate text-[11px] tabular-nums ${subtleText}`}>
+                                    {item.reference} · {item.epic} ·{' '}
+                                    {formatPriority(item.priority)} ·{' '}
+                                    {formatShortDate(item.reportedAt, isAr)}
+                                  </p>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  <span className={`whitespace-nowrap text-[11px] font-semibold ${statusColor}`}>
+                                    {statusLabel}
+                                  </span>
+                                  <ChevronRight
+                                    className={`h-4 w-4 shrink-0 ${subtleText} ${
+                                      dir === 'rtl' ? 'rotate-180' : ''
+                                    }`}
+                                    aria-hidden="true"
+                                  />
+                                </div>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      {com.items.length > 20 ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setShowAllCommune((prev) =>
+                              prev === com.nameFr ? null : com.nameFr
+                            )
+                          }
+                          className={`mt-2 inline-flex min-h-[36px] w-full items-center justify-center rounded-lg border text-xs font-semibold cursor-pointer ${
+                            isDark
+                              ? 'border-white/10 bg-white/[0.04] text-[#7aa7ff] hover:bg-white/[0.08]'
+                              : 'border-slate-200 bg-white text-[#0b3a8f] hover:bg-slate-50'
+                          }`}
+                        >
+                          {showAllCommune === com.nameFr
+                            ? isAr
+                              ? 'إظهار أقل'
+                              : 'Réduire la liste'
+                            : isAr
+                              ? `عرض الكل (${com.items.length})`
+                              : `Voir tout (${com.items.length})`}
+                        </button>
+                      ) : null}
+                    </>
                   )}
                 </div>
               ) : null}

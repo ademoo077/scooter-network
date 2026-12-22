@@ -77,3 +77,22 @@ export const CONTENT_VISIBILITY_ITEM_STYLE: CSSProperties = {
   contentVisibility: 'auto',
   containIntrinsicSize: '0 68px',
 };
+
+export function countAnomalyPhotos(item: {
+  photoBefore?: string;
+  photoAfter?: string;
+  photosAvant?: { url: string }[];
+  photosApres?: { url: string }[];
+}): number {
+  const seen = new Set<string>();
+  for (const p of item.photosAvant ?? []) {
+    if (p?.url) seen.add(p.url);
+  }
+  if (item.photoBefore) seen.add(item.photoBefore);
+  for (const p of item.photosApres ?? []) {
+    if (p?.url) seen.add(p.url);
+  }
+  if (item.photoAfter) seen.add(item.photoAfter);
+  return seen.size;
+}
+

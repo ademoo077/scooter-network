@@ -19,11 +19,10 @@ import { CIRCONSCRIPTIONS, EPICS } from '../data/anomaliesData';
 import { useI18n } from '../i18n';
 import { ApiError } from '../utils/api';
 import { trackAnalyticsEvent } from '../utils/consentAndAnalytics';
+import algiersBackdropImg from '../assets/images/algiers_bay_twilight_1797889114340.jpg';
 import { PWAInstallButton } from './PWAInstallButton';
 import { WilayaLogo } from './WilayaLogo';
 import { Button } from './ui';
-
-const ALGIERS_BACKDROP_SRC = '/src/assets/images/algiers_bay_twilight_1797889114340.jpg';
 
 const TOTAL_COMMUNES = CIRCONSCRIPTIONS.reduce(
   (sum, c) => sum + c.communes.length,
@@ -274,10 +273,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const isLocked = lockoutSec > 0;
 
   return (
-    <div className="flex min-h-dvh flex-col bg-canvas pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-ink">
-      <header className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-3.5 py-2.5 sm:gap-4 sm:px-6 sm:py-5">
-        <div className="flex min-w-0 items-center gap-2 text-xs font-bold tracking-[0.06em] text-primary sm:gap-2.5 sm:text-[13px]">
-          <WilayaLogo size="sm" />
+    <div className="relative isolate flex min-h-dvh w-full min-w-0 flex-col overflow-x-clip bg-canvas pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-ink">
+      {/* Subtle animated atmospheric glows (GPU transform/opacity only, respects reduced-motion) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 -z-10 overflow-hidden select-none print:hidden"
+      >
+        <div className="dir-orb-a absolute -top-28 -start-24 h-80 w-80 rounded-full bg-[radial-gradient(circle,rgba(29,78,216,0.16)_0%,rgba(11,58,143,0.06)_50%,transparent_72%)] blur-3xl dark:bg-[radial-gradient(circle,rgba(29,78,216,0.28)_0%,rgba(11,58,143,0.1)_48%,transparent_72%)] sm:h-[30rem] sm:w-[30rem]" />
+        <div className="dir-orb-b absolute bottom-[-6rem] -end-24 h-72 w-72 rounded-full bg-[radial-gradient(circle,rgba(15,118,110,0.14)_0%,transparent_70%)] blur-3xl dark:bg-[radial-gradient(circle,rgba(45,212,191,0.16)_0%,transparent_70%)] sm:h-[26rem] sm:w-[26rem]" />
+      </div>
+
+      <header className="mx-auto flex w-full min-w-0 max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-4 sm:px-6 sm:py-5">
+        <div className="flex min-w-0 flex-1 items-center gap-2 text-xs font-bold tracking-[0.06em] text-primary sm:gap-2.5 sm:text-[13px]">
+          <WilayaLogo size="sm" className="shrink-0" />
           <span className="truncate whitespace-nowrap">{t('loginBrand')}</span>
         </div>
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
@@ -286,46 +294,47 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             type="button"
             onClick={toggleLang}
             aria-label={t('loginLangAria')}
-            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] border border-line bg-surface px-2.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-canvas-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright sm:min-h-10 sm:px-3 cursor-pointer"
+            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] border border-line bg-surface/90 px-2.5 text-xs font-semibold text-ink shadow-xs transition-colors duration-150 hover:bg-canvas-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright sm:px-3 cursor-pointer"
           >
-            <Globe className="h-3.5 w-3.5 text-emerald" strokeWidth={1.75} />
+            <Globe className="h-3.5 w-3.5 shrink-0 text-emerald" strokeWidth={1.75} />
             <span>{lang === 'fr' ? 'العربية' : 'Français'}</span>
           </button>
         </div>
       </header>
 
-      <main className="mx-auto grid w-full max-w-6xl flex-1 items-stretch gap-3 px-3.5 pb-4 sm:gap-4 sm:px-6 sm:pb-6 lg:grid-cols-[1.06fr_.94fr] lg:gap-7 lg:pb-10">
+      <main className="mx-auto grid w-full min-w-0 max-w-6xl flex-1 items-stretch gap-3.5 px-3 pb-4 sm:gap-5 sm:px-6 sm:pb-6 lg:grid-cols-[1.06fr_.94fr] lg:gap-7 lg:pb-10">
         {/* Institutional visual card with atmospheric Algiers bay photograph & WCAG AA midnight-blue scrim */}
         <motion.section
           {...enter(0.02)}
-          className="ui-hero order-2 relative flex flex-col justify-between gap-3.5 overflow-hidden rounded-[var(--radius-card)] p-4 text-white shadow-3 sm:gap-5 sm:p-6 lg:order-1 lg:min-h-[540px] lg:p-8"
+          className="ui-hero order-2 relative flex min-w-0 flex-col justify-between gap-4 overflow-hidden rounded-[var(--radius-card)] p-4 text-white shadow-3 sm:gap-6 sm:p-6 lg:order-1 lg:min-h-[540px] lg:p-8"
         >
           {!bgFailed && (
             <img
-              src={ALGIERS_BACKDROP_SRC}
+              src={algiersBackdropImg}
               alt=""
               aria-hidden="true"
-              referrerPolicy="no-referrer"
               onError={() => setBgFailed(true)}
               className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-55 transition-opacity duration-300"
             />
           )}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#061c46]/92 via-[#0b3a8f]/62 to-[#061c46]/95"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#061c46]/90 via-[#0b3a8f]/58 to-[#061c46]/94"
           />
 
-          <div className="relative z-10">
+          <div className="relative z-10 min-w-0">
             <div className="flex items-center gap-3 lg:gap-3.5">
-              <WilayaLogo size="md" className="drop-shadow-md lg:h-14 lg:w-14" />
+              <div className="shrink-0 rounded-2xl bg-white/10 p-1.5 ring-1 ring-white/20 backdrop-blur-sm">
+                <WilayaLogo size="md" className="drop-shadow-md lg:h-12 lg:w-12" />
+              </div>
               <div className="min-w-0 text-[11px] font-semibold leading-snug text-white/95 lg:text-xs">
-                <div>{t('loginRepublic')}</div>
-                <div className="mt-0.5 font-bold text-white">{t('loginAgency')}</div>
+                <div className="break-words">{t('loginRepublic')}</div>
+                <div className="mt-0.5 break-words font-bold text-white">{t('loginAgency')}</div>
               </div>
             </div>
 
             <h2
-              className="font-display mt-3 max-w-lg text-lg font-extrabold leading-tight tracking-tight text-white sm:mt-4 sm:text-2xl lg:mt-8 lg:text-3xl"
+              className="font-display mt-4 max-w-lg text-lg font-extrabold leading-tight tracking-tight text-white sm:mt-5 sm:text-2xl lg:mt-8 lg:text-[2rem]"
               style={{ textWrap: 'balance' }}
             >
               {t('loginHeroTitle')}
@@ -335,13 +344,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </p>
           </div>
 
-          <div className="relative z-10 border-t border-white/25 pt-3 lg:pt-5">
+          <div className="relative z-10 min-w-0 border-t border-white/20 pt-3.5 lg:pt-5">
             <div className="grid grid-cols-3 gap-2 sm:gap-3 lg:gap-4">
               {keyFigures.map((figure, index) => (
                 <motion.div
                   key={figure.label}
                   {...enter(0.1 + index * 0.05)}
-                  className="min-w-0"
+                  className="min-w-0 rounded-xl border border-white/15 bg-white/[0.08] px-2.5 py-2.5 backdrop-blur-xs sm:px-3 sm:py-3"
                 >
                   <div className="font-mono-tabular text-xl font-extrabold leading-none tabular-nums text-white sm:text-2xl lg:text-3xl">
                     {figure.value}
@@ -361,9 +370,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         {/* Authentication card */}
         <motion.section
           {...enter(0.06)}
-          className="ui-card order-1 flex flex-col justify-center p-4 shadow-3 sm:p-8 lg:order-2 lg:p-10"
+          className="ui-card order-1 relative flex min-w-0 flex-col justify-center overflow-hidden p-4 shadow-3 sm:p-8 lg:order-2 lg:p-10"
         >
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-primary via-primary-bright to-emerald"
+          />
+
           <div className="mb-4 sm:mb-5 lg:mb-6">
+            <div className="mb-3 inline-flex items-center gap-1.5 rounded-lg border border-primary/20 bg-primary/8 px-2.5 py-1 text-[11px] font-bold text-primary">
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+              <span>{lang === 'ar' ? 'ولوج مؤمّن · ولاية الجزائر' : 'Accès sécurisé · Wilaya 16'}</span>
+            </div>
             <h1
               className="font-display text-xl font-extrabold tracking-tight text-ink sm:text-[1.65rem]"
               style={{ textWrap: 'balance' }}

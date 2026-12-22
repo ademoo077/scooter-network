@@ -1474,7 +1474,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
   ];
 
   return (
-    <div className="mx-auto max-w-6xl pb-[calc(5.75rem+env(safe-area-inset-bottom))] lg:pb-8">
+    <div className="mx-auto w-full min-w-0 max-w-6xl pb-[calc(5.75rem+env(safe-area-inset-bottom))] lg:pb-8">
       {/* Desktop Top Navigation Bar (hidden on mobile; mobile uses fixed 5-slot thumb dock) */}
       <div className="mb-4 hidden lg:flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 py-2.5 shadow-xs">
         <div className="flex items-center gap-1.5">
