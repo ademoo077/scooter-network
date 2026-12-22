@@ -654,6 +654,17 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+
+  {
+    version: 13,
+    name: '013_anomalies_week_id',
+    up: async (db) => {
+      await db.exec(`
+        ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS week_id TEXT;
+        UPDATE anomalies SET week_id = "week" WHERE week_id IS NULL AND "week" IS NOT NULL;
+      `);
+    },
+  },
 ];
 
 
