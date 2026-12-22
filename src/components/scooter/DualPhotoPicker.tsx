@@ -36,24 +36,24 @@ export const DualPhotoPicker: React.FC<DualPhotoPickerProps> = ({
   };
 
   return (
-    <div className="space-y-1.5">
+    <div className="w-full min-w-0 space-y-1.5">
       {hasPhoto && readyText && (
         <div
           role="status"
           aria-live="polite"
-          className={`text-xs font-bold ${
+          className={`break-words text-xs font-bold ${
             variant === 'amber' ? 'text-amber' : 'text-emerald'
           }`}
         >
           {readyText}
         </div>
       )}
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid w-full min-w-0 grid-cols-2 gap-2">
         <label
-          className={`flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed bg-surface px-3 py-2 text-center text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.98] focus-within:ring-2 focus-within:ring-primary/40 motion-reduce:transition-none ${borderClass}`}
+          className={`flex min-h-[68px] min-w-0 cursor-pointer flex-col items-center justify-center gap-1.5 overflow-hidden rounded-xl border border-dashed bg-surface px-2 py-2.5 text-center text-[11.5px] font-bold transition-[colors,transform] duration-150 active:scale-[0.98] focus-within:ring-2 focus-within:ring-primary/40 motion-reduce:transition-none sm:min-h-14 sm:flex-row sm:gap-2 sm:px-3 sm:py-2 sm:text-xs ${borderClass}`}
         >
-          <Camera className="h-4 w-4 shrink-0" />
-          <span className="whitespace-nowrap leading-tight">{cameraLabel}</span>
+          <Camera className="h-4.5 w-4.5 shrink-0 sm:h-4 sm:w-4" />
+          <span className="min-w-0 break-words leading-tight">{cameraLabel}</span>
           <input
             type="file"
             accept="image/*"
@@ -64,10 +64,10 @@ export const DualPhotoPicker: React.FC<DualPhotoPickerProps> = ({
         </label>
 
         <label
-          className={`flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed bg-surface px-3 py-2 text-center text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.98] focus-within:ring-2 focus-within:ring-primary/40 motion-reduce:transition-none ${galleryBorderClass}`}
+          className={`flex min-h-[68px] min-w-0 cursor-pointer flex-col items-center justify-center gap-1.5 overflow-hidden rounded-xl border border-dashed bg-surface px-2 py-2.5 text-center text-[11.5px] font-bold transition-[colors,transform] duration-150 active:scale-[0.98] focus-within:ring-2 focus-within:ring-primary/40 motion-reduce:transition-none sm:min-h-14 sm:flex-row sm:gap-2 sm:px-3 sm:py-2 sm:text-xs ${galleryBorderClass}`}
         >
-          <ImageIcon className="h-4 w-4 shrink-0" />
-          <span className="whitespace-nowrap leading-tight">{galleryLabel}</span>
+          <ImageIcon className="h-4.5 w-4.5 shrink-0 sm:h-4 sm:w-4" />
+          <span className="min-w-0 break-words leading-tight">{galleryLabel}</span>
           <input
             type="file"
             accept="image/*"

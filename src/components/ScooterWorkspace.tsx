@@ -3376,31 +3376,30 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
             initial={reduceMotion ? false : { opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
-            className="flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-3xl bg-surface shadow-4 sm:rounded-2xl"
+            className="flex max-h-[92dvh] w-full max-w-lg min-w-0 flex-col overflow-hidden rounded-t-3xl bg-surface shadow-4 sm:rounded-2xl"
           >
-            <div className="px-5 pt-3 pb-3 border-b border-line space-y-2.5">
+            <div className="min-w-0 space-y-2.5 border-b border-line px-4 pt-3 pb-3 sm:px-5">
               <div className="mx-auto h-1.5 w-10 rounded-full bg-line sm:hidden" />
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3
-                      id="scooter-create-title"
-                      className="font-display text-base font-extrabold text-ink"
-                    >
-                      {isAr ? 'تبليغ جديد (دراجة)' : 'Nouveau signalement scooter'}
-                    </h3>
-                    <span className="font-mono-tabular text-xs font-bold text-primary">
-                      · {activeCalendarWeek}
+              <div className="flex min-w-0 items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <h3
+                    id="scooter-create-title"
+                    className="truncate font-display text-base font-extrabold leading-snug text-ink"
+                  >
+                    {isAr ? 'تبليغ جديد (دراجة)' : 'Nouveau signalement scooter'}
+                  </h3>
+                  <p className="mt-0.5 truncate text-xs text-muted">
+                    <span className="font-mono-tabular font-semibold text-primary">
+                      {activeCalendarWeek}
                     </span>
-                  </div>
-                  <p className="text-xs text-muted">
+                    <span aria-hidden="true"> · </span>
                     {createStep === 1
                       ? isAr
-                        ? 'الخطوة 1 من 2 · الأصل والصورة والموقع'
-                        : 'Étape 1 sur 2 · Origine, Photo & Lieu'
+                        ? 'الخطوة 1/2 · الأصل والصورة والموقع'
+                        : 'Étape 1/2 · Origine, Photo & Lieu'
                       : isAr
-                        ? 'الخطوة 2 من 2 · نوع المشكل والإرسال'
-                        : 'Étape 2 sur 2 · Type de problème & Envoi'}
+                        ? 'الخطوة 2/2 · نوع المشكل والإرسال'
+                        : 'Étape 2/2 · Problème & Envoi'}
                   </p>
                 </div>
                 <button
@@ -3408,25 +3407,27 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   disabled={createBusy}
                   onClick={() => setShowCreate(false)}
                   aria-label={t('close')}
-                  className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer"
                 >
                   <X className="h-5 w-5" />
                 </button>
               </div>
 
               {/* 2-Step Progress Switcher */}
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid w-full min-w-0 grid-cols-2 gap-2">
                 <button
                   type="button"
                   aria-pressed={createStep === 1}
                   onClick={() => setCreateStep(1)}
-                  className={`flex min-h-11 whitespace-nowrap items-center justify-center gap-2 rounded-xl border px-3 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
+                  className={`flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-xl border px-2 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer sm:px-3 ${
                     createStep === 1
                       ? 'border-primary bg-primary text-white'
                       : 'border-line bg-canvas-soft text-ink'
                   }`}
                 >
-                  <span>1. {isAr ? 'الصورة والموقع' : 'Photo & Lieu'}</span>
+                  <span className="truncate">
+                    1. {isAr ? 'الصورة والموقع' : 'Photo & Lieu'}
+                  </span>
                   {beforePreview && coords && (
                     <CheckCircle2 className="h-4 w-4 shrink-0" />
                   )}
@@ -3435,18 +3436,20 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   type="button"
                   aria-pressed={createStep === 2}
                   onClick={() => setCreateStep(2)}
-                  className={`flex min-h-11 whitespace-nowrap items-center justify-center gap-2 rounded-xl border px-3 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
+                  className={`flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-xl border px-2 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer sm:px-3 ${
                     createStep === 2
                       ? 'border-primary bg-primary text-white'
                       : 'border-line bg-canvas-soft text-ink'
                   }`}
                 >
-                  <span>2. {isAr ? 'المشكل والإرسال' : 'Problème & Envoi'}</span>
+                  <span className="truncate">
+                    2. {isAr ? 'المشكل والإرسال' : 'Problème & Envoi'}
+                  </span>
                 </button>
               </div>
             </div>
 
-            <div className="flex-1 space-y-3.5 overflow-y-auto px-5 py-4">
+            <div className="flex-1 min-w-0 space-y-3.5 overflow-x-hidden overflow-y-auto px-4 py-3.5 sm:px-5 sm:py-4">
               {createError && (
                 <div
                   role="alert"
@@ -3470,8 +3473,8 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
               )}
 
               {/* Explicit Origin Switcher: Réseaux sociaux (défaut) vs Constat terrain */}
-              <div className="space-y-2">
-                <div className="grid grid-cols-2 gap-2">
+              <div className="min-w-0 space-y-2">
+                <div className="grid w-full min-w-0 grid-cols-2 gap-2">
                   <button
                     type="button"
                     aria-pressed={effectiveCreateOrigin === 'reseaux_sociaux'}
@@ -3479,14 +3482,14 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                       setCreateOrigin('reseaux_sociaux');
                       setCreateStep(1);
                     }}
-                    className={`flex min-h-13 whitespace-nowrap items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
+                    className={`flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer sm:px-3 ${
                       effectiveCreateOrigin === 'reseaux_sociaux'
                         ? 'border-amber bg-amber/12 text-amber ring-2 ring-amber/25'
                         : 'border-line bg-canvas-soft text-muted hover:text-ink'
                     }`}
                   >
                     <Share2 className="h-4 w-4 shrink-0" />
-                    <span>{t('socialCapture')}</span>
+                    <span className="truncate">{t('socialCapture')}</span>
                   </button>
                   <button
                     type="button"
@@ -3496,20 +3499,20 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                       setSourcePageId('');
                       setSourceUrl('');
                     }}
-                    className={`flex min-h-13 whitespace-nowrap items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
+                    className={`flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer sm:px-3 ${
                       effectiveCreateOrigin === 'terrain'
                         ? 'border-emerald bg-emerald/12 text-emerald ring-2 ring-emerald/25'
                         : 'border-line bg-canvas-soft text-muted hover:text-ink'
                     }`}
                   >
                     <Compass className="h-4 w-4 shrink-0" />
-                    <span>{t('terrainCapture')}</span>
+                    <span className="truncate">{t('terrainCapture')}</span>
                   </button>
                 </div>
 
                 {/* Quiet 1-line Live Categorization Hint */}
                 <p
-                  className={`px-1 text-[11px] font-medium ${
+                  className={`break-words px-0.5 text-[11px] font-medium leading-snug ${
                     predictedReportNature === 'interception'
                       ? 'text-amber'
                       : 'text-emerald'
@@ -3532,7 +3535,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
               {createStep === 1 ? (
                 <>
                   {effectiveCreateOrigin === 'reseaux_sociaux' && (
-                    <div className="space-y-2.5 rounded-2xl border border-amber/35 bg-amber/6 p-3.5">
+                    <div className="min-w-0 max-w-full space-y-2.5 overflow-hidden rounded-2xl border border-amber/35 bg-amber/6 p-3 sm:p-3.5">
                       <div className="flex items-center justify-between gap-2">
                         <label
                           htmlFor="scooter-create-source-url"
@@ -3674,7 +3677,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                               }
                             }
                           }}
-                          className="w-full min-h-12 rounded-xl border border-line bg-surface px-3 text-sm text-ink"
+                          className="min-h-12 w-full min-w-0 max-w-full truncate rounded-xl border border-line bg-surface px-3 text-sm text-ink"
                         >
                           <option value="">
                             {isAr
@@ -3734,8 +3737,8 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   </div>
 
                   {/* Instant 1-Tap GPS + Address + Voice */}
-                  <div className="space-y-2.5 rounded-2xl border border-line bg-canvas-soft p-3.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0 max-w-full space-y-2.5 overflow-hidden rounded-2xl border border-line bg-canvas-soft p-3 sm:p-3.5">
+                    <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                       <span className="text-xs font-extrabold text-ink">
                         {effectiveCreateOrigin === 'reseaux_sociaux' ? '3.' : '2.'}{' '}
                         {isAr ? 'أين يوجد المشكل؟' : 'Où est le problème ?'}
@@ -3744,14 +3747,14 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                         type="button"
                         onClick={locateForCreate}
                         disabled={createGpsBusy}
-                        className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-extrabold text-white shadow-2xs hover:brightness-110 cursor-pointer"
+                        className="inline-flex min-h-11 w-full min-w-0 items-center justify-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-extrabold text-white shadow-2xs hover:brightness-110 cursor-pointer sm:w-auto sm:shrink-0"
                       >
                         {createGpsBusy ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
+                          <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
                         ) : (
-                          <Crosshair className="h-4 w-4" />
+                          <Crosshair className="h-4 w-4 shrink-0" />
                         )}
-                        <span>
+                        <span className="truncate">
                           {isAr ? 'موقعي GPS الآن' : 'Ma position GPS actuelle'}
                         </span>
                       </button>
@@ -4196,7 +4199,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
               )}
             </div>
 
-            <div className="border-t border-line bg-surface px-5 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+            <div className="min-w-0 border-t border-line bg-surface px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-5">
               {createStep === 1 ? (
                 <button
                   type="button"
@@ -4227,9 +4230,9 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     setCreateError(null);
                     setCreateStep(2);
                   }}
-                  className="flex min-h-12 w-full whitespace-nowrap items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-extrabold text-white shadow-sm transition-[filter,transform] duration-150 hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none cursor-pointer"
+                  className="flex min-h-12 w-full min-w-0 items-center justify-center gap-2 rounded-xl bg-primary px-3 text-sm font-extrabold text-white shadow-sm transition-[filter,transform] duration-150 hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none cursor-pointer sm:px-4"
                 >
-                  <span>
+                  <span className="truncate">
                     {isAr
                       ? 'التالي : اختيار نوع المشكل'
                       : 'Suivant : Choisir le problème'}
