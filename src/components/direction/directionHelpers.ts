@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import { CIRCONSCRIPTIONS } from '../../data/anomaliesData';
-import type { CirconscriptionId } from '../../types/anomaly';
+import type { AnomalyRecord, CirconscriptionId } from '../../types/anomaly';
+import { parseFrDateToIso } from '../../utils/aggregateReport';
 
 const dateFormatters = new Map<string, Intl.DateTimeFormat>();
 
@@ -95,4 +96,82 @@ export function countAnomalyPhotos(item: {
   if (item.photoAfter) seen.add(item.photoAfter);
   return seen.size;
 }
+
+export type DirectionQuickFilter =
+  | 'today'
+  | 'reported'
+  | 'in_progress'
+  | 'treated'
+  | 'overdue';
+
+export function getLocalTodayParts(): { todayFr: string; todayIso: string } {
+  const now = new Date();
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return {
+    todayFr: `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()}`,
+    todayIso: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
+  };
+}
+
+export function isReportedTodayFr(
+  reportedAt: string | undefined,
+  todayFr: string,
+  todayIso: string
+): boolean {
+  if (!reportedAt) return false;
+  if (reportedAt === todayFr) return true;
+  return parseFrDateToIso(reportedAt) === todayIso;
+}
+
+export function isDirectionAnomalyOverdue(
+  item: Pick<AnomalyRecord, 'id' | 'status' | 'reportedAt' | 'priority'>,
+  overdueIdsSet?: ReadonlySet<string> | null
+): boolean {
+  if (overdueIdsSet) {
+    return overdueIdsSet.has(item.id);
+  }
+  if (item.status === 'treated') return false;
+  const iso = parseFrDateToIso(item.reportedAt);
+  if (!iso) return false;
+  const ageDays = Math.floor((Date.now() - Date.parse(`${iso}T00:00:00Z`)) / 86400000);
+  const limit =
+    item.priority === 'critique' ? 2 : item.priority === 'haute' ? 5 : 7;
+  return ageDays > limit;
+}
+
+export function formatAnomalyTimestamp(
+  item: Pick<AnomalyRecord, 'reportedAt' | 'updatedAt'>,
+  isAr: boolean,
+  todayFr?: string
+): string {
+  if (item.updatedAt) {
+    const ms = Date.parse(item.updatedAt);
+    if (Number.isFinite(ms)) {
+      return getFormatter(isAr ? 'ar-DZ' : 'fr-FR', 'short-time', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(new Date(ms));
+    }
+  }
+  return item.reportedAt || todayFr || '—';
+}
+
+export function formatAnomalyDateLabel(
+  reportedAt: string | undefined,
+  isAr: boolean
+): string {
+  if (!reportedAt) return '—';
+  const iso = parseFrDateToIso(reportedAt);
+  if (iso) {
+    const ms = Date.parse(`${iso}T00:00:00Z`);
+    if (Number.isFinite(ms)) {
+      return getFormatter(isAr ? 'ar-DZ' : 'fr-FR', 'short-date', {
+        day: '2-digit',
+        month: 'short',
+      }).format(new Date(ms));
+    }
+  }
+  return formatShortDate(reportedAt, isAr);
+}
+
 

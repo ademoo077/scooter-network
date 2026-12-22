@@ -2428,6 +2428,7 @@ export function createAnomalyRouter(
         week,
         weeklyReport,
         overdueCount: overdue.length,
+        overdueIds: overdue.map((a) => a.id),
         pendingValidationCount: pendingValidations.length,
         scooterLeaderboard,
       });

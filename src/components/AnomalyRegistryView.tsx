@@ -11,7 +11,9 @@ import {
   ExternalLink,
   Eye,
   Filter,
+  List,
   MapPin,
+  Newspaper,
   Plus,
   RotateCcw,
   Satellite,
@@ -98,6 +100,7 @@ const PRIORITY_VISUAL: Record<
 interface AnomalyRegistryViewProps {
   weekLabel: string;
   anomalies: AnomalyRecord[];
+  allAnomalies?: AnomalyRecord[];
   socialPages: SocialPageRecord[];
   filters: RegistryFilters;
   onChangeFilters: (next: RegistryFilters) => void;
@@ -120,6 +123,7 @@ interface AnomalyRegistryViewProps {
 export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
   weekLabel,
   anomalies,
+  allAnomalies,
   socialPages,
   filters,
   onChangeFilters,
@@ -142,18 +146,52 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
     epics,
   } = useTaxonomy();
   const [page, setPage] = useState(1);
+  const [viewMode, setViewMode] = useState<'table' | 'today'>('table');
   const [sortKey, setSortKey] = useState<'reported' | 'priority' | 'reference'>(
     'reported'
   );
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [filtersOpen, setFiltersOpen] = useState(true);
   const reduce = useReducedMotion();
-  const todayFr = useMemo(() => {
+  const { todayFr, todayIso, todayLabel } = useMemo(() => {
     const now = new Date();
     const pad = (value: number) => String(value).padStart(2, '0');
-    return `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()}`;
-  }, []);
+    const fr = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()}`;
+    const iso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const label = now.toLocaleDateString(lang === 'ar' ? 'ar-DZ' : 'fr-FR', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+    return { todayFr: fr, todayIso: iso, todayLabel: label };
+  }, [lang]);
   const pageSize = 20;
+
+  const isReportedToday = (item: AnomalyRecord): boolean => {
+    if (item.reportedAt === todayFr) return true;
+    const parsedReported = item.reportedAt ? parseFrDateToIso(item.reportedAt) : null;
+    return parsedReported === todayIso;
+  };
+
+  const formatFeedTime = (item: AnomalyRecord): string => {
+    const source = item.updatedAt;
+    if (!source) return item.reportedAt || todayFr;
+    const dt = new Date(source);
+    if (Number.isNaN(dt.getTime())) return item.reportedAt || todayFr;
+    return dt.toLocaleTimeString(lang === 'ar' ? 'ar-DZ' : 'fr-FR', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  };
+
+  const todaySourceAnomalies = useMemo(() => {
+    const pool = allAnomalies ?? anomalies;
+    return pool.filter((item) => isReportedToday(item));
+  }, [allAnomalies, anomalies, todayFr, todayIso]);
+
+  const activeSourceAnomalies =
+    viewMode === 'today' ? todaySourceAnomalies : anomalies;
 
   const circMap = useMemo(
     () => new Map(CIRCONSCRIPTIONS.map((c) => [c.id, c])),
@@ -205,7 +243,7 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
     const tokens = normalizeSearchText(filters.search.trim())
       .split(/\s+/)
       .filter(Boolean);
-    return anomalies.filter((item) => {
+    return activeSourceAnomalies.filter((item) => {
       const fallbackTax = getDefaultTaxonomyForMacro(item.type);
       const itemGroupe = item.groupeOrdre ?? fallbackTax.groupeOrdre;
       const itemDomaine = item.domaineOrdre ?? fallbackTax.domaineOrdre;
@@ -298,7 +336,7 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
       }
       return true;
     });
-  }, [anomalies, filters, circMap, typeMap, groupMap, communeArMap, socialPageMap]);
+  }, [activeSourceAnomalies, filters, circMap, typeMap, groupMap, communeArMap, socialPageMap]);
 
   const sortedFiltered = useMemo(() => {
     const priorityRank: Record<AnomalyPriority, number> = {
@@ -307,6 +345,15 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
       normale: 1,
     };
     const copy = [...filtered];
+    if (viewMode === 'today') {
+      copy.sort((a, b) => {
+        const aTs = Date.parse(a.updatedAt || '') || 0;
+        const bTs = Date.parse(b.updatedAt || '') || 0;
+        if (bTs !== aTs) return bTs - aTs;
+        return b.reference.localeCompare(a.reference);
+      });
+      return copy;
+    }
     copy.sort((a, b) => {
       if (sortKey === 'reported') {
         const aToday = a.reportedAt === todayFr;
@@ -334,7 +381,7 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
       return sortDir === 'asc' ? diff : -diff;
     });
     return copy;
-  }, [filtered, sortKey, sortDir, todayFr]);
+  }, [filtered, sortKey, sortDir, todayFr, viewMode]);
 
   const toggleSort = (key: typeof sortKey) => {
     if (sortKey === key) {
@@ -435,9 +482,9 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
           {
-            label: 'Signalements',
+            label: viewMode === 'today' ? "Signalements du jour" : 'Signalements',
             value: filtered.length,
-            hint: `${anomalies.length} au total · Tout afficher`,
+            hint: `${activeSourceAnomalies.length} au total · Tout afficher`,
             accent: 'from-primary-solid to-primary-bright',
             icon: Filter,
             active: filters.status === 'all' && filters.priority === 'all',
@@ -534,7 +581,9 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
             <div className="flex items-center gap-2">
               <span className="h-6 w-1 rounded-full bg-gradient-to-b from-emerald-600 to-teal-700" />
               <h2 className="font-display text-lg font-bold text-ink">
-                Registre opérationnel des anomalies · {weekLabel}
+                {viewMode === 'today'
+                  ? `Fil d'actualité du jour · ${todayLabel}`
+                  : `Registre opérationnel des anomalies · ${weekLabel}`}
               </h2>
             </div>
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted mt-0.5 tabular-nums">
@@ -607,6 +656,49 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {/* Segmented switch: Registre vs Fil d'actualité du jour */}
+            <div
+              role="group"
+              aria-label="Mode d'affichage du registre"
+              className="inline-flex items-center rounded-[var(--radius-control)] border border-line bg-canvas-soft p-0.5"
+            >
+              <button
+                type="button"
+                aria-pressed={viewMode === 'table'}
+                onClick={() => {
+                  setViewMode('table');
+                  setPage(1);
+                }}
+                className={`inline-flex min-h-8 items-center gap-1.5 rounded-[calc(var(--radius-control)-2px)] px-2.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  viewMode === 'table'
+                    ? 'bg-surface text-ink shadow-xs'
+                    : 'text-muted hover:text-ink'
+                }`}
+              >
+                <List className="h-3.5 w-3.5 shrink-0" />
+                <span>Registre</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === 'today'}
+                onClick={() => {
+                  setViewMode('today');
+                  setPage(1);
+                }}
+                className={`inline-flex min-h-8 items-center gap-1.5 rounded-[calc(var(--radius-control)-2px)] px-2.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  viewMode === 'today'
+                    ? 'bg-surface text-primary shadow-xs'
+                    : 'text-muted hover:text-ink'
+                }`}
+              >
+                <Newspaper className="h-3.5 w-3.5 shrink-0" />
+                <span>Fil du jour</span>
+                <span className="font-mono-tabular text-[11px] font-bold text-primary">
+                  ({todaySourceAnomalies.length})
+                </span>
+              </button>
+            </div>
+
             {pendingValidationCount > 0 && (
               <button
                 type="button"
@@ -999,23 +1091,296 @@ export const AnomalyRegistryView: React.FC<AnomalyRegistryViewProps> = ({
         </AnimatePresence>
       </div>
 
-      {/* Data Grid */}
+      {/* Data Grid or Daily News Feed */}
       <div className="bg-surface border border-line rounded-[var(--radius-card)] overflow-hidden">
         {filtered.length === 0 ? (
           <div className="py-14 px-6 text-center space-y-3">
             <p className="text-sm font-medium text-ink">
-              Aucune anomalie ne correspond aux critères sélectionnés.
+              {viewMode === 'today'
+                ? activeSourceAnomalies.length === 0
+                  ? "Aucun signalement enregistré aujourd'hui pour le moment."
+                  : "Aucun signalement d'aujourd'hui ne correspond aux filtres sélectionnés."
+                : 'Aucune anomalie ne correspond aux critères sélectionnés.'}
             </p>
             <p className="text-xs text-muted">
-              Modifiez votre recherche ou réinitialisez les filtres pour afficher l&apos;ensemble du registre.
+              {viewMode === 'today' && activeSourceAnomalies.length === 0
+                ? 'Les nouveaux signalements terrain ou réseaux sociaux apparaîtront ici en direct.'
+                : "Modifiez votre recherche ou réinitialisez les filtres pour afficher l'ensemble."}
             </p>
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-gradient-to-br from-primary-solid to-primary-solid-bright hover:brightness-110 rounded-[var(--radius-control)] transition-colors cursor-pointer"
-            >
-              Réinitialiser les filtres
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {hasActiveFilter && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-gradient-to-br from-primary-solid to-primary-solid-bright hover:brightness-110 rounded-[var(--radius-control)] transition-colors cursor-pointer"
+                >
+                  Réinitialiser les filtres
+                </button>
+              )}
+              {viewMode === 'today' && (
+                <button
+                  type="button"
+                  onClick={() => setViewMode('table')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-ink bg-canvas-soft border border-line hover:bg-surface rounded-[var(--radius-control)] transition-colors cursor-pointer"
+                >
+                  Voir tout le registre
+                </button>
+              )}
+            </div>
+          </div>
+        ) : viewMode === 'today' ? (
+          <div className="divide-y divide-line">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-canvas-soft px-4 py-2.5 text-xs text-muted">
+              <span className="font-semibold text-ink capitalize">
+                {todayLabel}
+              </span>
+              <span className="font-mono-tabular">
+                {filtered.length} signalement{filtered.length > 1 ? 's' : ''} · trié du plus récent au plus ancien
+              </span>
+            </div>
+
+            {sortedFiltered.map((item) => {
+              const prio = resolveAnomalyPriority(item);
+              const prioMeta = PRIORITY_VISUAL[prio];
+              const circMeta = circMap.get(item.circonscription);
+              const fallbackTax = getDefaultTaxonomyForMacro(item.type);
+              const domLabel =
+                lang === 'ar'
+                  ? item.domaineAr || fallbackTax.domaineAr
+                  : domainMap.get(item.domaineOrdre ?? fallbackTax.domaineOrdre)
+                      ?.labelFr ||
+                    typeMap.get(item.type)?.labelFr ||
+                    item.type;
+              const sourcePage = item.sourcePageId
+                ? socialPageMap.get(item.sourcePageId)
+                : undefined;
+              const isSocial = Boolean(item.sourcePageId || item.sourceUrl);
+              const beforeThumb = item.photosAvant?.[0]?.url || item.photoBefore;
+              const afterThumb = item.photosApres?.[0]?.url || item.photoAfter;
+              const hasPhotos = Boolean(beforeThumb || afterThumb);
+              const safeSocialUrl =
+                item.sourceUrl && isSafeExternalUrl(item.sourceUrl)
+                  ? item.sourceUrl
+                  : null;
+              const photoThumb = afterThumb || beforeThumb || null;
+
+              return (
+                <article
+                  key={item.id}
+                  className="p-4 hover:bg-canvas-soft/60 transition-colors"
+                >
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      {/* Top quiet metadata row */}
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                        <span className="font-mono-tabular font-bold text-primary">
+                          {formatFeedTime(item)}
+                        </span>
+                        <span aria-hidden="true" className="text-muted">·</span>
+                        <span className="font-mono-tabular font-semibold text-ink">
+                          {item.reference}
+                        </span>
+                        <span aria-hidden="true" className="text-muted">·</span>
+                        <span
+                          className={`font-semibold ${
+                            prio === 'critique'
+                              ? 'text-ruby'
+                              : prio === 'haute'
+                                ? 'text-amber-700'
+                                : 'text-emerald'
+                          }`}
+                        >
+                          {prioMeta.label}
+                        </span>
+                        <span aria-hidden="true" className="text-muted">·</span>
+                        <span
+                          className={`font-semibold ${
+                            item.status === 'treated'
+                              ? 'text-emerald'
+                              : item.status === 'in_progress'
+                                ? 'text-amber-700'
+                                : 'text-muted'
+                          }`}
+                        >
+                          {item.status === 'treated'
+                            ? 'Traitée'
+                            : item.status === 'in_progress'
+                              ? 'En cours'
+                              : item.reportNature === 'interception'
+                                ? 'À capter'
+                                : 'Non traitée'}
+                        </span>
+                        {item.validationStatus === 'en_attente' && (
+                          <>
+                            <span aria-hidden="true" className="text-muted">·</span>
+                            <span className="font-semibold text-amber-700">
+                              À valider
+                            </span>
+                          </>
+                        )}
+                      </div>
+
+                      {/* Title */}
+                      <h3 className="font-display text-sm font-bold text-ink break-words">
+                        {item.commune} · {item.location || 'Lieu non précisé'}
+                      </h3>
+
+                      {/* Context line */}
+                      <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted">
+                        <span>
+                          {lang === 'ar'
+                            ? circMeta?.labelAr ?? item.circonscription
+                            : circMeta?.label ?? item.circonscription}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-medium text-ink/80">
+                          {getEpicDisplayCode(item.epic)}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{domLabel}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {isSocial
+                            ? sourcePage
+                              ? sourcePage.name
+                              : 'Réseaux sociaux'
+                            : 'Constat terrain'}
+                        </span>
+                      </p>
+
+                      {item.notes && (
+                        <p className="line-clamp-2 text-xs text-ink/80 leading-relaxed">
+                          {item.notes}
+                        </p>
+                      )}
+
+                      {item.status === 'treated' && item.treatedByName && (
+                        <p className="text-[11px] text-emerald font-medium">
+                          Traitée par {item.treatedByName}
+                          {item.treatedByRole
+                            ? ` (${formatTreatmentRole(item.treatedByRole, t)})`
+                            : ''}
+                          {item.resolvedAt
+                            ? ` · ${formatTreatmentDateTime(item.resolvedAt)}`
+                            : ''}
+                        </p>
+                      )}
+                    </div>
+
+                    {photoThumb && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenEvidence(item)}
+                        className="shrink-0 overflow-hidden rounded-xl border border-line bg-canvas-soft hover:opacity-90 cursor-pointer"
+                        aria-label={`Voir les photos de ${item.reference}`}
+                      >
+                        <AuthImg
+                          src={photoThumb}
+                          alt={item.reference}
+                          className="h-20 w-28 object-cover"
+                        />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Action row */}
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    {onOpenDetails && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenDetails(item)}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-canvas-soft px-3 text-xs font-semibold text-ink hover:bg-surface cursor-pointer"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        <span>Détails</span>
+                      </button>
+                    )}
+                    {hasPhotos && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenEvidence(item)}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-canvas-soft px-3 text-xs font-semibold text-ink hover:bg-surface cursor-pointer"
+                      >
+                        <Camera className="h-3.5 w-3.5" />
+                        <span>Preuves</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onToggleStatus(item.id)}
+                      className={`inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-control)] border px-3 text-xs font-semibold cursor-pointer ${
+                        item.status === 'treated'
+                          ? 'border-line bg-surface text-muted hover:text-ink'
+                          : 'border-emerald/35 bg-emerald/10 text-emerald hover:bg-emerald/15'
+                      }`}
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>
+                        {item.status === 'treated'
+                          ? 'Rouvrir'
+                          : 'Marquer traitée'}
+                      </span>
+                    </button>
+                    {safeSocialUrl && (
+                      <a
+                        href={safeSocialUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-surface px-3 text-xs font-semibold text-primary hover:bg-canvas-soft"
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                        <span>Lien</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                    {onLocateOnSatellite && item.coordinates && (
+                      <button
+                        type="button"
+                        onClick={() => onLocateOnSatellite(item.id)}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-surface px-3 text-xs font-semibold text-ink hover:bg-canvas-soft cursor-pointer"
+                      >
+                        <Satellite className="h-3.5 w-3.5" />
+                        <span>Carte</span>
+                      </button>
+                    )}
+                    {canValidate &&
+                      item.status === 'treated' &&
+                      item.validationStatus === 'en_attente' &&
+                      onValidate && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onValidate(item.id, 'valide')}
+                            className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-control)] bg-emerald px-3 text-xs font-bold text-white hover:brightness-110 cursor-pointer"
+                          >
+                            <ShieldCheck className="h-3.5 w-3.5" />
+                            <span>Valider</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onValidate(item.id, 'rejete')}
+                            className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-ruby/35 bg-ruby/10 px-3 text-xs font-semibold text-ruby hover:bg-ruby/15 cursor-pointer"
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                            <span>Rejeter</span>
+                          </button>
+                        </>
+                      )}
+                    {canDelete && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteRecord(item.id)}
+                        aria-label={`Supprimer ${item.reference}`}
+                        className="inline-flex min-h-9 items-center gap-1 rounded-[var(--radius-control)] px-2.5 text-xs font-semibold text-muted hover:bg-ruby/10 hover:text-ruby cursor-pointer ms-auto"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">Supprimer</span>
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
           </div>
         ) : (
           <>

@@ -712,6 +712,7 @@ export const api = {
       period: 'week' | 'all';
       week: WeekId;
       overdueCount: number;
+      overdueIds?: string[];
       pendingValidationCount: number;
       scooterLeaderboard: ScooterLeaderboardItem[];
     }>(`/api/stats/summary${q ? `?${q}` : ''}`);

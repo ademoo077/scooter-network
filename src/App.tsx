@@ -2839,6 +2839,7 @@ export default function App() {
               <AnomalyRegistryView
                 weekLabel={`${metrics.weekMeta.label} (${metrics.weekMeta.periodLabel})`}
                 anomalies={weekAnomalies}
+                allAnomalies={anomalies}
                 socialPages={socialPages}
                 filters={registryFilters}
                 canDelete={user.role === 'admin'}

@@ -213,6 +213,7 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
           period: statsRes.period,
           week: statsRes.week,
           overdueCount: statsRes.overdueCount,
+          overdueIds: statsRes.overdueIds,
           pendingValidationCount: statsRes.pendingValidationCount,
         };
         const nextLeaderboard = Array.isArray(statsRes.scooterLeaderboard)
@@ -269,6 +270,7 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
           period: statsRes.period,
           week: statsRes.week,
           overdueCount: statsRes.overdueCount,
+          overdueIds: statsRes.overdueIds,
           pendingValidationCount: statsRes.pendingValidationCount,
         });
         if (Array.isArray(statsRes.scooterLeaderboard)) {

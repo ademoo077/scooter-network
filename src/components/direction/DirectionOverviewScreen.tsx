@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -8,8 +8,10 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock,
+  LayoutDashboard,
   Megaphone,
   Navigation,
+  Newspaper,
   RefreshCw,
   TrendingUp,
   Wifi,
@@ -28,13 +30,19 @@ import {
   formatShortDate,
   getCirconscriptionLabel,
   getDirectionSurfaceClass,
+  getLocalTodayParts,
+  isDirectionAnomalyOverdue,
+  isReportedTodayFr,
+  type DirectionQuickFilter,
 } from './directionHelpers';
+import { DirectionAnomalyFeedList } from './DirectionAnomalyFeedList';
 import { DirectionProgressRing } from './DirectionProgressRing';
 
 export interface DirectionStatsSummary {
   period: 'week' | 'all';
   week: WeekId;
   overdueCount: number;
+  overdueIds?: string[];
   pendingValidationCount: number;
 }
 
@@ -75,8 +83,28 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
     const { t, lang, dir } = useI18n();
     const isAr = lang === 'ar';
     const [heroImgError, setHeroImgError] = useState(false);
+    const [activeFilter, setActiveFilter] = useState<DirectionQuickFilter | null>(null);
+    const filteredListRef = useRef<HTMLDivElement | null>(null);
 
     const currentWeek = stats?.week ?? '';
+
+    const { todayFr, todayIso, todayLabel } = useMemo(() => {
+      const parts = getLocalTodayParts();
+      const label = new Date().toLocaleDateString(isAr ? 'ar-DZ' : 'fr-FR', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      });
+      return { ...parts, todayLabel: label };
+    }, [isAr]);
+
+    const overdueIdsSet = useMemo<ReadonlySet<string> | null>(() => {
+      if (Array.isArray(stats?.overdueIds)) {
+        return new Set(stats.overdueIds);
+      }
+      return null;
+    }, [stats?.overdueIds]);
 
     const scopedAnomalies = useMemo(() => {
       if (period === 'week' && currentWeek) {
@@ -85,16 +113,31 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
       return anomalies;
     }, [anomalies, period, currentWeek]);
 
+    const todayAnomalies = useMemo(
+      () => anomalies.filter((a) => isReportedTodayFr(a.reportedAt, todayFr, todayIso)),
+      [anomalies, todayFr, todayIso]
+    );
+
+    const inProgressAnomalies = useMemo(
+      () => scopedAnomalies.filter((a) => a.status === 'in_progress'),
+      [scopedAnomalies]
+    );
+
+    const treatedAnomalies = useMemo(
+      () => scopedAnomalies.filter((a) => a.status === 'treated'),
+      [scopedAnomalies]
+    );
+
+    const overdueAnomalies = useMemo(
+      () => anomalies.filter((a) => isDirectionAnomalyOverdue(a, overdueIdsSet)),
+      [anomalies, overdueIdsSet]
+    );
+
     const counts = useMemo(() => {
-      let treated = 0;
-      let inProgress = 0;
-      let untreated = 0;
-      for (const a of scopedAnomalies) {
-        if (a.status === 'treated') treated += 1;
-        else if (a.status === 'in_progress') inProgress += 1;
-        else untreated += 1;
-      }
+      const treated = treatedAnomalies.length;
+      const inProgress = inProgressAnomalies.length;
       const reported = scopedAnomalies.length;
+      const untreated = Math.max(0, reported - treated - inProgress);
       const rate = reported > 0 ? (treated / reported) * 100 : 0;
       return {
         reported,
@@ -106,7 +149,22 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
         inProgressShare: reported > 0 ? (inProgress / reported) * 100 : 0,
         untreatedShare: reported > 0 ? (untreated / reported) * 100 : 0,
       };
-    }, [scopedAnomalies]);
+    }, [scopedAnomalies, treatedAnomalies, inProgressAnomalies]);
+
+    const handleToggleKpiFilter = (filter: DirectionQuickFilter) => {
+      setActiveFilter((prev) => {
+        const next = prev === filter ? null : filter;
+        if (next && filter !== 'today') {
+          window.setTimeout(() => {
+            filteredListRef.current?.scrollIntoView({
+              behavior: 'smooth',
+              block: 'nearest',
+            });
+          }, 40);
+        }
+        return next;
+      });
+    };
 
     const weeklySeries = useMemo<WeeklyBucket[]>(() => {
       const map = new Map<string, WeeklyBucket>();
@@ -285,13 +343,18 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
       );
     }
 
-    const overdueCount = stats?.overdueCount ?? 0;
+    const overdueCount = stats?.overdueCount ?? overdueAnomalies.length;
     const fleetSummary = telemetry?.summary ?? null;
     const fleetConnectedCount = fleetSummary
       ? fleetSummary.onlineCount +
         fleetSummary.chargingCount +
         fleetSummary.idleCount
       : 0;
+    const periodLabel =
+      period === 'week' && currentWeek
+        ? `${t('directionPeriodWeek')} · ${currentWeek}`
+        : t('directionPeriodAll');
+    const isDailyFeedMode = activeFilter === 'today';
 
     return (
       <div className="space-y-4">
@@ -308,6 +371,89 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
           </div>
         ) : (
           <>
+            {/* Top Mode Switcher: Synthèse / Fil du jour */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div
+                className={`inline-flex rounded-xl border p-1 ${
+                  isDark
+                    ? 'border-white/[0.1] bg-[#09182b]/90'
+                    : 'border-slate-200/90 bg-white/95'
+                }`}
+                role="tablist"
+                aria-label={isAr ? 'وضع العرض' : "Mode d'affichage"}
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={!isDailyFeedMode}
+                  onClick={() => setActiveFilter(null)}
+                  className={`inline-flex min-h-[38px] items-center gap-2 whitespace-nowrap rounded-lg px-3.5 text-xs font-semibold transition-colors cursor-pointer ${
+                    !isDailyFeedMode
+                      ? isDark
+                        ? 'bg-[#7aa7ff]/20 text-white'
+                        : 'bg-[#0b3a8f] text-white'
+                      : isDark
+                        ? 'text-slate-300 hover:text-white'
+                        : 'text-slate-600 hover:text-slate-950'
+                  }`}
+                >
+                  <LayoutDashboard className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{isAr ? 'الملخص' : 'Synthèse'}</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={isDailyFeedMode}
+                  onClick={() => setActiveFilter('today')}
+                  className={`inline-flex min-h-[38px] items-center gap-2 whitespace-nowrap rounded-lg px-3.5 text-xs font-semibold transition-colors cursor-pointer ${
+                    isDailyFeedMode
+                      ? isDark
+                        ? 'bg-[#7aa7ff]/20 text-white'
+                        : 'bg-[#0b3a8f] text-white'
+                      : isDark
+                        ? 'text-slate-300 hover:text-white'
+                        : 'text-slate-600 hover:text-slate-950'
+                  }`}
+                >
+                  <Newspaper className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{isAr ? 'بلاغات اليوم' : 'Fil du jour'}</span>
+                  <span
+                    className={`rounded-md px-1.5 py-0.5 text-[11px] font-bold tabular-nums leading-none ${
+                      isDailyFeedMode
+                        ? isDark
+                          ? 'bg-white/15 text-white'
+                          : 'bg-white/20 text-white'
+                        : isDark
+                          ? 'bg-white/10 text-slate-200'
+                          : 'bg-slate-200/80 text-slate-700'
+                    }`}
+                  >
+                    {todayAnomalies.length}
+                  </span>
+                </button>
+              </div>
+              <p className={`text-xs ${subtleText}`}>{todayLabel}</p>
+            </div>
+
+            {isDailyFeedMode ? (
+              <DirectionAnomalyFeedList
+                isDark={isDark}
+                activeFilter="today"
+                onChangeFilter={(next) => setActiveFilter(next)}
+                onClose={() => setActiveFilter(null)}
+                todayAnomalies={todayAnomalies}
+                reportedAnomalies={scopedAnomalies}
+                inProgressAnomalies={inProgressAnomalies}
+                treatedAnomalies={treatedAnomalies}
+                overdueAnomalies={overdueAnomalies}
+                todayLabel={todayLabel}
+                todayFr={todayFr}
+                periodLabel={periodLabel}
+                overdueIdsSet={overdueIdsSet}
+                onSelectAnomaly={onSelectAnomaly}
+              />
+            ) : (
+            <>
             {/* Satellite Command Hero */}
             <section
               className="relative overflow-hidden rounded-2xl border border-white/15 bg-[#040d1d] p-4 text-white shadow-[0_16px_38px_-20px_rgba(2,10,24,0.72)] sm:rounded-3xl sm:p-6"
@@ -503,51 +649,146 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
               </div>
             </section>
 
-            {/* 4 KPI Strip */}
-            <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <div className={`${cardClass} p-4 space-y-1`}>
-                <span className={`text-xs font-medium ${mutedText}`}>
-                  {t('directionKpiReported')}
+            {/* 4 Interactive KPI Cards — click to filter anomalies */}
+            <section
+              className="grid grid-cols-2 gap-3 lg:grid-cols-4"
+              aria-label={isAr ? 'تصفية البلاغات حسب الحالة' : 'Filtrer les anomalies par statut'}
+            >
+              <button
+                type="button"
+                onClick={() => handleToggleKpiFilter('reported')}
+                aria-pressed={activeFilter === 'reported'}
+                className={`${cardClass} p-4 text-start space-y-1 transition-all duration-150 cursor-pointer motion-reduce:transition-none ${
+                  activeFilter === 'reported'
+                    ? isDark
+                      ? 'ring-2 ring-[#7aa7ff] border-[#7aa7ff]/60'
+                      : 'ring-2 ring-[#0b3a8f] border-[#0b3a8f]/50'
+                    : isDark
+                      ? 'hover:border-[#7aa7ff]/40'
+                      : 'hover:border-[#0b3a8f]/40'
+                }`}
+              >
+                <span className={`flex items-center justify-between gap-2 text-xs font-medium ${mutedText}`}>
+                  <span className="truncate">{t('directionKpiReported')}</span>
+                  <ChevronRight
+                    className={`h-3.5 w-3.5 shrink-0 opacity-60 ${dir === 'rtl' ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
                 </span>
                 <p className={`text-2xl font-bold tracking-tight tabular-nums sm:text-3xl ${primaryText}`}>
                   {counts.reported}
                 </p>
-              </div>
+              </button>
 
-              <div className={`${cardClass} p-4 space-y-1`}>
-                <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
-                  <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{t('directionKpiInProgress')}</span>
+              <button
+                type="button"
+                onClick={() => handleToggleKpiFilter('in_progress')}
+                aria-pressed={activeFilter === 'in_progress'}
+                className={`${cardClass} p-4 text-start space-y-1 transition-all duration-150 cursor-pointer motion-reduce:transition-none ${
+                  activeFilter === 'in_progress'
+                    ? isDark
+                      ? 'ring-2 ring-amber-400 border-amber-400/60'
+                      : 'ring-2 ring-amber-600 border-amber-600/50'
+                    : isDark
+                      ? 'hover:border-amber-400/40'
+                      : 'hover:border-amber-600/40'
+                }`}
+              >
+                <span className={`flex items-center justify-between gap-2 text-xs font-medium ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                  <span className="inline-flex min-w-0 items-center gap-1.5">
+                    <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{t('directionKpiInProgress')}</span>
+                  </span>
+                  <ChevronRight
+                    className={`h-3.5 w-3.5 shrink-0 opacity-60 ${dir === 'rtl' ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
                 </span>
                 <p className={`text-2xl font-bold tracking-tight tabular-nums sm:text-3xl ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
                   {counts.inProgress}
                 </p>
-              </div>
+              </button>
 
-              <div className={`${cardClass} p-4 space-y-1`}>
-                <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{t('directionKpiTreated')}</span>
+              <button
+                type="button"
+                onClick={() => handleToggleKpiFilter('treated')}
+                aria-pressed={activeFilter === 'treated'}
+                className={`${cardClass} p-4 text-start space-y-1 transition-all duration-150 cursor-pointer motion-reduce:transition-none ${
+                  activeFilter === 'treated'
+                    ? isDark
+                      ? 'ring-2 ring-emerald-400 border-emerald-400/60'
+                      : 'ring-2 ring-emerald-600 border-emerald-600/50'
+                    : isDark
+                      ? 'hover:border-emerald-400/40'
+                      : 'hover:border-emerald-600/40'
+                }`}
+              >
+                <span className={`flex items-center justify-between gap-2 text-xs font-medium ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
+                  <span className="inline-flex min-w-0 items-center gap-1.5">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{t('directionKpiTreated')}</span>
+                  </span>
+                  <ChevronRight
+                    className={`h-3.5 w-3.5 shrink-0 opacity-60 ${dir === 'rtl' ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
                 </span>
                 <p className={`text-2xl font-bold tracking-tight tabular-nums sm:text-3xl ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
                   {counts.treated}
                 </p>
-              </div>
+              </button>
 
               <button
                 type="button"
-                onClick={() => onNavigateTab('territory')}
-                className={`${cardClass} p-4 text-start space-y-1 transition-colors duration-150 hover:border-[#0b3a8f]/40 dark:hover:border-[#7aa7ff]/40 motion-reduce:transition-none cursor-pointer`}
+                onClick={() => handleToggleKpiFilter('overdue')}
+                aria-pressed={activeFilter === 'overdue'}
+                className={`${cardClass} p-4 text-start space-y-1 transition-all duration-150 cursor-pointer motion-reduce:transition-none ${
+                  activeFilter === 'overdue'
+                    ? isDark
+                      ? 'ring-2 ring-rose-400 border-rose-400/60'
+                      : 'ring-2 ring-red-600 border-red-600/50'
+                    : isDark
+                      ? 'hover:border-rose-400/40'
+                      : 'hover:border-red-600/40'
+                }`}
               >
-                <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${overdueCount > 0 ? (isDark ? 'text-rose-300' : 'text-red-700') : mutedText}`}>
-                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{t('directionKpiOverdue')}</span>
+                <span className={`flex items-center justify-between gap-2 text-xs font-medium ${overdueCount > 0 ? (isDark ? 'text-rose-300' : 'text-red-700') : mutedText}`}>
+                  <span className="inline-flex min-w-0 items-center gap-1.5">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{t('directionKpiOverdue')}</span>
+                  </span>
+                  <ChevronRight
+                    className={`h-3.5 w-3.5 shrink-0 opacity-60 ${dir === 'rtl' ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
                 </span>
                 <p className={`text-2xl font-bold tracking-tight tabular-nums sm:text-3xl ${overdueCount > 0 ? (isDark ? 'text-rose-300' : 'text-red-700') : primaryText}`}>
                   {overdueCount}
                 </p>
               </button>
             </section>
+
+            {/* Filtered anomalies list triggered by clicking any KPI card */}
+            {activeFilter !== null ? (
+              <div ref={filteredListRef}>
+                <DirectionAnomalyFeedList
+                  isDark={isDark}
+                  activeFilter={activeFilter}
+                  onChangeFilter={(next) => setActiveFilter(next)}
+                  onClose={() => setActiveFilter(null)}
+                  todayAnomalies={todayAnomalies}
+                  reportedAnomalies={scopedAnomalies}
+                  inProgressAnomalies={inProgressAnomalies}
+                  treatedAnomalies={treatedAnomalies}
+                  overdueAnomalies={overdueAnomalies}
+                  todayLabel={todayLabel}
+                  todayFr={todayFr}
+                  periodLabel={periodLabel}
+                  overdueIdsSet={overdueIdsSet}
+                  onSelectAnomaly={onSelectAnomaly}
+                />
+              </div>
+            ) : null}
 
             {/* Balanced 2-col split: Weekly trend + Critical alerts */}
             <div className="grid items-stretch gap-4 lg:grid-cols-12">
@@ -878,6 +1119,8 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
                 )}
               </section>
             </div>
+            </>
+            )}
           </>
         )}
       </div>
