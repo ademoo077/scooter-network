@@ -665,6 +665,28 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+
+  {
+    version: 14,
+    name: '014_anomalies_week_id_trigger',
+    up: async (db) => {
+      await db.exec(`
+        CREATE OR REPLACE FUNCTION anomalies_sync_week_id() RETURNS TRIGGER AS $$
+        BEGIN
+          IF NEW.week_id IS NULL AND NEW.week IS NOT NULL THEN
+            NEW.week_id := NEW.week;
+          END IF;
+          RETURN NEW;
+        END;
+        $$ LANGUAGE plpgsql;
+
+        DROP TRIGGER IF EXISTS trg_anomalies_sync_week_id ON anomalies;
+        CREATE TRIGGER trg_anomalies_sync_week_id
+          BEFORE INSERT OR UPDATE ON anomalies
+          FOR EACH ROW EXECUTE FUNCTION anomalies_sync_week_id();
+      `);
+    },
+  },
 ];
 
 
