@@ -95,7 +95,12 @@ import { ScooterGuideModal } from './scooter/ScooterGuideModal';
 import { ScooterHistorySection } from './scooter/ScooterHistorySection';
 import { ScooterMobileMap } from './scooter/ScooterMobileMap';
 import { ScooterProfileTab } from './scooter/ScooterProfileTab';
+import { ScooterSocialPagesTab } from './scooter/ScooterSocialPagesTab';
 import { AuthImg } from './ui';
+import {
+  filterSocialPagesForScope,
+  getSocialPageCountsForPeriod,
+} from '../utils/socialPageHelpers';
 import {
   matchQuickCategoryDomain,
   QUICK_TREATMENT_PRESETS,
@@ -105,7 +110,7 @@ import {
   writeScooterXlPreference,
 } from './scooter/scooterQuickHelpers';
 
-export type ScooterTab = 'todo' | 'perimeter' | 'mine' | 'map' | 'profile';
+export type ScooterTab = 'todo' | 'perimeter' | 'pages' | 'mine' | 'map' | 'profile';
 type ScooterStage = 'captured' | 'reported' | 'treated' | 'history';
 type SortMode = 'priority' | 'nearest';
 
@@ -135,6 +140,7 @@ interface ScooterWorkspaceProps {
   socialPages: SocialPageRecord[];
   selectedWeek: WeekId;
   onRefresh: () => Promise<void>;
+  onSocialPageAdded?: (page: SocialPageRecord) => Promise<void> | void;
   activeTab?: ScooterTab;
   onTabChange?: (tab: ScooterTab) => void;
   darkMode?: boolean;
@@ -186,6 +192,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
   socialPages,
   selectedWeek,
   onRefresh,
+  onSocialPageAdded,
   activeTab,
   onTabChange,
   darkMode = false,
@@ -232,6 +239,10 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     (settings?.scooterCanQualifyInterception ?? true);
   const canEditLocation =
     user?.role !== 'scooter' || (settings?.scooterCanEditLocation ?? true);
+  const canAddSocialPage =
+    user?.role !== 'responsable_general' &&
+    (user?.role !== 'scooter' || settings?.scooterCanAddSocialPage !== false);
+  const showPagesTab = settings?.mobileShowPagesTab !== false;
   const canEditAnomaly = (item: AnomalyRecord): boolean => {
     if (item.id.startsWith('offline_')) return false;
     if (user?.role !== 'scooter') return true;
@@ -266,6 +277,36 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
       window.scrollTo({ top: 0, behavior: 'auto' });
     }
   };
+
+  useEffect(() => {
+    if (!showPagesTab && tab === 'pages') {
+      setInternalTab('todo');
+      onTabChange?.('todo');
+    }
+  }, [showPagesTab, tab, onTabChange]);
+
+  const scopedSocialPagesForSelect = useMemo(() => {
+    const filtered = filterSocialPagesForScope(socialPages, scope);
+    return filtered.sort((a, b) => {
+      const ca = getSocialPageCountsForPeriod(
+        a,
+        'all',
+        getCurrentWeekId(),
+        anomalies
+      );
+      const cb = getSocialPageCountsForPeriod(
+        b,
+        'all',
+        getCurrentWeekId(),
+        anomalies
+      );
+      return (
+        cb.reported - ca.reported ||
+        cb.untreated - ca.untreated ||
+        a.name.localeCompare(b.name, 'fr')
+      );
+    });
+  }, [socialPages, scope, anomalies]);
 
   const currentCalendarWeek = getCurrentWeekId();
   const [weekScope, setWeekScope] = useState<'current' | 'all'>('current');
@@ -1050,6 +1091,38 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     setShowCreate(true);
   };
 
+  const openCreateSheetFromSocialPage = (page: SocialPageRecord) => {
+    if (!canCreate) {
+      setActionMsg(
+        isAr
+          ? 'إنشاء البلاغات مغلق من طرف الإدارة.'
+          : 'La création de signalements par les scooters est désactivée par l’administration.'
+      );
+      return;
+    }
+    const targetCirc =
+      page.circonscription &&
+      allowedCircs.some((c) => c.id === page.circonscription)
+        ? page.circonscription
+        : undefined;
+    resetCreateForm(targetCirc);
+    if (targetCirc) {
+      setCircId(targetCirc);
+    }
+    if (
+      page.commune &&
+      (!scope || scope.all || scope.communes.includes(page.commune))
+    ) {
+      setCommune(page.commune);
+    }
+    setCreateOrigin('reseaux_sociaux');
+    setSourcePageId(page.id);
+    setSourceUrl(page.pageUrl);
+    setShowSocialDetails(true);
+    setCreateStep(1);
+    setShowCreate(true);
+  };
+
   const submitNewAnomaly = async (confirmDuplicate = false) => {
     setCreateError(null);
     setDuplicateWarning(null);
@@ -1469,18 +1542,30 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
       badge: counts.todo > 0 ? counts.todo : undefined,
     },
     { id: 'perimeter', label: t('tabPerimeter'), icon: ListChecks },
+    ...(showPagesTab
+      ? [{ id: 'pages' as const, label: t('tabPages'), icon: Share2 }]
+      : []),
     { id: 'map', label: t('tabMap'), icon: MapIcon },
     { id: 'profile', label: t('tabProfile'), icon: User },
   ];
+  const mobileGridClass =
+    navItems.length === 5
+      ? 'grid-cols-5'
+      : navItems.length === 4
+        ? 'grid-cols-4'
+        : 'grid-cols-3';
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-6xl pb-[calc(5.75rem+env(safe-area-inset-bottom))] lg:pb-8">
-      {/* Desktop Top Navigation Bar (hidden on mobile; mobile uses fixed 5-slot thumb dock) */}
+    <div className="mx-auto w-full min-w-0 max-w-6xl overflow-x-clip pb-[calc(6.75rem+env(safe-area-inset-bottom))] lg:pb-8">
+      {/* Desktop Top Navigation Bar */}
       <div className="mb-4 hidden lg:flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 py-2.5 shadow-xs">
         <div className="flex items-center gap-1.5">
           {[
             { id: 'todo' as const, label: t('tabTodo'), icon: Clock, badge: counts.todo },
             { id: 'perimeter' as const, label: t('tabPerimeter'), icon: ListChecks },
+            ...(showPagesTab
+              ? [{ id: 'pages' as const, label: t('tabPages'), icon: Share2 }]
+              : []),
             { id: 'mine' as const, label: t('tabMyDone'), icon: CheckCircle2 },
             { id: 'map' as const, label: t('tabMap'), icon: MapIcon },
             { id: 'profile' as const, label: t('tabProfile'), icon: User },
@@ -1704,6 +1789,25 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
             onOpenLegal={onOpenLegal}
             onOpenCookieSettings={onOpenCookieSettings}
           />
+      ) : tab === 'pages' ? (
+        <ScooterSocialPagesTab
+          socialPages={socialPages}
+          anomalies={anomalies}
+          scope={scope}
+          currentWeek={currentCalendarWeek}
+          online={online}
+          xlMode={xlMode}
+          canCreateAnomaly={canCreate}
+          canAddPage={canAddSocialPage}
+          onReportFromPage={openCreateSheetFromSocialPage}
+          onPageAdded={async (page) => {
+            if (onSocialPageAdded) {
+              await onSocialPageAdded(page);
+            } else {
+              await onRefresh();
+            }
+          }}
+        />
       ) : tab === 'map' ? (
         <ScooterMobileMap
           anomalies={anomalies}
@@ -3001,13 +3105,31 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Mobile Fixed 5-Slot Bottom Thumb-Zone Dock (strictly <= 15% combined sticky height) */}
+      {/* Floating Camera CTA in Thumb Zone (mobile only, hidden on profile & pages tabs) */}
+      {tab !== 'profile' && tab !== 'pages' && (
+        <button
+          type="button"
+          onClick={openCreateSheet}
+          aria-label={t('quickReport')}
+          className={`no-print fixed end-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 flex h-13 w-13 items-center justify-center rounded-2xl text-white shadow-lg transition-transform duration-150 active:scale-95 motion-reduce:transition-none cursor-pointer lg:hidden ${
+            canCreate
+              ? 'bg-gradient-to-br from-emerald to-primary-solid-bright'
+              : 'bg-muted/70 opacity-80'
+          }`}
+        >
+          <Camera className="h-5 w-5" strokeWidth={2} />
+        </button>
+      )}
+
+      {/* Mobile Fixed 5-Tab Bottom Thumb-Zone Dock (strictly <= 15% combined sticky height) */}
       <nav
         aria-label="Navigation scooter"
         className="no-print fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
-        <div className="mx-auto grid h-16 max-w-xl grid-cols-5 items-center px-1">
-          {navItems.slice(0, 2).map((navItem) => {
+        <div
+          className={`mx-auto grid h-16 max-w-xl ${mobileGridClass} items-center px-1`}
+        >
+          {navItems.map((navItem) => {
             const Icon = navItem.icon;
             const active = tab === navItem.id;
             return (
@@ -3032,56 +3154,16 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   />
                 )}
                 <div className="relative">
-                  <Icon className="h-[21px] w-[21px]" strokeWidth={active ? 2.2 : 1.75} />
+                  <Icon
+                    className="h-[21px] w-[21px]"
+                    strokeWidth={active ? 2.2 : 1.75}
+                  />
                   {typeof navItem.badge === 'number' && navItem.badge > 0 && (
                     <span className="font-mono-tabular absolute -end-2.5 -top-1 rounded-full bg-ruby px-1 text-[9px] font-bold leading-4 text-white">
                       {navItem.badge > 99 ? '99+' : navItem.badge}
                     </span>
                   )}
                 </div>
-                <span className="max-w-full truncate text-[10px] font-semibold leading-tight tracking-tight">
-                  {navItem.label}
-                </span>
-              </button>
-            );
-          })}
-
-          {/* Elevated Primary Action CTA in Center Thumb Zone */}
-          <div className="flex items-center justify-center">
-            <button
-              type="button"
-              onClick={openCreateSheet}
-              aria-label={t('quickReport')}
-              className={`flex h-12 w-12 items-center justify-center rounded-2xl text-white shadow-md transition-transform duration-150 active:scale-95 motion-reduce:transition-none cursor-pointer ${
-                canCreate
-                  ? 'bg-gradient-to-br from-emerald to-primary-solid-bright'
-                  : 'bg-muted/60 opacity-75'
-              }`}
-            >
-              <Camera className="h-5 w-5" strokeWidth={2} />
-            </button>
-          </div>
-
-          {navItems.slice(2).map((navItem) => {
-            const Icon = navItem.icon;
-            const active = tab === navItem.id;
-            return (
-              <button
-                key={navItem.id}
-                type="button"
-                aria-current={active ? 'page' : undefined}
-                onClick={() => setTab(navItem.id)}
-                className={`relative flex min-w-0 min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 transition-colors duration-150 motion-reduce:transition-none cursor-pointer ${
-                  active ? 'text-primary' : 'text-muted'
-                }`}
-              >
-                {active && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-0.5 h-0.5 w-6 rounded-full bg-primary"
-                  />
-                )}
-                <Icon className="h-[21px] w-[21px]" strokeWidth={active ? 2.2 : 1.75} />
                 <span className="max-w-full truncate text-[10px] font-semibold leading-tight tracking-tight">
                   {navItem.label}
                 </span>
@@ -3340,9 +3422,9 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                               ? '-- اختيار صفحة (اختياري) --'
                               : '-- Page source (optionnel) --'}
                           </option>
-                          {socialPages.map((p) => (
+                          {scopedSocialPagesForSelect.map((p) => (
                             <option key={p.id} value={p.id}>
-                              {p.name} ({p.commune || 'Wilaya'})
+                              {p.name} ({p.commune})
                             </option>
                           ))}
                         </select>

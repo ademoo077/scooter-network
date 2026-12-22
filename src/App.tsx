@@ -440,6 +440,7 @@ export default function App() {
     if (
       param === 'todo' ||
       param === 'perimeter' ||
+      param === 'pages' ||
       param === 'mine' ||
       param === 'map' ||
       param === 'profile'
@@ -1820,6 +1821,20 @@ export default function App() {
                 socialPages={socialPages}
                 selectedWeek={selectedWeek}
                 onRefresh={refreshData}
+                onSocialPageAdded={async (createdPage) => {
+                  setSocialPages((prev) => {
+                    const next = prev.some((p) => p.id === createdPage.id)
+                      ? prev
+                      : [createdPage, ...prev];
+                    if (user?.id) {
+                      void saveOfflineSocialPages(user.id, next).catch(
+                        () => undefined
+                      );
+                    }
+                    return next;
+                  });
+                  await refreshData();
+                }}
                 activeTab={fieldTab}
                 onTabChange={setFieldTab}
                 darkMode={darkMode}

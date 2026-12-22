@@ -139,6 +139,12 @@ export interface SocialPageRecord {
   focus?: string;
   active: boolean;
   createdAt: string;
+  reportedCount?: number;
+  treatedCount?: number;
+  untreatedCount?: number;
+  weekReportedCount?: number;
+  weekTreatedCount?: number;
+  weekUntreatedCount?: number;
 }
 
 export interface PhotoRecord {
@@ -291,6 +297,7 @@ export interface AppSettings {
   scooterCanCreateAnomaly: boolean;
   scooterCanQualifyInterception: boolean;
   scooterCanEditLocation: boolean;
+  scooterCanAddSocialPage?: boolean;
   requireBeforePhoto: boolean;
   requireAfterPhoto: boolean;
   requireGpsOnTreatment: boolean;
@@ -303,6 +310,7 @@ export interface AppSettings {
   // Remote Mobile App Control
   mobileShowMapTab?: boolean;
   mobileShowPerimeterTab?: boolean;
+  mobileShowPagesTab?: boolean;
   mobileShowHistoryTab?: boolean;
   mobileShowGuideButton?: boolean;
   mobileShowBroadcastsBanner?: boolean;

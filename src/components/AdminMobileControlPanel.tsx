@@ -18,6 +18,7 @@ import {
   Plus,
   RefreshCw,
   Save,
+  Share2,
   ShieldAlert,
   Smartphone,
   StickyNote,
@@ -169,6 +170,7 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
   const activeFlags = {
     map: settings.mobileShowMapTab !== false,
     perimeter: settings.mobileShowPerimeterTab !== false,
+    pages: settings.mobileShowPagesTab !== false,
     history: settings.mobileShowHistoryTab !== false,
     guide: settings.mobileShowGuideButton !== false,
     broadcasts: settings.mobileShowBroadcastsBanner !== false,
@@ -188,6 +190,7 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
         mobileMaintenanceMode: false,
         mobileShowMapTab: true,
         mobileShowPerimeterTab: true,
+        mobileShowPagesTab: true,
         mobileShowHistoryTab: true,
         mobileShowGuideButton: true,
         mobileShowBroadcastsBanner: true,
@@ -198,6 +201,7 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
         scooterCanCreateAnomaly: true,
         scooterCanQualifyInterception: true,
         scooterCanEditLocation: true,
+        scooterCanAddSocialPage: true,
         allowOfflineQueue: true,
         defaultScooterSort: 'priority',
       });
@@ -207,12 +211,14 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
         mobileMaintenanceMode: false,
         mobileShowMapTab: true,
         mobileShowPerimeterTab: false,
+        mobileShowPagesTab: true,
         mobileShowHistoryTab: true,
         mobileShowGuideButton: false,
         mobileEnableQuickPresets: true,
         mobileEnableVoiceNotes: true,
         mobileEnableXlModeToggle: true,
         scooterCanCreateAnomaly: true,
+        scooterCanAddSocialPage: true,
         requireGpsOnTreatment: false,
         allowOfflineQueue: true,
         defaultScooterSort: 'nearest',
@@ -224,12 +230,14 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
         mobileMaintenanceMode: false,
         mobileShowMapTab: true,
         mobileShowPerimeterTab: true,
+        mobileShowPagesTab: true,
         mobileShowHistoryTab: true,
         mobileShowBroadcastsBanner: true,
         requireBeforePhoto: true,
         requireAfterPhoto: true,
         requireGpsOnTreatment: true,
         scooterCanEditLocation: false,
+        scooterCanAddSocialPage: false,
         telemetryEnabled: true,
         telemetryIntervalSec: 15,
       });
@@ -404,6 +412,15 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
                 description="Affiche la vue par communes et circonscriptions assignées."
               />
               <ToggleTile
+                checked={activeFlags.pages}
+                onChange={(v) =>
+                  onChange({ ...settings, mobileShowPagesTab: v })
+                }
+                icon={Share2}
+                title="Onglet Pages sociales"
+                description="Affiche les pages réseaux sociaux du secteur classées par signalements."
+              />
+              <ToggleTile
                 checked={activeFlags.history}
                 onChange={(v) =>
                   onChange({ ...settings, mobileShowHistoryTab: v })
@@ -474,6 +491,15 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
                 icon={Plus}
                 title="Bouton + Signaler"
                 description="Autorise la création directe d'anomalies depuis l'app."
+              />
+              <ToggleTile
+                checked={settings.scooterCanAddSocialPage !== false}
+                onChange={(v) =>
+                  onChange({ ...settings, scooterCanAddSocialPage: v })
+                }
+                icon={Share2}
+                title="Ajout de pages sociales"
+                description="Autorise le scooter à ajouter une page manquante dans sa CA et commune."
               />
               <ToggleTile
                 checked={settings.scooterCanQualifyInterception}

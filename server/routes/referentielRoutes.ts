@@ -7,17 +7,54 @@ import {
   getClientIp,
   requireRole,
 } from '../auth';
-import { asyncHandler, type QueryableDb } from '../db';
+import { asyncHandler, getAppSettings, type QueryableDb } from '../db';
 import {
+  ALL_CIRCONSCRIPTION_IDS,
   CIRCONSCRIPTIONS,
   getCalendarWeeks,
+  getCurrentWeekId,
   isValidCommuneInCirc,
   SOCIAL_PLATFORMS,
 } from '../referentiel';
+import { isLocationInScope } from '../scope';
 import { loadTaxonomy } from '../taxonomyStore';
 import { CirconscriptionId } from '../../src/types/anomaly';
 
-import { ALL_CIRCONSCRIPTION_IDS } from '../referentiel';
+const TRACKING_QUERY_PARAMS = new Set([
+  'fbclid',
+  'igshid',
+  'igsh',
+  'mibextid',
+  'ref',
+  's',
+  'si',
+  't',
+  'rdid',
+  'share_url',
+]);
+
+function normalizeSocialPageUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
+    const pathname = parsed.pathname.replace(/\/+$/, '');
+    const keptParams: [string, string][] = [];
+    parsed.searchParams.forEach((value, key) => {
+      const lower = key.toLowerCase();
+      if (lower.startsWith('utm_') || TRACKING_QUERY_PARAMS.has(lower)) return;
+      keptParams.push([lower, value]);
+    });
+    keptParams.sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
+    const qs = keptParams.length
+      ? `?${keptParams.map(([k, v]) => `${k}=${v}`).join('&')}`
+      : '';
+    return `${host}${pathname}${qs}`.toLowerCase();
+  } catch {
+    return trimmed.toLowerCase().replace(/\/+$/, '');
+  }
+}
 
 const socialPageSchema = z.object({
   name: z.string().trim().min(2).max(120),
@@ -67,41 +104,112 @@ export function createReferentielRouter(db: QueryableDb): Router {
     requireAuth,
     asyncHandler(async (req: AuthenticatedRequest, res) => {
       const scope = req.authScope!;
-      const rows = await db.all<{
-        id: string;
-        name: string;
-        handle: string | null;
-        platform: string;
-        page_url: string;
-        circonscription: string | null;
-        commune: string | null;
-        focus: string | null;
-        active: boolean | number;
-        created_at: string | null;
-      }>(
-        `SELECT id, name, handle, platform, page_url, circonscription, commune, focus, active, created_at
-         FROM social_pages ORDER BY created_at DESC NULLS LAST, name ASC`
-      );
+      const currentWeek = getCurrentWeekId();
+      const [rows, anomalyStatsRows] = await Promise.all([
+        db.all<{
+          id: string;
+          name: string;
+          handle: string | null;
+          platform: string;
+          page_url: string;
+          circonscription: string | null;
+          commune: string | null;
+          focus: string | null;
+          active: boolean | number;
+          created_at: string | null;
+        }>(
+          `SELECT id, name, handle, platform, page_url, circonscription, commune, focus, active, created_at
+           FROM social_pages ORDER BY created_at DESC NULLS LAST, name ASC`
+        ),
+        db.all<{
+          source_page_id: string | null;
+          week_id: string | null;
+          status: string | null;
+        }>(
+          `SELECT source_page_id, week_id, status
+           FROM anomalies
+           WHERE source_page_id IS NOT NULL`
+        ),
+      ]);
+
+      const countsByPageId = new Map<
+        string,
+        {
+          reportedCount: number;
+          treatedCount: number;
+          untreatedCount: number;
+          weekReportedCount: number;
+          weekTreatedCount: number;
+          weekUntreatedCount: number;
+        }
+      >();
+
+      for (const a of anomalyStatsRows) {
+        if (!a.source_page_id) continue;
+        let bucket = countsByPageId.get(a.source_page_id);
+        if (!bucket) {
+          bucket = {
+            reportedCount: 0,
+            treatedCount: 0,
+            untreatedCount: 0,
+            weekReportedCount: 0,
+            weekTreatedCount: 0,
+            weekUntreatedCount: 0,
+          };
+          countsByPageId.set(a.source_page_id, bucket);
+        }
+        const isTreated = a.status === 'treated';
+        bucket.reportedCount += 1;
+        if (isTreated) bucket.treatedCount += 1;
+        else bucket.untreatedCount += 1;
+
+        if (a.week_id === currentWeek) {
+          bucket.weekReportedCount += 1;
+          if (isTreated) bucket.weekTreatedCount += 1;
+          else bucket.weekUntreatedCount += 1;
+        }
+      }
 
       const mapped = rows
-        .filter(
-          (r) =>
-            scope.all ||
-            (r.circonscription &&
-              scope.circonscriptions.has(r.circonscription as CirconscriptionId))
-        )
-        .map((r) => ({
-          id: r.id,
-          name: r.name,
-          handle: r.handle ?? undefined,
-          platform: r.platform,
-          pageUrl: r.page_url,
-          circonscription: r.circonscription ?? '',
-          commune: r.commune ?? '',
-          focus: r.focus ?? undefined,
-          active: r.active === true || r.active === 1,
-          createdAt: r.created_at ?? '',
-        }));
+        .filter((r) => {
+          if (scope.all) return true;
+          const circ = (r.circonscription ?? '').trim();
+          const com = (r.commune ?? '').trim();
+          if (!circ || !com) return false;
+          return (
+            scope.circonscriptions.has(circ as CirconscriptionId) &&
+            scope.communes.has(com)
+          );
+        })
+        .map((r) => {
+          const counts = countsByPageId.get(r.id) ?? {
+            reportedCount: 0,
+            treatedCount: 0,
+            untreatedCount: 0,
+            weekReportedCount: 0,
+            weekTreatedCount: 0,
+            weekUntreatedCount: 0,
+          };
+          return {
+            id: r.id,
+            name: r.name,
+            handle: r.handle ?? undefined,
+            platform: r.platform,
+            pageUrl: r.page_url,
+            circonscription: r.circonscription ?? '',
+            commune: r.commune ?? '',
+            focus: r.focus ?? undefined,
+            active: r.active === true || r.active === 1,
+            createdAt: r.created_at ?? '',
+            ...counts,
+          };
+        })
+        .sort(
+          (a, b) =>
+            b.reportedCount - a.reportedCount ||
+            b.untreatedCount - a.untreatedCount ||
+            a.name.localeCompare(b.name, 'fr')
+        );
 
       res.json({ pages: mapped });
     })
@@ -110,8 +218,23 @@ export function createReferentielRouter(db: QueryableDb): Router {
   router.post(
     '/social-pages',
     requireAuth,
-    requireRole('admin'),
+    requireRole('admin', 'chef_section', 'scooter'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const user = req.authUser!;
+      const scope = req.authScope!;
+
+      if (user.role === 'scooter') {
+        const settings = await getAppSettings(db);
+        if (settings.scooterCanAddSocialPage === false) {
+          res.status(403).json({
+            code: 'FEATURE_DISABLED',
+            error:
+              "L'ajout de pages réseaux sociaux par les scooters est désactivé par l'administrateur.",
+          });
+          return;
+        }
+      }
+
       const parsed = socialPageSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({
@@ -122,10 +245,63 @@ export function createReferentielRouter(db: QueryableDb): Router {
       }
 
       const d = parsed.data;
-      if (!isValidSocialTerritory(d.circonscription, d.commune)) {
+      if (user.role !== 'admin') {
+        if (!d.circonscription || !d.commune) {
+          res.status(400).json({
+            code: 'TERRITORY_REQUIRED',
+            error:
+              'La circonscription administrative et la commune sont obligatoires.',
+          });
+          return;
+        }
+        if (!isValidSocialTerritory(d.circonscription, d.commune)) {
+          res.status(400).json({
+            code: 'INVALID_TERRITORY',
+            error: 'Commune incohérente avec la circonscription.',
+          });
+          return;
+        }
+        if (!isLocationInScope(d.circonscription, d.commune, scope)) {
+          res.status(403).json({
+            code: 'OUT_OF_SCOPE',
+            error:
+              'Vous pouvez uniquement ajouter une page dans votre CA et vos communes affectées.',
+          });
+          return;
+        }
+      } else if (!isValidSocialTerritory(d.circonscription, d.commune)) {
         res.status(400).json({
           code: 'INVALID_TERRITORY',
           error: 'Commune incohérente avec la circonscription.',
+        });
+        return;
+      }
+
+      const normalizedCandidate = normalizeSocialPageUrl(d.pageUrl);
+      const existingPages = await db.all<{
+        id: string;
+        name: string;
+        page_url: string;
+        circonscription: string | null;
+        commune: string | null;
+      }>(
+        'SELECT id, name, page_url, circonscription, commune FROM social_pages'
+      );
+      const duplicate = existingPages.find(
+        (p) => normalizeSocialPageUrl(p.page_url) === normalizedCandidate
+      );
+      if (duplicate) {
+        res.status(409).json({
+          code: 'DUPLICATE_SOCIAL_PAGE',
+          error: `Cette page existe déjà (${duplicate.name}${
+            duplicate.commune ? ` · ${duplicate.commune}` : ''
+          }).`,
+          existingPage: {
+            id: duplicate.id,
+            name: duplicate.name,
+            circonscription: duplicate.circonscription ?? '',
+            commune: duplicate.commune ?? '',
+          },
         });
         return;
       }
@@ -135,6 +311,7 @@ export function createReferentielRouter(db: QueryableDb): Router {
       const createdAt = `${String(today.getDate()).padStart(2, '0')}/${String(
         today.getMonth() + 1
       ).padStart(2, '0')}/${today.getFullYear()}`;
+      const nextActive = user.role === 'admin' ? d.active !== false : true;
 
       await db.run(
         `INSERT INTO social_pages (id, name, handle, platform, page_url, circonscription, commune, focus, active, created_at, source_project)
@@ -148,17 +325,23 @@ export function createReferentielRouter(db: QueryableDb): Router {
           d.circonscription,
           d.commune,
           d.focus ?? null,
-          d.active !== false,
+          nextActive,
           createdAt,
         ]
       );
 
       await writeAuditLog(db, {
-        userId: req.authUser!.id,
+        userId: user.id,
         action: 'CREATE_SOCIAL_PAGE',
         entity: 'social_page',
         entityId: id,
-        details: { name: d.name, commune: d.commune },
+        details: {
+          name: d.name,
+          circonscription: d.circonscription,
+          commune: d.commune,
+          pageUrl: d.pageUrl,
+          role: user.role,
+        },
         ip: getClientIp(req),
       });
 
@@ -172,8 +355,14 @@ export function createReferentielRouter(db: QueryableDb): Router {
           circonscription: d.circonscription,
           commune: d.commune,
           focus: d.focus,
-          active: d.active !== false,
+          active: nextActive,
           createdAt,
+          reportedCount: 0,
+          treatedCount: 0,
+          untreatedCount: 0,
+          weekReportedCount: 0,
+          weekTreatedCount: 0,
+          weekUntreatedCount: 0,
         },
       });
     })
