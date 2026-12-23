@@ -37,6 +37,15 @@ import {
   isoToFrDate,
   parseAnyDateToIso,
 } from '../referentiel';
+import {
+  filterRowsForUserRole,
+  hasCaPermission,
+  hasNonEmptyString,
+  hasValidGps,
+  isAnomalyVisibleToCa,
+  isSingleAnomalyVisibleToCa,
+  loadAvantPhotoAnomalyIds,
+} from '../caScope';
 import { canEditAnomalyContent, isLocationInScope } from '../scope';
 import { normalizeSocialUrl } from '../socialUrl';
 import {
@@ -451,6 +460,31 @@ export function createAnomalyRouter(
     return { sql: ' AND a.circonscription = ANY($1::text[])', params: [circs] };
   }
 
+  async function isRowCaVisible(row: {
+    id: string;
+    report_nature?: string | null;
+    photo_before?: string | null;
+    photo_before_legacy?: string | null;
+    lat?: number | null;
+    lng?: number | null;
+    deleted_at?: Date | string | null;
+  }): Promise<boolean> {
+    if (row.deleted_at !== null && row.deleted_at !== undefined) return false;
+    if ((row.report_nature ?? 'signalement') !== 'signalement') return false;
+    if (!hasValidGps(row.lat, row.lng)) return false;
+    if (
+      hasNonEmptyString(row.photo_before) ||
+      hasNonEmptyString(row.photo_before_legacy)
+    ) {
+      return true;
+    }
+    const avantRow = await db.get<{ cnt: number }>(
+      `SELECT COUNT(*)::int AS cnt FROM photos WHERE anomaly_id = $1 AND kind = 'avant'`,
+      [row.id]
+    );
+    return (avantRow?.cnt ?? 0) > 0;
+  }
+
   // List anomalies strictly filtered by user's current effective perimeter
   router.get(
     '/anomalies',
@@ -463,9 +497,12 @@ export function createAnomalyRouter(
         sw.params
       );
 
-      const scopedRows = scope.all
-        ? rows
-        : rows.filter((r) => isLocationInScope(r.circonscription, r.commune, scope));
+      const scopedRows = await filterRowsForUserRole(
+        db,
+        req.authUser!,
+        scope,
+        rows
+      );
 
       res.json({ anomalies: await hydrateAnomalies(db, scopedRows) });
     })
@@ -544,6 +581,13 @@ export function createAnomalyRouter(
   router.get(
     '/anomalies/check-source-url',
     requireAuth,
+    requireRole(
+      'admin',
+      'chef_section',
+      'scooter',
+      'responsable_general',
+      'intercepteur_reseaux'
+    ),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
       const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
       const excludeId =
@@ -597,26 +641,52 @@ export function createAnomalyRouter(
         epic: string;
         status: string;
         report_nature: string | null;
+        photo_before_legacy: string | null;
+        lat: number | null;
+        lng: number | null;
         deleted_at: Date | string | null;
       }>(
         `SELECT e.id, e.anomaly_id, e.user_id, u.full_name AS user_name, u.role AS user_role,
                 e.event, e.from_value, e.to_value, e.comment, e.created_at,
                 a.reference, a.circonscription, a.commune, a.location,
-                a.domaine_ar, a.sub_type_ar, a.epic, a.status, a.report_nature, a.deleted_at
+                a.domaine_ar, a.sub_type_ar, a.epic, a.status, a.report_nature,
+                a.photo_before_legacy, a.lat, a.lng, a.deleted_at
          FROM anomaly_events e
          LEFT JOIN anomalies a ON a.id = e.anomaly_id
          LEFT JOIN users u ON u.id = e.user_id
          ORDER BY e.created_at DESC, e.id DESC`
       );
 
+      const isCa = req.authUser!.role === 'responsable_ca';
+      const avantIds = isCa
+        ? await loadAvantPhotoAnomalyIds(
+            db,
+            Array.from(new Set(rows.map((r) => r.anomaly_id)))
+          )
+        : undefined;
+
       const scoped = rows
-        .filter(
-          (r) =>
-            !r.deleted_at &&
-            Boolean(r.reference) &&
-            isLocationInScope(r.circonscription, r.commune, scope) &&
-            (!mineOnly || r.user_id === userId)
-        )
+        .filter((r) => {
+          if (r.deleted_at || !r.reference) return false;
+          if (mineOnly && r.user_id !== userId) return false;
+          if (isCa) {
+            return isAnomalyVisibleToCa(
+              {
+                id: r.anomaly_id,
+                circonscription: r.circonscription,
+                commune: r.commune,
+                report_nature: r.report_nature,
+                photo_before_legacy: r.photo_before_legacy,
+                lat: r.lat,
+                lng: r.lng,
+                deleted_at: r.deleted_at,
+              },
+              scope,
+              avantIds
+            );
+          }
+          return isLocationInScope(r.circonscription, r.commune, scope);
+        })
         .slice(0, limit);
 
       res.json({
@@ -1006,6 +1076,8 @@ export function createAnomalyRouter(
       ))!;
       const hydrated = await hydrateAnomalies(db, [createdRow]);
 
+      const createdCaVisible =
+        reportNature === 'signalement' && hasBeforePhoto && hasGps;
       const notifRecipients = await resolveScopedRecipients(db, {
         circonscription: d.circonscription,
         commune: d.commune,
@@ -1016,6 +1088,7 @@ export function createAnomalyRouter(
           (reportNature === 'interception' ||
             d.priority === 'critique' ||
             d.priority === 'haute'),
+        includeResponsableCa: createdCaVisible,
         userIds: assignedTo ? [assignedTo] : [],
         excludeUserId: user.id,
       });
@@ -1049,6 +1122,8 @@ export function createAnomalyRouter(
         circonscription: d.circonscription,
         commune: d.commune,
         assignedTo,
+        reportNature,
+        isCaVisible: createdCaVisible,
       });
 
       res.status(201).json({ anomaly: hydrated[0] });
@@ -1065,10 +1140,13 @@ export function createAnomalyRouter(
         [req.params.id]
       );
 
-      if (
-        !row ||
-        !isLocationInScope(row.circonscription, row.commune, req.authScope!)
-      ) {
+      const isVisible =
+        row &&
+        (req.authUser!.role === 'responsable_ca'
+          ? await isSingleAnomalyVisibleToCa(db, row, req.authScope!)
+          : isLocationInScope(row.circonscription, row.commune, req.authScope!));
+
+      if (!row || !isVisible) {
         res.status(404).json({ code: 'NOT_FOUND', error: 'Anomalie introuvable.' });
         return;
       }
@@ -1384,11 +1462,22 @@ export function createAnomalyRouter(
           linkTab: 'scooter',
         });
       }
+      const updatedCaVisible = await isRowCaVisible({
+        id: row.id,
+        report_nature: nextReportNature,
+        photo_before: updated.photo_before,
+        photo_before_legacy: updated.photo_before_legacy,
+        lat: updated.lat,
+        lng: updated.lng,
+        deleted_at: updated.deleted_at,
+      });
       telemetryHub?.broadcastAnomalyEvent('updated', {
         anomalyId: row.id,
         circonscription: nextCirc,
         commune: nextCommune,
         assignedTo: nextAssigned,
+        reportNature: nextReportNature,
+        isCaVisible: updatedCaVisible,
       });
 
       res.json({ anomaly: hydrated[0] });
@@ -1527,12 +1616,14 @@ export function createAnomalyRouter(
       ))!;
       const hydrated = await hydrateAnomalies(db, [updated]);
 
+      const statusCaVisible = await isRowCaVisible(updated);
       if (nextStatus === 'treated' && row.status !== 'treated') {
         const recipients = await resolveScopedRecipients(db, {
           circonscription: row.circonscription,
           commune: row.commune,
           includeAdmins: true,
           includeChefs: true,
+          includeResponsableCa: statusCaVisible,
           excludeUserId: user.id,
         });
         await createAndPushNotifications(db, telemetryHub, {
@@ -1554,6 +1645,8 @@ export function createAnomalyRouter(
         circonscription: row.circonscription,
         commune: row.commune,
         assignedTo: row.assigned_to,
+        reportNature: updated.report_nature ?? 'signalement',
+        isCaVisible: statusCaVisible,
       });
 
       res.json({ anomaly: hydrated[0] });
@@ -1755,6 +1848,7 @@ export function createAnomalyRouter(
           row.priority === 'haute' ||
           req.authUser!.role !== 'admin',
         includeChefs: true,
+        includeResponsableCa: true,
         excludeUserId: req.authUser!.id,
       });
       await createAndPushNotifications(db, telemetryHub, {
@@ -1778,6 +1872,8 @@ export function createAnomalyRouter(
         circonscription: row.circonscription,
         commune: row.commune,
         assignedTo: nextAssigned,
+        reportNature: 'signalement',
+        isCaVisible: true,
       });
       res.json({ anomaly: hydrated[0] });
     })
@@ -1922,24 +2018,46 @@ export function createAnomalyRouter(
       }
 
       const row = await db.get<{
+        anomaly_id: string;
         file_path: string;
         mime: string;
         circonscription: string;
         commune: string;
+        report_nature: string | null;
+        photo_before_legacy: string | null;
+        lat: number | null;
+        lng: number | null;
         deleted_at: Date | string | null;
       }>(
-        `SELECT p.file_path, p.mime, a.circonscription, a.commune, a.deleted_at
+        `SELECT p.anomaly_id, p.file_path, p.mime, a.circonscription, a.commune,
+                a.report_nature, a.photo_before_legacy, a.lat, a.lng, a.deleted_at
          FROM photos p
          JOIN anomalies a ON a.id = p.anomaly_id
          WHERE p.id = $1`,
         [photoId]
       );
 
-      if (
-        !row ||
-        row.deleted_at !== null ||
-        !isLocationInScope(row.circonscription, row.commune, req.authScope!)
-      ) {
+      const photoVisible =
+        row &&
+        row.deleted_at === null &&
+        (req.authUser!.role === 'responsable_ca'
+          ? await isSingleAnomalyVisibleToCa(
+              db,
+              {
+                id: row.anomaly_id,
+                circonscription: row.circonscription,
+                commune: row.commune,
+                report_nature: row.report_nature,
+                photo_before_legacy: row.photo_before_legacy,
+                lat: row.lat,
+                lng: row.lng,
+                deleted_at: row.deleted_at,
+              },
+              req.authScope!
+            )
+          : isLocationInScope(row.circonscription, row.commune, req.authScope!));
+
+      if (!row || !photoVisible) {
         res.status(404).json({ code: 'NOT_FOUND', error: 'Photo introuvable.' });
         return;
       }
@@ -2060,11 +2178,14 @@ export function createAnomalyRouter(
         entityId: row.id,
         linkTab: 'scooter',
       });
+      const validatedCaVisible = await isRowCaVisible(updated);
       telemetryHub?.broadcastAnomalyEvent('validated', {
         anomalyId: row.id,
         circonscription: row.circonscription,
         commune: row.commune,
         assignedTo: row.assigned_to,
+        reportNature: updated.report_nature ?? 'signalement',
+        isCaVisible: validatedCaVisible,
       });
 
       res.json({ anomaly: hydrated[0] });
@@ -2077,15 +2198,20 @@ export function createAnomalyRouter(
     requireAuth,
     requireRole('admin'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
-      const info = await db.run(
-        'UPDATE anomalies SET deleted_at = now(), updated_at = now() WHERE id = $1 AND deleted_at IS NULL',
+      const existing = await db.get<RawAnomalyRow>(
+        'SELECT * FROM anomalies WHERE id = $1 AND deleted_at IS NULL',
         [req.params.id]
       );
-
-      if (info.rowCount === 0) {
+      if (!existing) {
         res.status(404).json({ code: 'NOT_FOUND', error: 'Anomalie introuvable.' });
         return;
       }
+
+      const deletedCaVisible = await isRowCaVisible(existing);
+      await db.run(
+        'UPDATE anomalies SET deleted_at = now(), updated_at = now() WHERE id = $1 AND deleted_at IS NULL',
+        [req.params.id]
+      );
 
       await writeAuditLog(db, {
         userId: req.authUser!.id,
@@ -2097,9 +2223,245 @@ export function createAnomalyRouter(
 
       telemetryHub?.broadcastAnomalyEvent('deleted', {
         anomalyId: String(req.params.id),
+        circonscription: existing.circonscription,
+        commune: existing.commune,
+        assignedTo: existing.assigned_to,
+        reportNature: existing.report_nature ?? 'signalement',
+        isCaVisible: deletedCaVisible,
       });
 
       res.json({ ok: true });
+    })
+  );
+
+  // Dedicated treatment endpoint for responsable_ca:
+  // ONLY allows untreated -> treated with mandatory photo APRÈS + optional comment.
+  // Rejects ANY other field (403) and immediately validates (even when validationRequired is enabled).
+  router.post(
+    '/anomalies/:id/treat',
+    requireAuth,
+    requireRole('responsable_ca'),
+    (req, res, next) => {
+      upload.single('photo')(req, res, (err: unknown) => {
+        if (!err) {
+          next();
+          return;
+        }
+        const code = (err as { code?: string })?.code;
+        if (code === 'LIMIT_UNEXPECTED_FILE') {
+          res.status(403).json({
+            code: 'DISALLOWED_FIELD',
+            error: 'Seul le champ photo (APRÈS) est autorisé.',
+          });
+          return;
+        }
+        if (code === 'LIMIT_FILE_SIZE') {
+          res.status(413).json({
+            code: 'PHOTO_TOO_LARGE',
+            error: 'Photo trop volumineuse.',
+          });
+          return;
+        }
+        res.status(400).json({
+          code: 'UPLOAD_ERROR',
+          error: 'Erreur lors de la réception de la photo.',
+        });
+      });
+    },
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const user = req.authUser!;
+      const scope = req.authScope!;
+
+      if (!(await hasCaPermission(db, user, 'canTreat'))) {
+        res.status(403).json({
+          code: 'FEATURE_DISABLED',
+          error:
+            'Le traitement des signalements est désactivé pour cette circonscription.',
+        });
+        return;
+      }
+
+      const bodyObj =
+        req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+          ? (req.body as Record<string, unknown>)
+          : {};
+      const disallowedKeys = Object.keys(bodyObj).filter((k) => k !== 'comment');
+      if (disallowedKeys.length > 0) {
+        res.status(403).json({
+          code: 'DISALLOWED_FIELD',
+          error: `Champs non autorisés : ${disallowedKeys.join(', ')}. Seuls la photo APRÈS et le commentaire sont acceptés.`,
+        });
+        return;
+      }
+
+      const rawComment = bodyObj.comment;
+      if (rawComment !== undefined && rawComment !== null && typeof rawComment !== 'string') {
+        res.status(400).json({
+          code: 'INVALID_COMMENT',
+          error: 'Le commentaire doit être un texte.',
+        });
+        return;
+      }
+      const comment =
+        typeof rawComment === 'string' && rawComment.trim().length > 0
+          ? rawComment.trim().slice(0, 500)
+          : null;
+
+      const row = await db.get<RawAnomalyRow>(
+        'SELECT * FROM anomalies WHERE id = $1 AND deleted_at IS NULL',
+        [req.params.id]
+      );
+
+      if (!row || !(await isSingleAnomalyVisibleToCa(db, row, scope))) {
+        res.status(404).json({ code: 'NOT_FOUND', error: 'Signalement introuvable.' });
+        return;
+      }
+
+      if (row.status !== 'untreated') {
+        res.status(409).json({
+          code: 'INVALID_STATUS_TRANSITION',
+          error:
+            'Seul un signalement non traité peut être marqué comme traité.',
+        });
+        return;
+      }
+
+      if (!req.file) {
+        res.status(400).json({
+          code: 'AFTER_PHOTO_REQUIRED',
+          error:
+            'La photo APRÈS traitement est obligatoire pour clôturer ce signalement.',
+        });
+        return;
+      }
+
+      const settings = await getAppSettings(db);
+      const maxBytes = Math.max(1, settings.maxPhotoMb) * 1024 * 1024;
+      if (req.file.size > maxBytes) {
+        res.status(413).json({
+          code: 'PHOTO_TOO_LARGE',
+          error: `Photo trop volumineuse (max ${settings.maxPhotoMb} Mo).`,
+        });
+        return;
+      }
+
+      const cfg = getServerConfig();
+      let stored: Awaited<ReturnType<typeof processAndSavePhoto>>;
+      try {
+        stored = await processAndSavePhoto(req.file.buffer, cfg.uploadDir);
+      } catch (err) {
+        res.status(400).json({
+          code: 'INVALID_IMAGE',
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Impossible de traiter la photo APRÈS envoyée.',
+        });
+        return;
+      }
+
+      const resolvedAt = formatTodayFr();
+      let photoId = 0;
+
+      await db.transaction(async (tx) => {
+        const insertedPhoto = await tx.get<{ id: number }>(
+          `INSERT INTO photos (anomaly_id, kind, file_path, mime, size, taken_at, exif_lat, exif_lng, uploaded_by)
+           VALUES ($1, 'apres', $2, $3, $4, $5, $6, $7, $8)
+           RETURNING id`,
+          [
+            row.id,
+            stored.relativeFilePath,
+            stored.mime,
+            stored.size,
+            stored.takenAt,
+            stored.exifLat,
+            stored.exifLng,
+            user.id,
+          ]
+        );
+        photoId = insertedPhoto!.id;
+
+        // Immediately validated regardless of global validationRequired setting
+        await tx.run(
+          `UPDATE anomalies
+           SET status = 'treated',
+               resolved_at = $1,
+               treated_by = $2,
+               validation_status = 'valide',
+               validated_by = $2,
+               validation_comment = $3,
+               updated_at = now()
+           WHERE id = $4`,
+          [resolvedAt, user.id, comment, row.id]
+        );
+
+        await recordAnomalyEvent(tx, {
+          anomalyId: row.id,
+          userId: user.id,
+          event: 'photo_apres_added',
+          toValue: String(photoId),
+        });
+        await recordAnomalyEvent(tx, {
+          anomalyId: row.id,
+          userId: user.id,
+          event: 'status_changed',
+          fromValue: 'untreated',
+          toValue: 'treated',
+          comment,
+        });
+      });
+
+      await writeAuditLog(db, {
+        userId: user.id,
+        action: 'CA_ANOMALY_TREATED',
+        entity: 'anomaly',
+        entityId: row.id,
+        details: {
+          reference: row.reference,
+          circonscription: row.circonscription,
+          commune: row.commune,
+          photoId,
+          hasComment: Boolean(comment),
+        },
+        ip: getClientIp(req),
+      });
+
+      const updated = (await db.get<RawAnomalyRow>(
+        `${ANOMALY_SELECT} WHERE a.id = $1`,
+        [row.id]
+      ))!;
+      const hydrated = await hydrateAnomalies(db, [updated]);
+
+      const recipients = await resolveScopedRecipients(db, {
+        circonscription: row.circonscription,
+        commune: row.commune,
+        includeAdmins: true,
+        includeChefs: true,
+        includeScooters: true,
+        userIds: row.assigned_to ? [row.assigned_to] : [],
+        excludeUserId: user.id,
+      });
+      await createAndPushNotifications(db, telemetryHub, {
+        userIds: recipients,
+        kind: 'anomaly_treated',
+        title: `Signalement traité par CA · ${row.commune}`,
+        body: `${row.reference} clôturé avec photo APRÈS par ${user.fullName}.`,
+        severity: 'success',
+        entityType: 'anomaly',
+        entityId: row.id,
+        linkTab: 'registry',
+      });
+
+      telemetryHub?.broadcastAnomalyEvent('status', {
+        anomalyId: row.id,
+        circonscription: row.circonscription,
+        commune: row.commune,
+        assignedTo: row.assigned_to,
+        reportNature: 'signalement',
+        isCaVisible: true,
+      });
+
+      res.json({ anomaly: hydrated[0] });
     })
   );
 
@@ -2108,15 +2470,28 @@ export function createAnomalyRouter(
     '/anomalies/:id/events',
     requireAuth,
     asyncHandler(async (req: AuthenticatedRequest, res) => {
-      const row = await db.get<{ circonscription: string; commune: string }>(
-        'SELECT circonscription, commune FROM anomalies WHERE id = $1 AND deleted_at IS NULL',
+      const row = await db.get<{
+        id: string;
+        circonscription: string;
+        commune: string;
+        report_nature: string | null;
+        photo_before_legacy: string | null;
+        lat: number | null;
+        lng: number | null;
+        deleted_at: Date | string | null;
+      }>(
+        `SELECT id, circonscription, commune, report_nature, photo_before_legacy, lat, lng, deleted_at
+         FROM anomalies WHERE id = $1 AND deleted_at IS NULL`,
         [req.params.id]
       );
 
-      if (
-        !row ||
-        !isLocationInScope(row.circonscription, row.commune, req.authScope!)
-      ) {
+      const eventsVisible =
+        row &&
+        (req.authUser!.role === 'responsable_ca'
+          ? await isSingleAnomalyVisibleToCa(db, row, req.authScope!)
+          : isLocationInScope(row.circonscription, row.commune, req.authScope!));
+
+      if (!row || !eventsVisible) {
         res.status(404).json({ code: 'NOT_FOUND', error: 'Anomalie introuvable.' });
         return;
       }
@@ -2176,9 +2551,12 @@ export function createAnomalyRouter(
         sw.params
       );
 
-      const scopedRows = scope.all
-        ? rows
-        : rows.filter((r) => isLocationInScope(r.circonscription, r.commune, scope));
+      const scopedRows = await filterRowsForUserRole(
+        db,
+        req.authUser!,
+        scope,
+        rows
+      );
       const hydrated = await hydrateAnomalies(db, scopedRows);
       const weeklyReport = computeWeeklyReport(hydrated, week);
 
@@ -2200,30 +2578,36 @@ export function createAnomalyRouter(
 
       const overdue = hydrated.filter(isOverdueAnomaly);
 
-      const pendingValidations = hydrated.filter(
-        (a) => a.validationStatus === 'en_attente'
-      );
+      const pendingValidations =
+        req.authUser!.role === 'responsable_ca'
+          ? []
+          : hydrated.filter((a) => a.validationStatus === 'en_attente');
 
-      const scooterUsers = await db.all<{
-        id: number;
-        username: string;
-        full_name: string;
-        section_id: number | null;
-        section_name: string | null;
-        active: number;
-      }>(
-        `SELECT u.id, u.username, u.full_name, u.section_id, s.name AS section_name, u.active
-         FROM users u
-         LEFT JOIN sections s ON s.id = u.section_id
-         WHERE u.role = 'scooter'`
-      );
+      const scooterUsers =
+        req.authUser!.role === 'responsable_ca'
+          ? []
+          : await db.all<{
+              id: number;
+              username: string;
+              full_name: string;
+              section_id: number | null;
+              section_name: string | null;
+              active: number;
+            }>(
+              `SELECT u.id, u.username, u.full_name, u.section_id, s.name AS section_name, u.active
+               FROM users u
+               LEFT JOIN sections s ON s.id = u.section_id
+               WHERE u.role = 'scooter'`
+            );
 
       const visibleScooters =
-        req.authUser!.role === 'admin' ||
-        req.authUser!.role === 'responsable_general' ||
-        req.authUser!.role === 'intercepteur_reseaux'
-          ? scooterUsers
-          : scooterUsers.filter((s) => scope.sectionScooterIds.has(s.id));
+        req.authUser!.role === 'responsable_ca'
+          ? []
+          : req.authUser!.role === 'admin' ||
+              req.authUser!.role === 'responsable_general' ||
+              req.authUser!.role === 'intercepteur_reseaux'
+            ? scooterUsers
+            : scooterUsers.filter((s) => scope.sectionScooterIds.has(s.id));
 
       const activeAssignmentsRows = await db.all<{
         user_id: number;

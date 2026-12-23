@@ -53,6 +53,13 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   mobileMinAppVersion: '1.0.0',
   mobileCustomActions: [],
   mobileChecklistItems: [],
+  caDefaultPermissions: {
+    canTreat: true,
+    canExport: true,
+    canSynthesis: true,
+    canSocialPages: true,
+    canMap: true,
+  },
 };
 
 export interface QueryableDb {

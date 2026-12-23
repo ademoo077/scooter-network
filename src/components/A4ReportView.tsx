@@ -69,6 +69,7 @@ interface A4ReportViewProps {
   onQuickSwitchPeriod?: (
     action: 'last_30_days' | 'all_weeks' | 'prev_week' | 'new_anomaly'
   ) => void;
+  hideCreateAction?: boolean;
 }
 
 const CIRC_EPIC_CHART_LABELS: { id: CircEpicChartType; label: string }[] = [
@@ -121,6 +122,7 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
   onReorderSections,
   onOpenCustomizer,
   onQuickSwitchPeriod,
+  hideCreateAction = false,
 }) => {
   const sheetRef = useRef<HTMLElement>(null);
   const [pdfStatus, setPdfStatus] = useState<'idle' | 'exporting' | 'error'>(
@@ -1848,14 +1850,16 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
               <strong>{metrics.weekMeta.periodLabel}</strong> pour le moment.
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => onQuickSwitchPeriod('new_anomaly')}
-                className="px-2.5 py-1 rounded-md font-semibold text-white cursor-pointer"
-                style={{ backgroundColor: appearance.accentColor }}
-              >
-                + Signaler aujourd&apos;hui
-              </button>
+              {!hideCreateAction && (
+                <button
+                  type="button"
+                  onClick={() => onQuickSwitchPeriod('new_anomaly')}
+                  className="px-2.5 py-1 rounded-md font-semibold text-white cursor-pointer"
+                  style={{ backgroundColor: appearance.accentColor }}
+                >
+                  + Signaler aujourd&apos;hui
+                </button>
+              )}
               {metrics.weekMeta.previousWeekId && (
                 <button
                   type="button"

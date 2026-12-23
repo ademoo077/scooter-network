@@ -8,6 +8,7 @@ export interface AuthUser {
   fullName: string;
   role: UserRole;
   sectionId: number | null;
+  circonscriptionId?: CirconscriptionId | null;
   phone: string | null;
   mustChangePassword: boolean;
   active: boolean;
@@ -22,7 +23,7 @@ export interface EffectiveScope {
 
 export async function getEffectiveScope(
   db: QueryableDb,
-  user: Pick<AuthUser, 'id' | 'role' | 'sectionId'>
+  user: Pick<AuthUser, 'id' | 'role' | 'sectionId' | 'circonscriptionId'>
 ): Promise<EffectiveScope> {
   if (
     user.role === 'admin' ||
@@ -41,6 +42,27 @@ export async function getEffectiveScope(
       all: true,
       circonscriptions: allCircs,
       communes: allCommunes,
+      sectionScooterIds: new Set(),
+    };
+  }
+
+  if (user.role === 'responsable_ca') {
+    const circId = user.circonscriptionId?.trim() as CirconscriptionId | undefined;
+    const circMeta = circId
+      ? CIRCONSCRIPTIONS.find((c) => c.id === circId)
+      : undefined;
+    if (!circMeta) {
+      return {
+        all: false,
+        circonscriptions: new Set(),
+        communes: new Set(),
+        sectionScooterIds: new Set(),
+      };
+    }
+    return {
+      all: false,
+      circonscriptions: new Set([circMeta.id]),
+      communes: new Set(circMeta.communes),
       sectionScooterIds: new Set(),
     };
   }
@@ -151,7 +173,8 @@ export function canEditAnomalyContent(
 ): boolean {
   if (
     user.role === 'responsable_general' ||
-    user.role === 'intercepteur_reseaux'
+    user.role === 'intercepteur_reseaux' ||
+    user.role === 'responsable_ca'
   ) {
     return false;
   }

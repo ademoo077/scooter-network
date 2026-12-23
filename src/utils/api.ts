@@ -9,6 +9,8 @@ import {
   AssignmentProposalRecord,
   AssignmentRecord,
   AuditLogRecord,
+  CaPermissionOverrides,
+  CaPermissions,
   CirconscriptionId,
   EpicCode,
   NotificationRecord,
@@ -224,6 +226,7 @@ export interface AuthMeResponse {
   user: UserRecord;
   scope: EffectiveScopePayload;
   settings: AppSettings | null;
+  caPermissions?: CaPermissions;
 }
 
 export interface BootstrapStatusResponse {
@@ -673,6 +676,47 @@ export const api = {
     );
   },
 
+  /** Dedicated treatment call for responsable_ca: ONLY sends photo (APRÈS) and optional comment. */
+  treatAnomalyCa: (id: string, photoFile: File | Blob, comment?: string) => {
+    const fd = new FormData();
+    fd.append('photo', photoFile);
+    if (comment && comment.trim().length > 0) {
+      fd.append('comment', comment.trim());
+    }
+    return apiFetch<{ anomaly: AnomalyRecord }>(
+      `/api/anomalies/${encodeURIComponent(id)}/treat`,
+      { method: 'POST', body: fd }
+    );
+  },
+
+  /** Scoped AI synthesis summary for responsable_ca (server computes stats & caches result). */
+  getCaSynthesisSummary: (payload: {
+    periodKey?: string;
+    week?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    lang?: 'fr' | 'ar';
+    force?: boolean;
+  }) =>
+    apiFetch<{
+      headline: string;
+      overview: string;
+      achievements: string[];
+      persistentHotspots: string[];
+      recommendation: string;
+      generatedAt: string;
+      cached: boolean;
+      periodKey: string;
+      lang: 'fr' | 'ar';
+      statsSnapshot: {
+        total: number;
+        treated: number;
+        inProgress: number;
+        untreated: number;
+        rate: number;
+      };
+    }>('/api/ca/synthesis-summary', { method: 'POST', json: payload }),
+
   validateAnomaly: (
     id: string,
     decision: 'valide' | 'rejete',
@@ -748,6 +792,7 @@ export const api = {
     fullName: string;
     role: UserRole;
     sectionId?: number | null;
+    circonscriptionId?: CirconscriptionId | null;
     phone?: string | null;
     temporaryPassword?: string;
   }) =>
@@ -762,6 +807,7 @@ export const api = {
       fullName?: string;
       role?: UserRole;
       sectionId?: number | null;
+      circonscriptionId?: CirconscriptionId | null;
       phone?: string | null;
       active?: boolean;
     }
@@ -770,6 +816,93 @@ export const api = {
       method: 'PATCH',
       json: payload,
     }),
+
+  // Admin 14-CA control console
+  getAdminCaOverview: () =>
+    apiFetch<{
+      globalDefaults: CaPermissions;
+      items: {
+        id: CirconscriptionId;
+        label: string;
+        labelAr: string;
+        communesCount: number;
+        total: number;
+        treated: number;
+        inProgress: number;
+        untreated: number;
+        rate: number;
+        rank: number;
+        activeAccount: {
+          id: number;
+          username: string;
+          fullName: string;
+          phone: string;
+          active: boolean;
+          mustChangePassword: boolean;
+        } | null;
+        inactiveAccounts: {
+          id: number;
+          username: string;
+          fullName: string;
+          active: boolean;
+        }[];
+        overrides: CaPermissionOverrides;
+        effectivePermissions: CaPermissions;
+        lastActivityAt: string | null;
+      }[];
+      ranking: {
+        id: CirconscriptionId;
+        label: string;
+        labelAr: string;
+        total: number;
+        treated: number;
+        untreated: number;
+        rate: number;
+        rank: number;
+      }[];
+    }>('/api/admin/ca/overview'),
+
+  updateAdminCaGlobalPermissions: (patch: Partial<CaPermissions>) =>
+    apiFetch<{ globalDefaults: CaPermissions }>('/api/admin/ca/permissions', {
+      method: 'PATCH',
+      json: patch,
+    }),
+
+  updateAdminCaPermissions: (
+    circonscriptionId: CirconscriptionId,
+    patch: Partial<CaPermissionOverrides>
+  ) =>
+    apiFetch<{
+      circonscriptionId: CirconscriptionId;
+      overrides: CaPermissionOverrides;
+      effectivePermissions: CaPermissions;
+    }>(`/api/admin/ca/${encodeURIComponent(circonscriptionId)}/permissions`, {
+      method: 'PATCH',
+      json: patch,
+    }),
+
+  getAdminCaActivity: (params?: {
+    circonscriptionId?: CirconscriptionId;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.circonscriptionId) qs.set('circonscriptionId', params.circonscriptionId);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const q = qs.toString();
+    return apiFetch<{
+      entries: {
+        id: number;
+        action: string;
+        entity: string;
+        entityId: string | null;
+        circonscriptionId: string | null;
+        actorName: string;
+        actorUsername: string | null;
+        details: Record<string, unknown>;
+        createdAt: string;
+      }[];
+    }>(`/api/admin/ca/activity${q ? `?${q}` : ''}`);
+  },
   resetUserPassword: (id: number, newPassword?: string) =>
     apiFetch<{ temporaryPassword: string }>(`/api/users/${id}/reset-password`, {
       method: 'POST',

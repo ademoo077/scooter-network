@@ -5,7 +5,7 @@ import React, {
   useEffect,
   useState,
 } from 'react';
-import { AppSettings, UserRecord } from '../types/anomaly';
+import { AppSettings, CaPermissions, UserRecord } from '../types/anomaly';
 import {
   api,
   ApiError,
@@ -26,6 +26,7 @@ interface AuthContextValue {
   user: UserRecord | null;
   scope: EffectiveScopePayload | null;
   settings: AppSettings | null;
+  caPermissions: CaPermissions | null;
   loading: boolean;
   needsSetup: boolean;
   bootstrapAccounts: SeededAccountInfo[];
@@ -62,6 +63,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const [settings, setSettings] = useState<AppSettings | null>(() => {
     return loadOfflineAuthSnapshot()?.settings ?? null;
   });
+  const [caPermissions, setCaPermissions] = useState<CaPermissions | null>(() => {
+    return loadOfflineAuthSnapshot()?.caPermissions ?? null;
+  });
   const [loading, setLoading] = useState(() => !loadOfflineAuthSnapshot());
   const [needsSetup, setNeedsSetup] = useState(false);
   const [bootstrapAccounts, setBootstrapAccounts] = useState<SeededAccountInfo[]>(
@@ -75,11 +79,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         setUser(data.user);
         setScope(data.scope);
         setSettings(data.settings);
+        setCaPermissions(data.caPermissions ?? null);
         setNeedsSetup(false);
         saveOfflineAuthSnapshot({
           user: data.user,
           scope: data.scope,
           settings: data.settings,
+          caPermissions: data.caPermissions ?? null,
           savedAt: new Date().toISOString(),
         });
         return { ok: true };
@@ -88,6 +94,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           clearOfflineAuthSnapshot();
           setUser(null);
           setScope(null);
+          setCaPermissions(null);
           try {
             const status = await api.getBootstrapStatus();
             setNeedsSetup(status.needsSetup);
@@ -103,6 +110,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             setUser(cached.user);
             setScope(cached.scope);
             setSettings(cached.settings);
+            setCaPermissions(cached.caPermissions ?? null);
             setNeedsSetup(false);
             return { ok: true };
           }
@@ -171,20 +179,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       user: UserRecord;
       scope: EffectiveScopePayload;
       settings?: AppSettings | null;
+      caPermissions?: CaPermissions | null;
     }) => {
       setUser(payload.user);
       setScope(payload.scope);
       const nextSettings = payload.settings ?? null;
+      const nextCaPerms = payload.caPermissions ?? null;
       setSettings(nextSettings);
+      setCaPermissions(nextCaPerms);
       if (
         nextSettings ||
         payload.user.role === 'responsable_general' ||
-        payload.user.role === 'intercepteur_reseaux'
+        payload.user.role === 'intercepteur_reseaux' ||
+        payload.user.role === 'responsable_ca'
       ) {
         saveOfflineAuthSnapshot({
           user: payload.user,
           scope: payload.scope,
           settings: nextSettings,
+          caPermissions: nextCaPerms,
           savedAt: new Date().toISOString(),
         });
       }
@@ -284,6 +297,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       void clearOfflineDataCache();
       setUser(null);
       setScope(null);
+      setCaPermissions(null);
     }
   };
 
@@ -301,6 +315,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         user,
         scope,
         settings,
+        caPermissions,
         loading,
         needsSetup,
         bootstrapAccounts,

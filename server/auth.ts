@@ -5,6 +5,7 @@ import type { IncomingHttpHeaders } from 'http';
 import jwt from 'jsonwebtoken';
 import { getServerConfig } from './config';
 import { getAppSettings, type QueryableDb } from './db';
+import type { CirconscriptionId } from '../src/types/anomaly';
 import { AuthUser, EffectiveScope, getEffectiveScope } from './scope';
 
 export const BCRYPT_COST = 12;
@@ -442,13 +443,15 @@ export function createAuthMiddleware(db: QueryableDb) {
             | 'chef_section'
             | 'scooter'
             | 'responsable_general'
-            | 'intercepteur_reseaux';
+            | 'intercepteur_reseaux'
+            | 'responsable_ca';
           section_id: number | null;
+          circonscription_id: CirconscriptionId | null;
           phone: string | null;
           must_change_password: number;
           active: number;
         }>(
-          `SELECT id, username, full_name, role, section_id, phone, must_change_password, active
+          `SELECT id, username, full_name, role, section_id, circonscription_id, phone, must_change_password, active
            FROM users WHERE id = $1`,
           [userId]
         );
@@ -467,6 +470,7 @@ export function createAuthMiddleware(db: QueryableDb) {
           fullName: userRow.full_name,
           role: userRow.role,
           sectionId: userRow.section_id,
+          circonscriptionId: userRow.circonscription_id ?? null,
           phone: userRow.phone,
           mustChangePassword: userRow.must_change_password === 1,
           active: userRow.active === 1,
@@ -531,6 +535,7 @@ export function requireRole(
     | 'scooter'
     | 'responsable_general'
     | 'intercepteur_reseaux'
+    | 'responsable_ca'
   )[]
 ) {
   return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {

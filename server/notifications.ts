@@ -57,6 +57,7 @@ export async function resolveScopedRecipients(
     includeAdmins?: boolean;
     includeChefs?: boolean;
     includeScooters?: boolean;
+    includeResponsableCa?: boolean;
     userIds?: (number | null | undefined)[];
     excludeUserId?: number | null;
   }
@@ -73,7 +74,8 @@ export async function resolveScopedRecipients(
     id: number;
     role: string;
     section_id: number | null;
-  }>('SELECT id, role, section_id FROM users WHERE active = 1');
+    circonscription_id: string | null;
+  }>('SELECT id, role, section_id, circonscription_id FROM users WHERE active = 1');
 
   const activeById = new Map(allActiveUsers.map((u) => [u.id, u]));
   // Filter any explicit userIds to active users only
@@ -165,6 +167,17 @@ export async function resolveScopedRecipients(
         if (u.role === 'scooter') {
           recipientIds.add(u.id);
         }
+      }
+    }
+  }
+
+  if (options.includeResponsableCa && options.circonscription) {
+    for (const u of allActiveUsers) {
+      if (
+        u.role === 'responsable_ca' &&
+        u.circonscription_id === options.circonscription
+      ) {
+        recipientIds.add(u.id);
       }
     }
   }

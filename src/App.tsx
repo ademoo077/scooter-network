@@ -69,6 +69,11 @@ const AnomalyDetailModal = lazy(() =>
     default: m.AnomalyDetailModal,
   }))
 );
+const CaApp = lazy(() =>
+  import('./components/ca/CaApp').then((m) => ({
+    default: m.CaApp,
+  }))
+);
 const DrilldownDrawer = lazy(() =>
   import('./components/DrilldownDrawer').then((m) => ({
     default: m.DrilldownDrawer,
@@ -360,12 +365,14 @@ export default function App() {
   const isTermsRoute = pathname === '/conditions';
   const isDirectionRoute = pathname === '/direction';
   const isInterceptionRoute = pathname === '/interception';
+  const isCaRoute = pathname === '/ca';
   const isKnownPublicRoute =
     pathname === '/' ||
     isPrivacyRoute ||
     isTermsRoute ||
     isDirectionRoute ||
-    isInterceptionRoute;
+    isInterceptionRoute ||
+    isCaRoute;
 
   useEffect(() => {
     const isAr = lang === 'ar';
@@ -824,7 +831,8 @@ export default function App() {
       user &&
       !user.mustChangePassword &&
       user.role !== 'responsable_general' &&
-      user.role !== 'intercepteur_reseaux'
+      user.role !== 'intercepteur_reseaux' &&
+      user.role !== 'responsable_ca'
     ) {
       let active = true;
       void Promise.all([
@@ -869,7 +877,12 @@ export default function App() {
       user.role !== 'intercepteur_reseaux' &&
       user.role !== 'admin'
     ) {
-      const target = user.role === 'responsable_general' ? '/direction' : '/';
+      const target =
+        user.role === 'responsable_general'
+          ? '/direction'
+          : user.role === 'responsable_ca'
+            ? '/ca'
+            : '/';
       if (window.location.pathname !== target) {
         window.history.replaceState({}, '', target);
       }
@@ -893,7 +906,41 @@ export default function App() {
       user.role !== 'responsable_general' &&
       user.role !== 'admin'
     ) {
-      const target = user.role === 'intercepteur_reseaux' ? '/interception' : '/';
+      const target =
+        user.role === 'intercepteur_reseaux'
+          ? '/interception'
+          : user.role === 'responsable_ca'
+            ? '/ca'
+            : '/';
+      if (window.location.pathname !== target) {
+        window.history.replaceState({}, '', target);
+      }
+      setPathname(target);
+      return;
+    }
+    if (
+      user.role === 'responsable_ca' &&
+      !isCaRoute &&
+      !isPrivacyRoute &&
+      !isTermsRoute
+    ) {
+      if (window.location.pathname !== '/ca') {
+        window.history.replaceState({}, '', '/ca');
+      }
+      setPathname('/ca');
+      return;
+    }
+    if (
+      isCaRoute &&
+      user.role !== 'responsable_ca' &&
+      user.role !== 'admin'
+    ) {
+      const target =
+        user.role === 'responsable_general'
+          ? '/direction'
+          : user.role === 'intercepteur_reseaux'
+            ? '/interception'
+            : '/';
       if (window.location.pathname !== target) {
         window.history.replaceState({}, '', target);
       }
@@ -913,6 +960,7 @@ export default function App() {
     activeTab,
     isDirectionRoute,
     isInterceptionRoute,
+    isCaRoute,
     isPrivacyRoute,
     isTermsRoute,
   ]);
@@ -1714,6 +1762,18 @@ export default function App() {
               user.role === 'admin' ? () => navigatePath('/') : undefined
             }
           />
+        </Suspense>
+        {cookieBannerNode}
+      </>
+    );
+  }
+
+  // Gate 3.6: Dedicated Circonscription Administrative workspace (/ca)
+  if (user.role === 'responsable_ca') {
+    return (
+      <>
+        <Suspense fallback={routeFallback}>
+          <CaApp />
         </Suspense>
         {cookieBannerNode}
       </>

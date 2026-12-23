@@ -16,6 +16,11 @@ import {
   isValidCommuneInCirc,
   SOCIAL_PLATFORMS,
 } from '../referentiel';
+import {
+  hasCaPermission,
+  isAnomalyVisibleToCa,
+  loadAvantPhotoAnomalyIds,
+} from '../caScope';
 import { isLocationInScope } from '../scope';
 import { normalizeSocialUrl as normalizeSocialPageUrl } from '../socialUrl';
 import { loadTaxonomy } from '../taxonomyStore';
@@ -68,7 +73,19 @@ export function createReferentielRouter(db: QueryableDb): Router {
     '/social-pages',
     requireAuth,
     asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const user = req.authUser!;
       const scope = req.authScope!;
+      const isCa = user.role === 'responsable_ca';
+
+      if (isCa && !(await hasCaPermission(db, user, 'canSocialPages'))) {
+        res.status(403).json({
+          code: 'FEATURE_DISABLED',
+          error:
+            "L'accès aux pages réseaux sociaux est désactivé pour cette circonscription.",
+        });
+        return;
+      }
+
       const currentWeek = getCurrentWeekId();
       const [rows, anomalyStatsRows] = await Promise.all([
         db.all<{
@@ -87,17 +104,35 @@ export function createReferentielRouter(db: QueryableDb): Router {
            FROM social_pages ORDER BY created_at DESC NULLS LAST, name ASC`
         ),
         db.all<{
+          id: string;
+          circonscription: string;
+          commune: string;
           source_page_id: string | null;
           week: string | null;
           status: string | null;
           report_nature: string | null;
           qualified_at: Date | string | null;
+          photo_before_legacy: string | null;
+          lat: number | null;
+          lng: number | null;
         }>(
-          `SELECT source_page_id, week, status, report_nature, qualified_at
+          `SELECT id, circonscription, commune, source_page_id, week, status, report_nature, qualified_at, photo_before_legacy, lat, lng
            FROM anomalies
            WHERE source_page_id IS NOT NULL AND deleted_at IS NULL`
         ),
       ]);
+
+      const visibleAnomalyRows = isCa
+        ? await (async () => {
+            const avantIds = await loadAvantPhotoAnomalyIds(
+              db,
+              anomalyStatsRows.map((a) => a.id)
+            );
+            return anomalyStatsRows.filter((a) =>
+              isAnomalyVisibleToCa(a, scope, avantIds)
+            );
+          })()
+        : anomalyStatsRows;
 
       const countsByPageId = new Map<
         string,
@@ -113,7 +148,7 @@ export function createReferentielRouter(db: QueryableDb): Router {
         }
       >();
 
-      for (const a of anomalyStatsRows) {
+      for (const a of visibleAnomalyRows) {
         if (!a.source_page_id) continue;
         let bucket = countsByPageId.get(a.source_page_id);
         if (!bucket) {
@@ -130,8 +165,9 @@ export function createReferentielRouter(db: QueryableDb): Router {
           countsByPageId.set(a.source_page_id, bucket);
         }
         const isTreated = a.status === 'treated';
-        const isInterception = a.report_nature === 'interception' && !isTreated;
-        const isConverted = Boolean(a.qualified_at);
+        const isInterception =
+          !isCa && a.report_nature === 'interception' && !isTreated;
+        const isConverted = !isCa && Boolean(a.qualified_at);
 
         bucket.reportedCount += 1;
         if (isTreated) bucket.treatedCount += 1;
@@ -168,7 +204,7 @@ export function createReferentielRouter(db: QueryableDb): Router {
             weekTreatedCount: 0,
             weekUntreatedCount: 0,
           };
-          return {
+          const base = {
             id: r.id,
             name: r.name,
             handle: r.handle ?? undefined,
@@ -179,7 +215,20 @@ export function createReferentielRouter(db: QueryableDb): Router {
             focus: r.focus ?? undefined,
             active: r.active === true || r.active === 1,
             createdAt: r.created_at ?? '',
-            ...counts,
+            reportedCount: counts.reportedCount,
+            treatedCount: counts.treatedCount,
+            untreatedCount: counts.untreatedCount,
+            weekReportedCount: counts.weekReportedCount,
+            weekTreatedCount: counts.weekTreatedCount,
+            weekUntreatedCount: counts.weekUntreatedCount,
+          };
+          if (isCa) {
+            return base;
+          }
+          return {
+            ...base,
+            interceptionCount: counts.interceptionCount,
+            convertedCount: counts.convertedCount,
           };
         })
         .sort(

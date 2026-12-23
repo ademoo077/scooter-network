@@ -1,6 +1,7 @@
 import {
   AnomalyRecord,
   AppSettings,
+  CaPermissions,
   SocialPageRecord,
   UserRecord,
 } from '../types/anomaly';
@@ -15,6 +16,7 @@ export interface OfflineAuthSnapshot {
   user: UserRecord;
   scope: EffectiveScopePayload;
   settings: AppSettings | null;
+  caPermissions?: CaPermissions | null;
   savedAt: string;
 }
 
@@ -38,6 +40,7 @@ export function loadOfflineAuthSnapshot(): OfflineAuthSnapshot | null {
     if (
       parsed.user.role !== 'responsable_general' &&
       parsed.user.role !== 'intercepteur_reseaux' &&
+      parsed.user.role !== 'responsable_ca' &&
       !parsed.settings
     ) {
       return null;
@@ -46,6 +49,7 @@ export function loadOfflineAuthSnapshot(): OfflineAuthSnapshot | null {
       user: parsed.user,
       scope: parsed.scope,
       settings: parsed.settings ?? null,
+      caPermissions: parsed.caPermissions ?? null,
       savedAt: parsed.savedAt ?? '',
     };
   } catch {

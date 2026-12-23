@@ -91,8 +91,9 @@ interface WsAuthIdentity {
   userId: number;
   username: string;
   fullName: string;
-  role: 'admin' | 'chef_section' | 'scooter' | 'responsable_general';
+  role: 'admin' | 'chef_section' | 'scooter' | 'responsable_general' | 'responsable_ca';
   sectionId: number | null;
+  circonscriptionId?: string | null;
 }
 
 interface DashboardSocketClient {
@@ -363,7 +364,8 @@ export class TelemetryHub {
             identity.role !== 'admin' &&
             identity.role !== 'responsable_general' &&
             identity.role !== 'chef_section' &&
-            identity.role !== 'scooter'
+            identity.role !== 'scooter' &&
+            identity.role !== 'responsable_ca'
           ) {
             rejectUpgrade(socket, 403, 'Forbidden');
             return;
@@ -387,7 +389,8 @@ export class TelemetryHub {
         if (
           identity.role === 'admin' ||
           identity.role === 'responsable_general' ||
-          identity.role === 'chef_section'
+          identity.role === 'chef_section' ||
+          identity.role === 'responsable_ca'
         ) {
           this.handleDashboardConnection(ws, identity);
           return;
@@ -458,12 +461,13 @@ export class TelemetryHub {
         id: number;
         username: string;
         full_name: string;
-        role: 'admin' | 'chef_section' | 'scooter' | 'responsable_general';
+        role: 'admin' | 'chef_section' | 'scooter' | 'responsable_general' | 'responsable_ca';
         section_id: number | null;
+        circonscription_id: string | null;
         must_change_password: number;
         active: number;
       }>(
-        'SELECT id, username, full_name, role, section_id, must_change_password, active FROM users WHERE id = $1',
+        'SELECT id, username, full_name, role, section_id, circonscription_id, must_change_password, active FROM users WHERE id = $1',
         [userId]
       );
 
@@ -475,6 +479,7 @@ export class TelemetryHub {
         fullName: userRow.full_name,
         role: userRow.role,
         sectionId: userRow.section_id,
+        circonscriptionId: userRow.circonscription_id ?? null,
       };
     } catch {
       return null;
@@ -485,17 +490,21 @@ export class TelemetryHub {
     const client: DashboardSocketClient = { ws, user };
     this.dashboardClients.add(client);
 
-    void this.getFleetSnapshot(
-      user.role === 'chef_section' ? user.sectionId : null
-    ).then((snapshot) => {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'telemetry:snapshot', payload: snapshot }));
-      }
-    });
+    // responsable_ca accounts only receive CA-scoped notifications/events, never scooter fleet telemetry
+    if (user.role !== 'responsable_ca') {
+      void this.getFleetSnapshot(
+        user.role === 'chef_section' ? user.sectionId : null
+      ).then((snapshot) => {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'telemetry:snapshot', payload: snapshot }));
+        }
+      });
+    }
 
     ws.on('message', (raw) => {
       try {
         const msg = JSON.parse(raw.toString('utf8')) as { type?: string };
+        if (user.role === 'responsable_ca') return;
         if (msg.type === 'telemetry:ping') {
           void this.pingConnectedScooters(user.userId);
         } else if (msg.type === 'telemetry:request_snapshot') {
@@ -1072,6 +1081,30 @@ export class TelemetryHub {
     }
   }
 
+  disconnectUserSockets(userId: number, reason = 'Session revoked'): void {
+    const scooterSet = this.scooterSockets.get(userId);
+    if (scooterSet) {
+      for (const ws of scooterSet) {
+        try {
+          ws.close(1008, reason);
+        } catch {
+          // ignore
+        }
+      }
+      this.scooterSockets.delete(userId);
+    }
+    for (const client of Array.from(this.dashboardClients)) {
+      if (client.user.userId === userId) {
+        this.dashboardClients.delete(client);
+        try {
+          client.ws.close(1008, reason);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
   broadcastAnomalyEvent(
     action: 'created' | 'updated' | 'status' | 'validated' | 'deleted' | 'bulk_assigned',
     info: {
@@ -1079,6 +1112,8 @@ export class TelemetryHub {
       circonscription?: string;
       commune?: string;
       assignedTo?: number | null;
+      reportNature?: string | null;
+      isCaVisible?: boolean;
     }
   ): void {
     const serialized = JSON.stringify({
@@ -1093,12 +1128,20 @@ export class TelemetryHub {
       },
     });
     for (const client of this.dashboardClients) {
-      if (client.ws.readyState === WebSocket.OPEN) {
-        try {
-          client.ws.send(serialized);
-        } catch {
-          // ignore
-        }
+      if (client.ws.readyState !== WebSocket.OPEN) continue;
+      if (client.user.role === 'responsable_ca') {
+        // Never leak interceptions, incomplete signalements, or other CAs over WebSocket
+        const allowedForCa =
+          info.isCaVisible === true &&
+          info.reportNature !== 'interception' &&
+          Boolean(client.user.circonscriptionId) &&
+          info.circonscription === client.user.circonscriptionId;
+        if (!allowedForCa) continue;
+      }
+      try {
+        client.ws.send(serialized);
+      } catch {
+        // ignore
       }
     }
     for (const sockets of this.scooterSockets.values()) {

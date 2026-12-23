@@ -19,6 +19,7 @@ const TABLE_SCHEMAS: Record<string, TableSchema> = {
   users: {
     serialCol: 'id',
     defaults: {
+      circonscription_id: () => null,
       must_change_password: () => 1,
       active: () => 1,
       created_at: () => new Date(),
@@ -177,6 +178,22 @@ const TABLE_SCHEMAS: Record<string, TableSchema> = {
       role: () => 'public',
       device_type: () => 'desktop',
       created_at: () => new Date(),
+    },
+  },
+  ca_permissions: {
+    defaults: {
+      can_treat: () => null,
+      can_export: () => null,
+      can_synthesis: () => null,
+      can_social_pages: () => null,
+      can_map: () => null,
+      updated_by: () => null,
+      updated_at: () => new Date(),
+    },
+  },
+  ca_ai_summary_cache: {
+    defaults: {
+      generated_at: () => new Date(),
     },
   },
 };
