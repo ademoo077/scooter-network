@@ -646,6 +646,128 @@ html[lang='ar'] .tabular-nums:not(.font-mono-tabular) {
   transform-origin: center;
 }
 
+/* Fluid CA Space Motion Choreography (GPU transform + opacity only) */
+@keyframes ca-fade-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ca-bar-scale {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes ca-drawer-slide-ltr {
+  from {
+    opacity: 0.4;
+    transform: translate3d(28px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ca-drawer-slide-rtl {
+  from {
+    opacity: 0.4;
+    transform: translate3d(-28px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ca-backdrop-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.ca-tab-panel {
+  animation: ca-fade-up 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ca-enter {
+  animation: ca-fade-up 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ca-stagger > * {
+  animation: ca-fade-up 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.ca-stagger > *:nth-child(1) { animation-delay: 20ms; }
+.ca-stagger > *:nth-child(2) { animation-delay: 55ms; }
+.ca-stagger > *:nth-child(3) { animation-delay: 90ms; }
+.ca-stagger > *:nth-child(4) { animation-delay: 125ms; }
+.ca-stagger > *:nth-child(5) { animation-delay: 160ms; }
+.ca-stagger > *:nth-child(6) { animation-delay: 195ms; }
+.ca-stagger > *:nth-child(7) { animation-delay: 230ms; }
+.ca-stagger > *:nth-child(8) { animation-delay: 265ms; }
+.ca-stagger > *:nth-child(n+9) { animation-delay: 290ms; }
+
+.ca-bar-grow {
+  transform-origin: left center;
+  animation: ca-bar-scale 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+[dir='rtl'] .ca-bar-grow {
+  transform-origin: right center;
+}
+
+.ca-backdrop-in {
+  animation: ca-backdrop-fade 200ms ease-out both;
+}
+
+.ca-drawer-in {
+  animation: ca-drawer-slide-ltr 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+[dir='rtl'] .ca-drawer-in {
+  animation: ca-drawer-slide-rtl 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ca-card-lift {
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms ease;
+}
+
+.ca-card-lift:hover {
+  transform: translate3d(0, -2px, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ca-tab-panel,
+  .ca-enter,
+  .ca-stagger > *,
+  .ca-bar-grow,
+  .ca-backdrop-in,
+  .ca-drawer-in,
+  .ca-marker-enter,
+  .ca-alert-pulse-ring {
+    animation: none !important;
+  }
+  .ca-card-lift,
+  .ca-card-lift:hover {
+    transform: none !important;
+    transition: none !important;
+  }
+}
+
 @media print {
   :root, :root.dark {
     color-scheme: light;

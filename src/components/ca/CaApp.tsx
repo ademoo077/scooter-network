@@ -448,52 +448,56 @@ export const CaApp: React.FC<CaAppProps> = ({
         )}
 
         {loading ? (
-          <div className={`border p-12 text-center text-sm ${panelCls}`}>
+          <div className={`ca-enter rounded-2xl border p-12 text-center text-sm ${panelCls}`}>
             {lang === 'ar' ? 'جاري تحميل بيانات المقاطعة...' : 'Chargement des signalements...'}
           </div>
-        ) : activeTab === 'overview' ? (
-          <CaDashboardView
-            circonscriptionId={effectiveCircId}
-            anomalies={anomalies}
-            canTreat={perms.canTreat}
-            darkMode={darkMode}
-            lang={lang}
-            onOpenRecord={(rec) => setSelectedRecord(rec)}
-            onOpenRegistry={() => setActiveTab('registry')}
-          />
-        ) : activeTab === 'registry' ? (
-          <CaRegistryView
-            circonscriptionId={effectiveCircId}
-            anomalies={anomalies}
-            canTreat={perms.canTreat}
-            canExport={perms.canExport}
-            darkMode={darkMode}
-            lang={lang}
-            onOpenRecord={(rec) => setSelectedRecord(rec)}
-          />
-        ) : activeTab === 'map' && perms.canMap ? (
-          <CaSatelliteView
-            circonscriptionId={effectiveCircId}
-            anomalies={anomalies}
-            canTreat={perms.canTreat}
-            darkMode={darkMode}
-            lang={lang}
-            onTreatRecord={(rec) => setSelectedRecord(rec)}
-          />
-        ) : activeTab === 'synthesis' && perms.canSynthesis ? (
-          <CaSynthesisView
-            circonscriptionId={effectiveCircId}
-            anomalies={anomalies}
-            canExport={perms.canExport}
-            isPreview={isPreview}
-            darkMode={darkMode}
-            lang={lang}
-            onOpenRecord={(rec) => setSelectedRecord(rec)}
-            onOpenRegistry={() => setActiveTab('registry')}
-          />
-        ) : activeTab === 'social' && perms.canSocialPages ? (
-          <CaSocialPagesView darkMode={darkMode} lang={lang} />
-        ) : null}
+        ) : (
+          <div key={activeTab} className="ca-tab-panel">
+            {activeTab === 'overview' ? (
+              <CaDashboardView
+                circonscriptionId={effectiveCircId}
+                anomalies={anomalies}
+                canTreat={perms.canTreat}
+                darkMode={darkMode}
+                lang={lang}
+                onOpenRecord={(rec) => setSelectedRecord(rec)}
+                onOpenRegistry={() => setActiveTab('registry')}
+              />
+            ) : activeTab === 'registry' ? (
+              <CaRegistryView
+                circonscriptionId={effectiveCircId}
+                anomalies={anomalies}
+                canTreat={perms.canTreat}
+                canExport={perms.canExport}
+                darkMode={darkMode}
+                lang={lang}
+                onOpenRecord={(rec) => setSelectedRecord(rec)}
+              />
+            ) : activeTab === 'map' && perms.canMap ? (
+              <CaSatelliteView
+                circonscriptionId={effectiveCircId}
+                anomalies={anomalies}
+                canTreat={perms.canTreat}
+                darkMode={darkMode}
+                lang={lang}
+                onTreatRecord={(rec) => setSelectedRecord(rec)}
+              />
+            ) : activeTab === 'synthesis' && perms.canSynthesis ? (
+              <CaSynthesisView
+                circonscriptionId={effectiveCircId}
+                anomalies={anomalies}
+                canExport={perms.canExport}
+                isPreview={isPreview}
+                darkMode={darkMode}
+                lang={lang}
+                onOpenRecord={(rec) => setSelectedRecord(rec)}
+                onOpenRegistry={() => setActiveTab('registry')}
+              />
+            ) : activeTab === 'social' && perms.canSocialPages ? (
+              <CaSocialPagesView darkMode={darkMode} lang={lang} />
+            ) : null}
+          </div>
+        )}
       </main>
 
       {selectedRecord && (
