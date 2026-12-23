@@ -132,6 +132,11 @@ const DirectionApp = lazy(() =>
     default: m.DirectionApp,
   }))
 );
+const InterceptionApp = lazy(() =>
+  import('./components/interception/InterceptionApp').then((m) => ({
+    default: m.InterceptionApp,
+  }))
+);
 const LegalDocumentView = lazy(() =>
   import('./components/LegalDocumentView').then((m) => ({
     default: m.LegalDocumentView,
@@ -354,8 +359,13 @@ export default function App() {
   const isPrivacyRoute = pathname === '/confidentialite';
   const isTermsRoute = pathname === '/conditions';
   const isDirectionRoute = pathname === '/direction';
+  const isInterceptionRoute = pathname === '/interception';
   const isKnownPublicRoute =
-    pathname === '/' || isPrivacyRoute || isTermsRoute || isDirectionRoute;
+    pathname === '/' ||
+    isPrivacyRoute ||
+    isTermsRoute ||
+    isDirectionRoute ||
+    isInterceptionRoute;
 
   useEffect(() => {
     const isAr = lang === 'ar';
@@ -601,7 +611,13 @@ export default function App() {
   const hasAutoSelectedWeekRef = useRef(false);
 
   const refreshData = useCallback(async () => {
-    if (!user || user.role === 'responsable_general') return;
+    if (
+      !user ||
+      user.role === 'responsable_general' ||
+      user.role === 'intercepteur_reseaux'
+    ) {
+      return;
+    }
     setDataLoading(true);
     try {
       const [anomRes, pagesRes] = await Promise.all([
@@ -804,7 +820,12 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (user && !user.mustChangePassword) {
+    if (
+      user &&
+      !user.mustChangePassword &&
+      user.role !== 'responsable_general' &&
+      user.role !== 'intercepteur_reseaux'
+    ) {
       let active = true;
       void Promise.all([
         loadOfflineAnomalies(user.id),
@@ -832,6 +853,30 @@ export default function App() {
   useEffect(() => {
     if (!user) return;
     if (
+      user.role === 'intercepteur_reseaux' &&
+      !isInterceptionRoute &&
+      !isPrivacyRoute &&
+      !isTermsRoute
+    ) {
+      if (window.location.pathname !== '/interception') {
+        window.history.replaceState({}, '', '/interception');
+      }
+      setPathname('/interception');
+      return;
+    }
+    if (
+      isInterceptionRoute &&
+      user.role !== 'intercepteur_reseaux' &&
+      user.role !== 'admin'
+    ) {
+      const target = user.role === 'responsable_general' ? '/direction' : '/';
+      if (window.location.pathname !== target) {
+        window.history.replaceState({}, '', target);
+      }
+      setPathname(target);
+      return;
+    }
+    if (
       user.role === 'responsable_general' &&
       !isDirectionRoute &&
       !isPrivacyRoute &&
@@ -848,10 +893,11 @@ export default function App() {
       user.role !== 'responsable_general' &&
       user.role !== 'admin'
     ) {
-      if (window.location.pathname !== '/') {
-        window.history.replaceState({}, '', '/');
+      const target = user.role === 'intercepteur_reseaux' ? '/interception' : '/';
+      if (window.location.pathname !== target) {
+        window.history.replaceState({}, '', target);
       }
-      setPathname('/');
+      setPathname(target);
       return;
     }
     if (user.role === 'admin' && activeTab === 'chef') {
@@ -862,7 +908,14 @@ export default function App() {
     ) {
       setActiveTab('report');
     }
-  }, [user, activeTab, isDirectionRoute, isPrivacyRoute, isTermsRoute]);
+  }, [
+    user,
+    activeTab,
+    isDirectionRoute,
+    isInterceptionRoute,
+    isPrivacyRoute,
+    isTermsRoute,
+  ]);
 
   useEffect(() => {
     applyPrintPageStyle(paperFormat);
@@ -1624,6 +1677,27 @@ export default function App() {
       </div>
     </div>
   );
+
+  // Gate 3.4: Social Network Interceptor Workspace (/interception)
+  if (
+    user.role === 'intercepteur_reseaux' ||
+    (isInterceptionRoute && user.role === 'admin')
+  ) {
+    return (
+      <>
+        <Suspense fallback={routeFallback}>
+          <InterceptionApp
+            darkMode={darkMode}
+            onToggleTheme={() => setDarkMode((prev) => !prev)}
+            onExitPreview={
+              user.role === 'admin' ? () => navigatePath('/') : undefined
+            }
+          />
+        </Suspense>
+        {cookieBannerNode}
+      </>
+    );
+  }
 
   // Gate 3.5: Direction Command-Center Mobile PWA (/direction)
   if (

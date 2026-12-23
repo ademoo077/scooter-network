@@ -4,7 +4,12 @@ export type AnomalyStatus = 'untreated' | 'in_progress' | 'treated';
 
 export type AnomalyPriority = 'critique' | 'haute' | 'normale';
 
-export type UserRole = 'admin' | 'chef_section' | 'scooter' | 'responsable_general';
+export type UserRole =
+  | 'admin'
+  | 'chef_section'
+  | 'scooter'
+  | 'responsable_general'
+  | 'intercepteur_reseaux';
 
 export type ValidationStatus = 'en_attente' | 'valide' | 'rejete' | 'na';
 
@@ -142,6 +147,8 @@ export interface SocialPageRecord {
   reportedCount?: number;
   treatedCount?: number;
   untreatedCount?: number;
+  interceptionCount?: number;
+  convertedCount?: number;
   weekReportedCount?: number;
   weekTreatedCount?: number;
   weekUntreatedCount?: number;
@@ -371,6 +378,8 @@ export interface AnomalyRecord {
   validatedBy?: number | null;
   validatedByName?: string | null;
   validationComment?: string | null;
+  createdAt?: string;
+  qualifiedAt?: string | null;
   updatedAt?: string;
 }
 

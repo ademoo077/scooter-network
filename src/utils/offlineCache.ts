@@ -35,7 +35,11 @@ export function loadOfflineAuthSnapshot(): OfflineAuthSnapshot | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<OfflineAuthSnapshot>;
     if (!parsed?.user || !parsed?.scope) return null;
-    if (parsed.user.role !== 'responsable_general' && !parsed.settings) {
+    if (
+      parsed.user.role !== 'responsable_general' &&
+      parsed.user.role !== 'intercepteur_reseaux' &&
+      !parsed.settings
+    ) {
       return null;
     }
     return {

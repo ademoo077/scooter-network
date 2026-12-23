@@ -11,7 +11,7 @@ import http from 'http';
 import multer from 'multer';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createAuthMiddleware, hashPassword, isOriginAllowed } from './auth';
+import { createAuthMiddleware, hashPassword, isOriginAllowed, requireRole } from './auth';
 import { getServerConfig, validateProductionConfig } from './config';
 import { openDatabase, type AppDatabase } from './db';
 import { createAdminRouter } from './routes/adminRoutes';
@@ -462,7 +462,12 @@ export async function createApp(options: CreateAppOptions = {}) {
   const requireAuth = createAuthMiddleware(db);
   // Geocoding is proxied server-side so Nominatim receives a valid User-Agent.
   app.use('/api/geo', geoLimiter, requireAuth, createGeoRouter());
-  app.post('/api/weekly-summary', weeklySummaryLimiter, requireAuth, async (req, res) => {
+  app.post(
+    '/api/weekly-summary',
+    weeklySummaryLimiter,
+    requireAuth,
+    requireRole('admin', 'chef_section', 'scooter', 'responsable_general'),
+    async (req, res) => {
     const payload = validateSummaryPayload(req.body);
     if (!payload) {
       res.status(400).json({

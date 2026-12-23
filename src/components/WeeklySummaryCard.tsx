@@ -19,12 +19,18 @@ interface WeeklySummaryCardProps {
   metrics: WeeklyReportMetrics;
   anomaliesInPeriod: AnomalyRecord[];
   accentColor?: string;
+  readOnly?: boolean;
+  darkMode?: boolean;
+  isAr?: boolean;
 }
 
 export const WeeklySummaryCard: React.FC<WeeklySummaryCardProps> = ({
   metrics,
   anomaliesInPeriod,
   accentColor = '#1d4ed8',
+  readOnly = false,
+  darkMode = false,
+  isAr = false,
 }) => {
   const [summary, setSummary] = useState<WeeklyAiSummaryResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -109,6 +115,12 @@ export const WeeklySummaryCard: React.FC<WeeklySummaryCardProps> = ({
   }, [metrics, anomaliesInPeriod]);
 
   useEffect(() => {
+    if (readOnly) {
+      setSummary(null);
+      setErrorMsg(null);
+      setLoading(false);
+      return;
+    }
     if (metrics.total === 0) {
       setSummary(null);
       setErrorMsg(null);
@@ -164,9 +176,10 @@ export const WeeklySummaryCard: React.FC<WeeklySummaryCardProps> = ({
       });
 
     return () => controller.abort();
-  }, [cacheKey, payload, metrics.total, refreshToken]);
+  }, [cacheKey, payload, metrics.total, refreshToken, readOnly]);
 
   const handleRegenerate = () => {
+    if (readOnly) return;
     cacheRef.current.delete(cacheKey);
     setRefreshToken((n) => n + 1);
   };
@@ -177,10 +190,16 @@ export const WeeklySummaryCard: React.FC<WeeklySummaryCardProps> = ({
       initial={reduce ? false : { opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.26, delay: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
-      className="no-print ui-card mx-auto mb-5 max-w-[1120px] overflow-hidden p-0 shadow-2"
+      className={`no-print mx-auto mb-5 max-w-[1120px] overflow-hidden rounded-xl border p-0 ${
+        darkMode
+          ? 'border-slate-800 bg-[#0f2036] text-slate-100'
+          : 'ui-card shadow-2'
+      }`}
     >
       <div
-        className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3"
+        className={`flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 ${
+          darkMode ? 'border-slate-800' : 'border-line'
+        }`}
         style={{ borderTop: `3px solid ${accentColor}` }}
       >
         <div className="flex items-center gap-2.5">
@@ -195,37 +214,68 @@ export const WeeklySummaryCard: React.FC<WeeklySummaryCardProps> = ({
           </div>
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="font-display text-sm font-extrabold text-ink">
-                Synthèse narrative de la période
+              <h2
+                className={`font-display text-sm font-extrabold ${
+                  darkMode ? 'text-slate-100' : 'text-ink'
+                }`}
+              >
+                {isAr
+                  ? 'الملخص السردي للفترة'
+                  : 'Synthèse narrative de la période'}
               </h2>
-              <span className="rounded-[var(--radius-pill)] bg-canvas-soft px-2 py-0.5 text-[11px] font-semibold text-muted">
+              <span
+                className={`rounded-[var(--radius-pill)] px-2 py-0.5 text-[11px] font-semibold ${
+                  darkMode
+                    ? 'bg-[#07111f] text-slate-300'
+                    : 'bg-canvas-soft text-muted'
+                }`}
+              >
                 {metrics.weekMeta.periodLabel}
               </span>
+              {readOnly && (
+                <span
+                  className={`rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+                    darkMode
+                      ? 'border-slate-700 bg-[#07111f] text-slate-300'
+                      : 'border-line bg-canvas-soft text-muted'
+                  }`}
+                >
+                  {isAr ? 'قراءة فقط' : 'Lecture seule'}
+                </span>
+              )}
             </div>
-            <p className="text-[11px] text-muted">
-              Analyse automatisée des réussites et des points noirs persistants ({metrics.total} signalements)
+            <p className={`text-[11px] ${darkMode ? 'text-slate-400' : 'text-muted'}`}>
+              {isAr
+                ? `تحليل آلي للنتائج والنقاط السوداء (${metrics.total} بلاغ)`
+                : `Analyse automatisée des réussites et des points noirs persistants (${metrics.total} signalements)`}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleRegenerate}
-            disabled={loading || metrics.total === 0}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-surface px-2.5 text-xs font-semibold text-ink hover:bg-canvas-soft transition-colors disabled:opacity-50 cursor-pointer"
-          >
-            <RefreshCw
-              className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
-            />
-            Actualiser
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={handleRegenerate}
+              disabled={loading || metrics.total === 0}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-surface px-2.5 text-xs font-semibold text-ink hover:bg-canvas-soft transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
+              />
+              Actualiser
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setCollapsed((c) => !c)}
             aria-expanded={!collapsed}
             aria-label={collapsed ? 'Déplier le résumé' : 'Réduire le résumé'}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-control)] text-muted hover:bg-canvas-soft hover:text-primary transition-colors cursor-pointer"
+            className={`inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-control)] transition-colors cursor-pointer ${
+              darkMode
+                ? 'text-slate-400 hover:bg-slate-800 hover:text-white'
+                : 'text-muted hover:bg-canvas-soft hover:text-primary'
+            }`}
             title={collapsed ? 'Déplier le résumé' : 'Réduire le résumé'}
           >
             {collapsed ? (
@@ -239,7 +289,19 @@ export const WeeklySummaryCard: React.FC<WeeklySummaryCardProps> = ({
 
       {!collapsed && (
         <div className="p-4">
-          {metrics.total === 0 ? (
+          {readOnly ? (
+            <div
+              className={`rounded-lg border px-4 py-3 text-xs leading-relaxed ${
+                darkMode
+                  ? 'border-slate-700 bg-[#07111f] text-slate-300'
+                  : 'border-line bg-canvas-soft text-muted'
+              }`}
+            >
+              {isAr
+                ? 'لم يتم إنشاء أي ملخص سردي بالذكاء الاصطناعي لهذه الفترة من قِبل الإدارة بعد. هذا الدور للقراءة فقط ولا يمكنه إنشاء الملخص أو إعادة إنشائه أو تعديله.'
+                : "Aucune synthèse narrative IA n'a encore été générée par l'administration pour cette période. Ce rôle est en lecture seule : il ne peut ni la générer, ni la régénérer, ni la modifier."}
+            </div>
+          ) : metrics.total === 0 ? (
             <p className="text-xs text-muted">
               Aucun signalement trouvé sur cette plage de dates pour générer une analyse.
             </p>

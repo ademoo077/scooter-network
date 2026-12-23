@@ -654,6 +654,20 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 13,
+    name: '013_intercepteur_role_and_qualified_at',
+    up: async (db) => {
+      await db.exec(`
+        ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+        ALTER TABLE users ADD CONSTRAINT users_role_check
+          CHECK (role IN ('admin', 'chef_section', 'scooter', 'responsable_general', 'intercepteur_reseaux'));
+
+        ALTER TABLE anomalies
+          ADD COLUMN IF NOT EXISTS qualified_at TIMESTAMPTZ NULL;
+      `);
+    },
+  },
 ];
 
 

@@ -24,7 +24,11 @@ export async function getEffectiveScope(
   db: QueryableDb,
   user: Pick<AuthUser, 'id' | 'role' | 'sectionId'>
 ): Promise<EffectiveScope> {
-  if (user.role === 'admin' || user.role === 'responsable_general') {
+  if (
+    user.role === 'admin' ||
+    user.role === 'responsable_general' ||
+    user.role === 'intercepteur_reseaux'
+  ) {
     const allCircs = new Set<CirconscriptionId>();
     const allCommunes = new Set<string>();
     for (const c of CIRCONSCRIPTIONS) {
@@ -145,7 +149,12 @@ export function canEditAnomalyContent(
   scope: EffectiveScope,
   options?: { validationRequired?: boolean }
 ): boolean {
-  if (user.role === 'responsable_general') return false;
+  if (
+    user.role === 'responsable_general' ||
+    user.role === 'intercepteur_reseaux'
+  ) {
+    return false;
+  }
   if (user.role === 'admin') return true;
   if (!isLocationInScope(anomaly.circonscription, anomaly.commune, scope)) {
     return false;

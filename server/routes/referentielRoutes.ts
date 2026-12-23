@@ -88,12 +88,14 @@ export function createReferentielRouter(db: QueryableDb): Router {
         ),
         db.all<{
           source_page_id: string | null;
-          week_id: string | null;
+          week: string | null;
           status: string | null;
+          report_nature: string | null;
+          qualified_at: Date | string | null;
         }>(
-          `SELECT source_page_id, week_id, status
+          `SELECT source_page_id, week, status, report_nature, qualified_at
            FROM anomalies
-           WHERE source_page_id IS NOT NULL`
+           WHERE source_page_id IS NOT NULL AND deleted_at IS NULL`
         ),
       ]);
 
@@ -103,6 +105,8 @@ export function createReferentielRouter(db: QueryableDb): Router {
           reportedCount: number;
           treatedCount: number;
           untreatedCount: number;
+          interceptionCount: number;
+          convertedCount: number;
           weekReportedCount: number;
           weekTreatedCount: number;
           weekUntreatedCount: number;
@@ -117,6 +121,8 @@ export function createReferentielRouter(db: QueryableDb): Router {
             reportedCount: 0,
             treatedCount: 0,
             untreatedCount: 0,
+            interceptionCount: 0,
+            convertedCount: 0,
             weekReportedCount: 0,
             weekTreatedCount: 0,
             weekUntreatedCount: 0,
@@ -124,11 +130,16 @@ export function createReferentielRouter(db: QueryableDb): Router {
           countsByPageId.set(a.source_page_id, bucket);
         }
         const isTreated = a.status === 'treated';
+        const isInterception = a.report_nature === 'interception' && !isTreated;
+        const isConverted = Boolean(a.qualified_at);
+
         bucket.reportedCount += 1;
         if (isTreated) bucket.treatedCount += 1;
         else bucket.untreatedCount += 1;
+        if (isInterception) bucket.interceptionCount += 1;
+        if (isConverted) bucket.convertedCount += 1;
 
-        if (a.week_id === currentWeek) {
+        if (a.week === currentWeek) {
           bucket.weekReportedCount += 1;
           if (isTreated) bucket.weekTreatedCount += 1;
           else bucket.weekUntreatedCount += 1;
@@ -151,6 +162,8 @@ export function createReferentielRouter(db: QueryableDb): Router {
             reportedCount: 0,
             treatedCount: 0,
             untreatedCount: 0,
+            interceptionCount: 0,
+            convertedCount: 0,
             weekReportedCount: 0,
             weekTreatedCount: 0,
             weekUntreatedCount: 0,
@@ -183,7 +196,7 @@ export function createReferentielRouter(db: QueryableDb): Router {
   router.post(
     '/social-pages',
     requireAuth,
-    requireRole('admin', 'chef_section', 'scooter'),
+    requireRole('admin', 'chef_section', 'scooter', 'intercepteur_reseaux'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
       const user = req.authUser!;
       const scope = req.authScope!;

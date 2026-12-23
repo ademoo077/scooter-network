@@ -53,11 +53,19 @@ import {
 } from './OsMap';
 import { AuthImg } from './ui';
 
+import {
+  getInterceptionVisualState,
+  INTERCEPTION_STATE_META,
+  INTERCEPTION_STATE_ORDER,
+  type InterceptionStateKey,
+} from './interception/stateStyles';
+
 interface MarkerClusterSpot {
   key: string;
   position: { lat: number; lng: number };
   items: AnomalyRecord[];
   hasUntreated: boolean;
+  pinColor: 'red' | 'amber' | 'blue' | 'emerald' | 'teal';
   label: string;
 }
 
@@ -70,6 +78,11 @@ interface SatellitePointsNoirsViewProps {
   routePoints?: { lat: number; lng: number }[];
   focusedPoint?: { lat: number; lng: number; zoom?: number; seq: number } | null;
   embedded?: boolean;
+  readOnly?: boolean;
+  fourStateMode?: boolean;
+  darkMode?: boolean;
+  isAr?: boolean;
+  onInspectAnomaly?: (anomaly: AnomalyRecord) => void;
   onToggleStatus: (id: string) => void;
   onAssignCoordinates: (
     id: string,
@@ -97,6 +110,11 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
   routePoints,
   focusedPoint = null,
   embedded = false,
+  readOnly = false,
+  fourStateMode = false,
+  darkMode = false,
+  isAr = false,
+  onInspectAnomaly,
   onToggleStatus,
   onAssignCoordinates,
   onOpenNewWithLocation,
@@ -110,6 +128,7 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
   const [urgentOnly, setUrgentOnly] = useState(false);
   const [socialOnly, setSocialOnly] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'all' | AnomalyStatus>('untreated');
+  const [fourStateFilter, setFourStateFilter] = useState<'all' | InterceptionStateKey>('all');
   const [circFilter, setCircFilter] = useState<'all' | CirconscriptionId>('all');
   const [geoCache, setGeoCache] = useState<Record<string, CachedOsmPoint>>(() =>
     loadOsmCache()
@@ -226,45 +245,74 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
 
   const filteredAnomalies = useMemo(() => {
     return anomalies.filter((item) => {
-      if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+      if (fourStateMode) {
+        if (fourStateFilter !== 'all' && getInterceptionVisualState(item) !== fourStateFilter) {
+          return false;
+        }
+      } else {
+        if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+      }
       if (circFilter !== 'all' && item.circonscription !== circFilter) return false;
       if (urgentOnly && item.priority !== 'critique') return false;
       if (socialOnly && item.origin !== 'reseaux_sociaux') return false;
       return true;
     });
-  }, [anomalies, statusFilter, circFilter, urgentOnly, socialOnly]);
+  }, [anomalies, fourStateMode, fourStateFilter, statusFilter, circFilter, urgentOnly, socialOnly]);
 
   const getResolvedPoint = useCallback(
     (item: AnomalyRecord): { lat: number; lng: number } | null => {
       if (item.coordinates && isInAlgiers(item.coordinates)) return item.coordinates;
+      // Never invent or guess coordinates from cache in read-only 4-state mode
+      if (readOnly && fourStateMode) return null;
       const cached = geoCache[`loc:${item.location}`];
       if (cached && isInAlgiers(cached)) return { lat: cached.lat, lng: cached.lng };
       return null;
     },
-    [geoCache]
+    [geoCache, readOnly, fourStateMode]
   );
 
   const markerSpots = useMemo<MarkerClusterSpot[]>(() => {
+    const pickPinColor = (item: AnomalyRecord): 'red' | 'amber' | 'blue' | 'emerald' | 'teal' => {
+      if (!fourStateMode) return item.status !== 'treated' ? 'red' : 'teal';
+      const s = getInterceptionVisualState(item);
+      if (s === 'signalement_untreated') return 'red';
+      if (s === 'interception') return 'amber';
+      if (s === 'in_progress') return 'blue';
+      return 'emerald';
+    };
+    const priorityRank: Record<MarkerClusterSpot['pinColor'], number> = {
+      red: 4,
+      amber: 3,
+      blue: 2,
+      emerald: 1,
+      teal: 1,
+    };
+
     const grouped: Record<string, MarkerClusterSpot> = {};
     for (const item of filteredAnomalies) {
       const point = getResolvedPoint(item);
       if (!point) continue;
       const key = spotKey(point.lat, point.lng);
+      const nextColor = pickPinColor(item);
       if (!grouped[key]) {
         grouped[key] = {
           key,
           position: point,
           items: [item],
           hasUntreated: item.status !== 'treated',
+          pinColor: nextColor,
           label: item.location,
         };
       } else {
         grouped[key].items.push(item);
         if (item.status !== 'treated') grouped[key].hasUntreated = true;
+        if (priorityRank[nextColor] > priorityRank[grouped[key].pinColor]) {
+          grouped[key].pinColor = nextColor;
+        }
       }
     }
     return Object.values(grouped);
-  }, [filteredAnomalies, getResolvedPoint]);
+  }, [filteredAnomalies, getResolvedPoint, fourStateMode]);
 
   const mapMarkers = useMemo<OsMapMarker[]>(() => {
     const spots: OsMapMarker[] = markerSpots.map((spot) => ({
@@ -272,7 +320,7 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
       lat: spot.position.lat,
       lng: spot.position.lng,
       label: `${spot.label} · ${spot.items.length} signalement(s)`,
-      color: spot.hasUntreated ? 'red' : 'teal',
+      color: fourStateMode ? spot.pinColor : spot.hasUntreated ? 'red' : 'teal',
       badge: spot.items.length > 1 ? String(spot.items.length) : undefined,
     }));
     if (searchedPlace) {
@@ -329,7 +377,7 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
   const focusAnomalyOnSatellite = useCallback(
     async (item: AnomalyRecord) => {
       let point = getResolvedPoint(item);
-      if (!point) {
+      if (!point && !(readOnly && fourStateMode)) {
         setIsLocating(true);
         setLocationMessage(`Localisation de « ${item.location} »...`);
         const resolved = await resolveLocationQuery(
@@ -343,13 +391,15 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
       if (point) {
         mapRef.current?.panTo(point.lat, point.lng, 18);
         setSelectedSpotKey(spotKey(point.lat, point.lng));
+      } else if (readOnly && fourStateMode) {
+        onInspectAnomaly?.(item);
       } else {
         setLocationMessage(
           `Adresse introuvable sur OpenStreetMap. Utilisez « Ajuster GPS » pour placer ${item.reference} manuellement.`
         );
       }
     },
-    [getResolvedPoint, resolveLocationQuery]
+    [getResolvedPoint, resolveLocationQuery, readOnly, fourStateMode, onInspectAnomaly]
   );
 
   // Deep link from the registry / drilldown drawer.
@@ -461,6 +511,7 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
   // the user to click "Localiser (+6)" manually.
   const autoGeocodedRef = useRef(false);
   useEffect(() => {
+    if (readOnly) return;
     if (autoGeocodedRef.current) return;
     if (filteredAnomalies.length === 0 || isLocating) return;
     const needsGeocoding = filteredAnomalies.some((a) => !getResolvedPoint(a));
@@ -470,7 +521,7 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
       void handleLocateVisibleBatch();
     }, 1200);
     return () => window.clearTimeout(timer);
-  }, [filteredAnomalies, getResolvedPoint, isLocating, handleLocateVisibleBatch]);
+  }, [readOnly, filteredAnomalies, getResolvedPoint, isLocating, handleLocateVisibleBatch]);
 
   const handleFitAlgiers = () => {
     setPerimeterNotice(null);
@@ -525,34 +576,56 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
 
   return (
     <div className={embedded ? 'space-y-4' : 'max-w-[1280px] mx-auto space-y-4 pb-10'}>
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-[var(--radius-card)] border border-line bg-surface p-4 shadow-1">
+      <div
+        className={`flex flex-wrap items-center justify-between gap-4 rounded-[var(--radius-card)] border p-4 ${
+          darkMode
+            ? 'border-slate-800 bg-[#0f2036] text-slate-100'
+            : 'border-line bg-surface shadow-1'
+        }`}
+      >
         <div>
-          <h2 className="font-display text-lg font-bold text-ink">
-            Carte des Points Noirs · Vue satellite · {weekLabel}
+          <h2
+            className={`font-display text-lg font-bold ${
+              darkMode ? 'text-slate-100' : 'text-ink'
+            }`}
+          >
+            {isAr
+              ? `خريطة النقاط السوداء · ${weekLabel}`
+              : `Carte des Points Noirs · Vue satellite · ${weekLabel}`}
           </h2>
-          <p className="text-xs text-muted mt-0.5 tabular-nums flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 font-semibold text-emerald">
+          <p
+            className={`text-xs mt-0.5 tabular-nums flex flex-wrap items-center gap-1.5 ${
+              darkMode ? 'text-slate-400' : 'text-muted'
+            }`}
+          >
+            <span className="inline-flex items-center gap-1 font-semibold text-emerald-500">
               <ShieldCheck className="w-3.5 h-3.5" />
-              Périmètre : Wilaya d&apos;Alger (16)
+              {isAr ? 'ولاية الجزائر (16)' : "Périmètre : Wilaya d'Alger (16)"}
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              {CIRCONSCRIPTIONS.length} circonscriptions / {totalCommunesCount} communes
+              {CIRCONSCRIPTIONS.length} {isAr ? 'مقاطعات' : 'circonscriptions'} /{' '}
+              {totalCommunesCount} {isAr ? 'بلدية' : 'communes'}
             </span>
             <span aria-hidden="true">·</span>
-            <span>
-              {geolocatedCount} sur {filteredAnomalies.length} anomalies sur carte
+            <span className="font-mono">
+              {geolocatedCount} / {filteredAnomalies.length}{' '}
+              {isAr ? 'بإحداثيات GPS' : 'localisées sur carte'}
             </span>
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-1 p-1 bg-canvas-soft rounded-lg border border-line">
+          <div
+            className={`inline-flex items-center gap-1 p-1 rounded-lg border ${
+              darkMode ? 'bg-[#07111f] border-slate-700' : 'bg-canvas-soft border-line'
+            }`}
+          >
             {(
               [
-                { id: 'plan', label: 'Plan' },
-                { id: 'hybrid', label: 'Hybride' },
-                { id: 'satellite', label: 'Satellite' },
+                { id: 'plan', label: isAr ? 'خريطة' : 'Plan' },
+                { id: 'hybrid', label: isAr ? 'هجين' : 'Hybride' },
+                { id: 'satellite', label: isAr ? 'قمر صناعي' : 'Satellite' },
               ] as const
             ).map((option) => (
               <button
@@ -561,8 +634,12 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
                 onClick={() => setTileLayer(option.id)}
                 className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                   tileLayer === option.id
-                    ? 'bg-surface text-ink shadow-sm'
-                    : 'text-muted hover:text-ink'
+                    ? darkMode
+                      ? 'bg-[#0f2036] text-white'
+                      : 'bg-surface text-ink shadow-sm'
+                    : darkMode
+                      ? 'text-slate-400 hover:text-white'
+                      : 'text-muted hover:text-ink'
                 }`}
               >
                 <Layers className="w-3.5 h-3.5" />
@@ -576,37 +653,45 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
             onClick={() => setShowHeatmap((v) => !v)}
             className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
               showHeatmap
-                ? 'bg-amber border-amber text-white'
-                : 'bg-surface border-line text-ink hover:bg-canvas-soft'
+                ? 'bg-amber-600 border-amber-600 text-white'
+                : darkMode
+                  ? 'bg-[#07111f] border-slate-700 text-slate-200 hover:bg-slate-800'
+                  : 'bg-surface border-line text-ink hover:bg-canvas-soft'
             }`}
           >
             <Flame className="w-3.5 h-3.5" />
-            <span>Zones chaudes</span>
+            <span>{isAr ? 'مناطق ساخنة' : 'Zones chaudes'}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setRepositionTargetId(null);
-              setPickMode((mode) => (mode === 'create' ? 'none' : 'create'));
-            }}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
-              pickMode === 'create'
-                ? 'bg-ruby border-ruby text-white'
-                : 'bg-surface border-line text-ink hover:bg-canvas-soft'
-            }`}
-          >
-            <Crosshair className="w-3.5 h-3.5" />
-            {pickMode === 'create' ? 'Cliquez sur la carte...' : 'Pointer un point noir'}
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={() => {
+                setRepositionTargetId(null);
+                setPickMode((mode) => (mode === 'create' ? 'none' : 'create'));
+              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                pickMode === 'create'
+                  ? 'bg-ruby border-ruby text-white'
+                  : 'bg-surface border-line text-ink hover:bg-canvas-soft'
+              }`}
+            >
+              <Crosshair className="w-3.5 h-3.5" />
+              {pickMode === 'create' ? 'Cliquez sur la carte...' : 'Pointer un point noir'}
+            </button>
+          )}
 
           <button
             type="button"
             onClick={handleFitAlgiers}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-ink bg-surface border border-line hover:bg-canvas-soft rounded-lg cursor-pointer"
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border rounded-lg cursor-pointer ${
+              darkMode
+                ? 'text-slate-200 bg-[#07111f] border-slate-700 hover:bg-slate-800'
+                : 'text-ink bg-surface border-line hover:bg-canvas-soft'
+            }`}
           >
             <LocateFixed className="w-3.5 h-3.5" />
-            Vue Wilaya d&apos;Alger
+            {isAr ? 'عرض الولاية' : "Vue Wilaya d'Alger"}
           </button>
         </div>
       </div>
@@ -617,11 +702,13 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
         }`}
       >
         <aside
-          className={`ui-glass flex flex-col overflow-hidden rounded-[var(--radius-card)] shadow-2 ${
-            embedded ? 'h-[560px]' : 'h-[620px]'
-          }`}
+          className={`flex flex-col overflow-hidden rounded-[var(--radius-card)] border ${
+            darkMode
+              ? 'border-slate-800 bg-[#0f2036] text-slate-100'
+              : 'ui-glass shadow-2'
+          } ${embedded ? 'h-[560px]' : 'h-[620px]'}`}
         >
-          <div className="p-3.5 border-b border-line space-y-2.5">
+          <div className={`p-3.5 border-b space-y-2.5 ${darkMode ? 'border-slate-800' : 'border-line'}`}>
             <div className="relative">
               <Search className="w-4 h-4 text-muted absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -656,7 +743,7 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
               )}
             </div>
 
-            {searchedPlace && (
+            {searchedPlace && !readOnly && (
               <div className="bg-emerald/10 border border-emerald/25 rounded-lg p-2.5 flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-ink truncate">
@@ -688,28 +775,72 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
               </div>
             )}
 
-            <div className="flex items-center gap-1 p-1 bg-canvas-soft rounded-lg border border-line">
-              {(
-                [
-                  { id: 'untreated', label: 'Points noirs' },
-                  { id: 'all', label: 'Tous' },
-                  { id: 'treated', label: 'Traités' },
-                ] as const
-              ).map((tab) => (
+            {fourStateMode ? (
+              <div className="flex flex-wrap items-center gap-1">
                 <button
-                  key={tab.id}
                   type="button"
-                  onClick={() => setStatusFilter(tab.id)}
-                  className={`flex-1 px-2 py-1.5 text-[11px] font-medium rounded-md cursor-pointer ${
-                    statusFilter === tab.id
-                      ? 'bg-surface text-ink shadow-sm'
-                      : 'text-muted hover:text-ink'
+                  onClick={() => setFourStateFilter('all')}
+                  className={`px-2 py-1 text-[10px] font-semibold rounded-md border cursor-pointer ${
+                    fourStateFilter === 'all'
+                      ? darkMode
+                        ? 'bg-slate-700 border-slate-500 text-white'
+                        : 'bg-ink border-ink text-white'
+                      : darkMode
+                        ? 'bg-[#07111f] border-slate-700 text-slate-300'
+                        : 'bg-canvas-soft border-line text-muted'
                   }`}
                 >
-                  {tab.label}
+                  {isAr ? 'الكل' : 'Tous'}
                 </button>
-              ))}
-            </div>
+                {INTERCEPTION_STATE_ORDER.map((k) => {
+                  const meta = INTERCEPTION_STATE_META[k];
+                  const Icon = meta.Icon;
+                  const active = fourStateFilter === k;
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setFourStateFilter(k)}
+                      className={`inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold rounded-md border cursor-pointer ${
+                        active
+                          ? darkMode
+                            ? meta.activeChipDark
+                            : meta.activeChipLight
+                          : darkMode
+                            ? 'bg-[#07111f] border-slate-700 text-slate-300'
+                            : 'bg-canvas-soft border-line text-muted'
+                      }`}
+                    >
+                      <Icon className="w-3 h-3 shrink-0" />
+                      <span>{isAr ? meta.shortAr : meta.shortFr}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="flex items-center gap-1 p-1 bg-canvas-soft rounded-lg border border-line">
+                {(
+                  [
+                    { id: 'untreated', label: 'Points noirs' },
+                    { id: 'all', label: 'Tous' },
+                    { id: 'treated', label: 'Traités' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setStatusFilter(tab.id)}
+                    className={`flex-1 px-2 py-1.5 text-[11px] font-medium rounded-md cursor-pointer ${
+                      statusFilter === tab.id
+                        ? 'bg-surface text-ink shadow-sm'
+                        : 'text-muted hover:text-ink'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-1.5">
               <button
@@ -758,14 +889,16 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
                   </option>
                 ))}
               </select>
-              <button
-                type="button"
-                disabled={isLocating}
-                onClick={() => void handleLocateVisibleBatch()}
-                className="px-2.5 py-1.5 text-[11px] font-semibold text-emerald bg-emerald/10 hover:bg-emerald/15 border border-emerald/25 rounded-lg cursor-pointer disabled:opacity-50"
-              >
-                {isLocating ? 'Localisation...' : 'Localiser (+6)'}
-              </button>
+              {!readOnly && (
+                <button
+                  type="button"
+                  disabled={isLocating}
+                  onClick={() => void handleLocateVisibleBatch()}
+                  className="px-2.5 py-1.5 text-[11px] font-semibold text-emerald bg-emerald/10 hover:bg-emerald/15 border border-emerald/25 rounded-lg cursor-pointer disabled:opacity-50"
+                >
+                  {isLocating ? 'Localisation...' : 'Localiser (+6)'}
+                </button>
+              )}
             </div>
 
             {locationMessage && (
@@ -781,7 +914,7 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
                 <p className="text-xs font-medium text-ink">
                   Aucune anomalie enregistrée pour ce filtre.
                 </p>
-                {circFilter !== 'all' && (
+                {circFilter !== 'all' && !readOnly && (
                   <button
                     type="button"
                     onClick={() => onOpenNewWithLocation({ circonscription: circFilter })}
@@ -797,23 +930,38 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
                 const point = getResolvedPoint(item);
                 const typeMeta = typeById[item.type];
                 const isTreated = item.status === 'treated';
+                const visualState = getInterceptionVisualState(item);
+                const stateMeta = INTERCEPTION_STATE_META[visualState];
+                const StateIcon = stateMeta.Icon;
                 const key = point ? spotKey(point.lat, point.lng) : null;
                 const isActive = key !== null && key === selectedSpotKey;
                 return (
                   <div
                     key={item.id}
                     className={`p-3 transition-colors ${
-                      isActive ? 'bg-emerald/10' : 'hover:bg-canvas-soft/60'
+                      fourStateMode
+                        ? darkMode
+                          ? stateMeta.borderStartDark
+                          : stateMeta.borderStartLight
+                        : 'border-s-[3px] border-s-transparent'
+                    } ${
+                      isActive
+                        ? darkMode
+                          ? 'bg-slate-800/70'
+                          : 'bg-emerald/10'
+                        : darkMode
+                          ? 'hover:bg-slate-800/40'
+                          : 'hover:bg-canvas-soft/60'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <button
                         type="button"
                         onClick={() => void focusAnomalyOnSatellite(item)}
-                        className="text-left min-w-0 flex-1 cursor-pointer"
+                        className="text-start min-w-0 flex-1 cursor-pointer"
                       >
-                        <div className="flex items-center gap-1.5 text-[11px] text-muted">
-                          <span className="font-mono-tabular font-semibold text-ink">
+                        <div className={`flex items-center gap-1.5 text-[11px] ${darkMode ? 'text-slate-400' : 'text-muted'}`}>
+                          <span className={`font-mono-tabular font-semibold ${darkMode ? 'text-slate-100' : 'text-ink'}`}>
                             {item.reference}
                           </span>
                           <span aria-hidden="true">·</span>
@@ -821,17 +969,17 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
                             dir={item.epic === 'COMMUNES' ? 'rtl' : undefined}
                             className={`${
                               item.epic === 'COMMUNES' ? 'font-arabic' : 'font-mono-tabular'
-                            } font-semibold text-emerald`}
+                            } font-semibold text-emerald-500`}
                           >
                             {getEpicDisplayCode(item.epic)}
                           </span>
                           <span aria-hidden="true">·</span>
                           <span className="truncate">{circById[item.circonscription]}</span>
                         </div>
-                        <div className="text-xs font-semibold text-ink mt-0.5">
+                        <div className={`text-xs font-semibold mt-0.5 ${darkMode ? 'text-slate-100' : 'text-ink'}`}>
                           {item.location}
                         </div>
-                        <div className="text-[11px] text-muted mt-0.5 flex items-center gap-1.5">
+                        <div className={`text-[11px] mt-0.5 flex flex-wrap items-center gap-1.5 ${darkMode ? 'text-slate-400' : 'text-muted'}`}>
                           <span className="truncate">
                             {item.domaineAr
                               ? `${item.domaineAr}${item.subTypeAr ? ` · ${item.subTypeAr}` : ''}`
@@ -840,16 +988,20 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
                           {point ? (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span className="font-mono-tabular text-emerald">
+                              <span className="font-mono-tabular text-emerald-500">
                                 {point.lat.toFixed(4)}, {point.lng.toFixed(4)}
                               </span>
                             </>
+                          ) : readOnly && fourStateMode ? (
+                            <span className="text-amber-500 font-medium">
+                              · {isAr ? 'بدون GPS' : 'Sans GPS'}
+                            </span>
                           ) : (
                             <span className="text-muted/70">· Cliquer pour localiser</span>
                           )}
                         </div>
                         {isTreated && item.treatedByName && (
-                          <div className="text-[11px] font-medium text-emerald mt-0.5">
+                          <div className="text-[11px] font-medium text-emerald-500 mt-0.5">
                             {t('treatedBy')} : {item.treatedByName} ·{' '}
                             {formatTreatmentRole(item.treatedByRole, t)} ·{' '}
                             {formatTreatmentDateTime(
@@ -861,41 +1013,60 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
                       </button>
 
                       <div className="flex flex-col items-end gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => onToggleStatus(item.id)}
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer ${
-                            isTreated
-                              ? 'bg-emerald/10 border-emerald/25 text-emerald'
-                              : 'bg-ruby/10 border-ruby/25 text-ruby'
-                          }`}
-                        >
-                          {isTreated ? (
-                            <>
-                              <CheckCircle2 className="w-3 h-3" />
-                              Traité
-                            </>
-                          ) : (
-                            <>
-                              <Clock className="w-3 h-3" />
-                              Point noir
-                            </>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRepositionTargetId(item.id);
-                            setPickMode('reposition');
-                          }}
-                          className="inline-flex items-center gap-1 text-[10px] font-medium text-muted hover:text-emerald cursor-pointer"
-                          title="Placer la position exacte sur la carte OpenStreetMap"
-                        >
-                          <MapPin className="w-3 h-3" />
-                          {repositionTargetId === item.id && pickMode === 'reposition'
-                            ? 'Cliquer carte...'
-                            : 'Ajuster GPS'}
-                        </button>
+                        {readOnly ? (
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold border ${
+                              fourStateMode
+                                ? darkMode
+                                  ? stateMeta.badgeDark
+                                  : stateMeta.badgeLight
+                                : isTreated
+                                  ? 'bg-emerald/10 border-emerald/25 text-emerald'
+                                  : 'bg-ruby/10 border-ruby/25 text-ruby'
+                            }`}
+                          >
+                            <StateIcon className="w-3 h-3" />
+                            <span>{fourStateMode ? (isAr ? stateMeta.shortAr : stateMeta.shortFr) : isTreated ? 'Traité' : 'Point noir'}</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onToggleStatus(item.id)}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer ${
+                              isTreated
+                                ? 'bg-emerald/10 border-emerald/25 text-emerald'
+                                : 'bg-ruby/10 border-ruby/25 text-ruby'
+                            }`}
+                          >
+                            {isTreated ? (
+                              <>
+                                <CheckCircle2 className="w-3 h-3" />
+                                Traité
+                              </>
+                            ) : (
+                              <>
+                                <Clock className="w-3 h-3" />
+                                Point noir
+                              </>
+                            )}
+                          </button>
+                        )}
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRepositionTargetId(item.id);
+                              setPickMode('reposition');
+                            }}
+                            className="inline-flex items-center gap-1 text-[10px] font-medium text-muted hover:text-emerald cursor-pointer"
+                            title="Placer la position exacte sur la carte OpenStreetMap"
+                          >
+                            <MapPin className="w-3 h-3" />
+                            {repositionTargetId === item.id && pickMode === 'reposition'
+                              ? 'Cliquer carte...'
+                              : 'Ajuster GPS'}
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1048,29 +1219,41 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
                 </div>
 
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onToggleStatus(item.id)}
-                    className={`inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded-lg px-2.5 text-[11px] font-bold text-white cursor-pointer ${
-                      isTreated
-                        ? 'bg-slate-700 hover:bg-slate-800'
-                        : 'bg-emerald hover:brightness-110'
-                    }`}
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    <span>{isTreated ? 'Rouvrir' : 'Marquer traité'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRepositionTargetId(item.id);
-                      setPickMode('reposition');
-                    }}
-                    className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-line bg-canvas-soft px-2.5 text-[11px] font-semibold text-ink hover:bg-surface cursor-pointer"
-                  >
-                    <MapPin className="h-3 w-3" />
-                    <span>GPS</span>
-                  </button>
+                  {readOnly ? (
+                    <button
+                      type="button"
+                      onClick={() => onInspectAnomaly?.(item)}
+                      className="inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded-lg bg-amber-600 hover:bg-amber-700 px-2.5 text-[11px] font-bold text-white cursor-pointer"
+                    >
+                      <span>{isAr ? 'عرض التفاصيل' : 'Voir le détail'}</span>
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onToggleStatus(item.id)}
+                        className={`inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded-lg px-2.5 text-[11px] font-bold text-white cursor-pointer ${
+                          isTreated
+                            ? 'bg-slate-700 hover:bg-slate-800'
+                            : 'bg-emerald hover:brightness-110'
+                        }`}
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>{isTreated ? 'Rouvrir' : 'Marquer traité'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRepositionTargetId(item.id);
+                          setPickMode('reposition');
+                        }}
+                        className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-line bg-canvas-soft px-2.5 text-[11px] font-semibold text-ink hover:bg-surface cursor-pointer"
+                      >
+                        <MapPin className="h-3 w-3" />
+                        <span>GPS</span>
+                      </button>
+                    </>
+                  )}
                   <a
                     href={buildDirectionsUrl({
                       destination: {
@@ -1090,19 +1273,48 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
             );
           })()}
 
-          <div className="absolute bottom-3 start-3 z-10 flex flex-wrap items-center gap-3.5 rounded-[var(--radius-control)] border border-line bg-surface/90 px-3 py-2 text-[11px] text-ink shadow-3 backdrop-blur-md">
-            <span className="inline-flex items-center gap-1.5 font-medium">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#e11d48]" />
-              Point noir non traité
-            </span>
-            <span className="inline-flex items-center gap-1.5 font-medium">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#0d9488]" />
-              Traité / Résolu
-            </span>
-            <span className="inline-flex items-center gap-1.5 font-medium">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#1d4ed8]" />
-              {extraMarkers.length > 0 ? 'Scooter GPS / Lieu' : 'Lieu recherché'}
-            </span>
+          <div
+            className={`absolute bottom-3 start-3 z-10 flex flex-wrap items-center gap-3.5 rounded-[var(--radius-control)] border px-3 py-2 text-[11px] shadow-3 backdrop-blur-md ${
+              darkMode
+                ? 'border-slate-700 bg-[#0f2036]/95 text-slate-100'
+                : 'border-line bg-surface/90 text-ink'
+            }`}
+          >
+            {fourStateMode ? (
+              <>
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#059669]" />
+                  {isAr ? 'معالج' : 'Traité'}
+                </span>
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#e11d48]" />
+                  {isAr ? 'بلاغ غير معالج' : 'Signalement non traité'}
+                </span>
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#d97706]" />
+                  {isAr ? 'اعتراض' : 'Interception'}
+                </span>
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#1d4ed8]" />
+                  {isAr ? 'قيد المعالجة' : 'En cours'}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#e11d48]" />
+                  Point noir non traité
+                </span>
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#0d9488]" />
+                  Traité / Résolu
+                </span>
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#1d4ed8]" />
+                  {extraMarkers.length > 0 ? 'Scooter GPS / Lieu' : 'Lieu recherché'}
+                </span>
+              </>
+            )}
           </div>
         </div>
       </div>
