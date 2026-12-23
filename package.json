@@ -12,7 +12,7 @@
     "lint": "tsc --noEmit",
     "seed": "tsx server/seed.ts",
     "backup": "tsx server/backup.ts",
-    "test": "vitest run server/__tests__"
+    "test": "vitest run server/__tests__ src"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

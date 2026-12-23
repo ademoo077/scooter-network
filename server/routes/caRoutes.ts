@@ -9,6 +9,7 @@ import {
 import {
   filterRowsForUserRole,
   hasCaPermission,
+  isSingleAnomalyVisibleToCa,
   isValidCirconscriptionId,
 } from '../caScope';
 import { asyncHandler, type QueryableDb } from '../db';
@@ -147,7 +148,7 @@ export function createCaRouter(db: QueryableDb): Router {
         return;
       }
 
-      if (!(await hasCaPermission(db, user, 'canSynthesis'))) {
+      if (!(await hasCaPermission(db, user, 'canAiSynthesis'))) {
         res.status(403).json({
           code: 'FEATURE_DISABLED',
           error:
@@ -453,6 +454,90 @@ export function createCaRouter(db: QueryableDb): Router {
           error: formatted.message,
         });
       }
+    })
+  );
+
+  // Scoped anomaly audit/event timeline for responsable_ca (strictly filtered & safe)
+  router.get(
+    '/anomalies/:id/history',
+    requireAuth,
+    requireRole('responsable_ca'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const user = req.authUser!;
+      const scope = req.authScope!;
+
+      if (!(await hasCaPermission(db, user, 'canViewHistory'))) {
+        res.status(403).json({
+          code: 'FEATURE_DISABLED',
+          error:
+            "La consultation de l'historique est désactivée pour cette Circonscription Administrative.",
+        });
+        return;
+      }
+
+      const anomalyId = String(req.params.id || '').trim();
+      if (!anomalyId) {
+        res.status(400).json({ code: 'INVALID_ID', error: 'Identifiant invalide.' });
+        return;
+      }
+
+      const row = await db.get<AnomalySummaryRow>(
+        `SELECT * FROM anomalies WHERE id = $1 AND deleted_at IS NULL`,
+        [anomalyId]
+      );
+      if (!row || !(await isSingleAnomalyVisibleToCa(db, row, scope))) {
+        res.status(404).json({ code: 'NOT_FOUND', error: 'Signalement introuvable.' });
+        return;
+      }
+
+      const events = await db.all<{
+        id: number;
+        event: string;
+        from_value: string | null;
+        to_value: string | null;
+        comment: string | null;
+        created_at: Date | string;
+        user_id: number | null;
+      }>(
+        `SELECT id, event, from_value, to_value, comment, created_at, user_id
+         FROM anomaly_events
+         WHERE anomaly_id = $1
+         ORDER BY created_at DESC
+         LIMIT 60`,
+        [anomalyId]
+      );
+
+      const userIds = Array.from(
+        new Set(
+          events
+            .map((e) => e.user_id)
+            .filter((id): id is number => typeof id === 'number' && Number.isFinite(id))
+        )
+      );
+
+      const actors = userIds.length
+        ? await db.all<{ id: number; full_name: string; role: string }>(
+            `SELECT id, full_name, role FROM users WHERE id = ANY($1::int[])`,
+            [userIds]
+          )
+        : [];
+      const actorMap = new Map(actors.map((a) => [a.id, a]));
+
+      const timeline = events.map((ev) => {
+        const actor = ev.user_id ? actorMap.get(ev.user_id) : undefined;
+        return {
+          id: ev.id,
+          eventType: sanitizeText(ev.event, 48),
+          fromStatus: ev.from_value ? sanitizeText(ev.from_value, 64) : null,
+          toStatus: ev.to_value ? sanitizeText(ev.to_value, 64) : null,
+          note: ev.comment ? sanitizeText(ev.comment, 260) : null,
+          actorName: actor?.full_name ? sanitizeText(actor.full_name, 80) : 'Système',
+          actorRole: actor?.role ? sanitizeText(actor.role, 32) : 'system',
+          createdAt: new Date(ev.created_at).toISOString(),
+        };
+      });
+
+      res.json({ anomalyId, timeline });
     })
   );
 

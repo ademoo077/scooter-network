@@ -25,15 +25,17 @@ import type {
 } from '../../types/anomaly';
 import { parseFrDateToIso, resolveRecordDomainMeta } from '../../utils/aggregateReport';
 import { AuthImg } from '../ui';
+import { DirectionProgressRing } from '../direction/DirectionProgressRing';
 
 interface CaDashboardViewProps {
   circonscriptionId: CirconscriptionId;
   anomalies: AnomalyRecord[];
   canTreat: boolean;
+  canRegistry?: boolean;
   darkMode: boolean;
   lang: 'fr' | 'ar';
   onOpenRecord: (record: AnomalyRecord) => void;
-  onOpenRegistry: (commune?: string) => void;
+  onOpenRegistry: (commune?: string, status?: AnomalyStatus | 'all') => void;
 }
 
 interface DrilldownState {
@@ -85,6 +87,7 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
   circonscriptionId,
   anomalies,
   canTreat,
+  canRegistry = true,
   darkMode,
   lang,
   onOpenRecord,
@@ -101,7 +104,9 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
   const [periodPreset, setPeriodPreset] = useState<PeriodPreset>('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
-  const [filtersExpanded, setFiltersExpanded] = useState(true);
+  const [filtersExpanded, setFiltersExpanded] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+  );
 
   // Section display toggles
   const [showAllEpics, setShowAllEpics] = useState(true);
@@ -453,6 +458,65 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
   const mutedCls = darkMode ? 'text-slate-400' : 'text-[#5b6b82]';
   const hoverRowCls = darkMode ? 'hover:bg-white/[0.03]' : 'hover:bg-slate-50';
 
+  // Executive Direction-style quick indicators (Aujourd'hui, En retard >= 7j, Critiques, Délai moyen)
+  const executiveInsights = useMemo(() => {
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const todayItems: AnomalyRecord[] = [];
+    const overdueItems: AnomalyRecord[] = [];
+    const criticalOpenItems: AnomalyRecord[] = [];
+    let totalDelayHours = 0;
+    let delayCount = 0;
+
+    for (const a of filteredAnomalies) {
+      const iso = parseFrDateToIso(a.reportedAt);
+      if (iso === todayIso) {
+        todayItems.push(a);
+      }
+      if (a.status !== 'treated' && a.priority === 'critique') {
+        criticalOpenItems.push(a);
+      }
+      if (a.status !== 'treated' && iso) {
+        const ts = new Date(`${iso}T00:00:00Z`).getTime();
+        if (Number.isFinite(ts)) {
+          const ageDays = (Date.now() - ts) / 86_400_000;
+          if (ageDays >= 7) overdueItems.push(a);
+        }
+      }
+      if (a.status === 'treated' && a.resolvedAt && iso) {
+        const resolvedIso = parseFrDateToIso(a.resolvedAt);
+        if (resolvedIso) {
+          const s = new Date(`${iso}T00:00:00Z`).getTime();
+          const e = new Date(`${resolvedIso}T00:00:00Z`).getTime();
+          if (Number.isFinite(s) && Number.isFinite(e) && e >= s) {
+            totalDelayHours += (e - s) / 3_600_000;
+            delayCount += 1;
+          }
+        }
+      }
+    }
+
+    const avgDelayDays =
+      delayCount > 0 ? Math.round((totalDelayHours / delayCount / 24) * 10) / 10 : null;
+
+    const priorityCommune =
+      [...communeRows]
+        .filter((c) => c.untreated + c.inProgress > 0)
+        .sort(
+          (a, b) =>
+            b.untreated + b.inProgress - (a.untreated + a.inProgress) ||
+            a.rate - b.rate
+        )[0] ?? null;
+
+    return {
+      todayItems,
+      overdueItems,
+      criticalOpenItems,
+      avgDelayDays,
+      priorityCommune,
+    };
+  }, [filteredAnomalies, communeRows]);
+
   const openDrilldown = (title: string, items: AnomalyRecord[]) => {
     const treated = items.filter((a) => a.status === 'treated').length;
     setDrilldown({
@@ -462,40 +526,447 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
     });
   };
 
+  const totalSafe = kpis.total;
+  const pctTreated = totalSafe > 0 ? (kpis.treated / totalSafe) * 100 : 0;
+  const pctInProgress = totalSafe > 0 ? (kpis.inProgress / totalSafe) * 100 : 0;
+  const pctUntreated = totalSafe > 0 ? (kpis.untreated / totalSafe) * 100 : 0;
+
   return (
-    <div className="space-y-6">
-      {/* 0. Fluid Unified Filter Bar */}
-      <section className={`ca-enter overflow-hidden rounded-2xl border backdrop-blur-sm ${panelCls}`}>
-        <div className={`flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 ${filtersExpanded ? `border-b ${dividerCls}` : ''}`}>
-          <div className="flex flex-wrap items-center gap-2.5">
+    <div className="space-y-5">
+      {/* Unified Overlapping Executive Cockpit (single elevated surface, zero nested boxes) */}
+      <section
+        className={`ca-enter relative z-20 -mt-12 overflow-hidden rounded-2xl border sm:-mt-14 lg:-mt-16 ${
+          darkMode
+            ? 'border-slate-700/80 bg-[#0d1d31] text-slate-100 shadow-[0_22px_54px_-18px_rgba(0,0,0,0.68)]'
+            : 'border-[#dce4f0] bg-white text-[#0b1b33] shadow-[0_20px_50px_-20px_rgba(11,58,143,0.18)]'
+        }`}
+      >
+        {/* Upper Tier: Progress Ring + Headline | 4 Interactive Primary KPI Columns */}
+        <div className="grid grid-cols-1 lg:grid-cols-12">
+          {/* Left 5 cols: Ring + Pilotage CA headline */}
+          <div
+            className={`flex items-center gap-4 border-b px-5 py-5 sm:gap-5 sm:px-6 sm:py-6 lg:col-span-5 lg:border-e lg:border-b-0 ${dividerCls}`}
+          >
+            <DirectionProgressRing
+              percent={kpis.rate}
+              size={96}
+              strokeWidth={8.5}
+              isDark={darkMode}
+              onDarkSurface={darkMode}
+              label={isAr ? 'نسبة المعالجة' : 'Taux traité'}
+              sublabel={isAr ? 'معالج' : 'traité'}
+            />
+            <div className="min-w-0 flex-1">
+              <p className={`text-[11px] font-bold tracking-[0.1em] uppercase ${mutedCls}`}>
+                {isAr ? 'لوحة متابعة المسؤول' : 'Pilotage CA'}
+              </p>
+              <div className="mt-1 flex items-baseline gap-1.5">
+                <span className="font-display text-3xl font-extrabold leading-none tracking-tight tabular-nums sm:text-[2rem]">
+                  {kpis.treated}
+                </span>
+                <span className={`font-display text-base font-semibold tabular-nums ${mutedCls}`}>
+                  / {kpis.total}
+                </span>
+              </div>
+              <p className={`mt-1.5 text-xs ${mutedCls}`}>
+                {kpis.total === 0
+                  ? isAr
+                    ? 'لا توجد تبليغات مسجلة حالياً في هذا النطاق'
+                    : 'Aucun signalement enregistré sur ce périmètre'
+                  : isAr
+                    ? `${kpis.untreated} متبقٍ · ${kpis.inProgress} قيد المعالجة`
+                    : `${kpis.untreated} non traité(s) · ${kpis.inProgress} en cours`}
+              </p>
+              {executiveInsights.avgDelayDays !== null && (
+                <p className={`mt-1 text-[11px] font-medium ${mutedCls}`}>
+                  {isAr ? 'متوسط المدة:' : 'Délai moyen :'}{' '}
+                  <span className="font-display font-bold tabular-nums">
+                    {executiveInsights.avgDelayDays}
+                    {isAr ? ' ي' : ' j'}
+                  </span>
+                </p>
+              )}
+              {canRegistry && kpis.untreated > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onOpenRegistry(undefined, 'untreated')}
+                  className={`mt-3 inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition-colors ${
+                    darkMode
+                      ? 'bg-sky-600 text-white hover:bg-sky-500'
+                      : 'bg-[#0b3a8f] text-white hover:bg-[#0d48b0]'
+                  }`}
+                >
+                  <span>{isAr ? 'معالجة المتبقي' : 'Ouvrir les non traités'}</span>
+                  <ArrowRight className={`h-3.5 w-3.5 ${isAr ? 'rotate-180' : ''}`} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Right 7 cols: 4 Clean Hairline-Divided Primary Status Readouts */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:col-span-7">
+            {(
+              [
+                {
+                  id: 'all' as const,
+                  label: isAr ? 'الإجمالي' : 'Signalements',
+                  value: kpis.total,
+                  sub: isAr ? 'عرض الكل' : 'Total filtré',
+                  dot: darkMode ? 'bg-slate-400' : 'bg-[#0b3a8f]',
+                  valueCls: darkMode ? 'text-white' : 'text-[#0b1b33]',
+                  activeRing: darkMode
+                    ? 'bg-sky-500/[0.07]'
+                    : 'bg-[#eef4fc]/70',
+                },
+                {
+                  id: 'untreated' as const,
+                  label: isAr ? 'غير معالج' : 'Non traités',
+                  value: kpis.untreated,
+                  sub: totalSafe > 0 ? `${Math.round(pctUntreated)}%` : '—',
+                  dot: 'bg-rose-500',
+                  valueCls:
+                    kpis.untreated > 0
+                      ? darkMode
+                        ? 'text-rose-300'
+                        : 'text-rose-600'
+                      : darkMode
+                        ? 'text-slate-300'
+                        : 'text-[#0b1b33]',
+                  activeRing: darkMode
+                    ? 'bg-rose-500/12'
+                    : 'bg-rose-50/80',
+                },
+                {
+                  id: 'in_progress' as const,
+                  label: isAr ? 'قيد المعالجة' : 'En cours',
+                  value: kpis.inProgress,
+                  sub: totalSafe > 0 ? `${Math.round(pctInProgress)}%` : '—',
+                  dot: 'bg-sky-500',
+                  valueCls:
+                    kpis.inProgress > 0
+                      ? darkMode
+                        ? 'text-sky-300'
+                        : 'text-sky-700'
+                      : darkMode
+                        ? 'text-slate-300'
+                        : 'text-[#0b1b33]',
+                  activeRing: darkMode
+                    ? 'bg-sky-500/12'
+                    : 'bg-sky-50/80',
+                },
+                {
+                  id: 'treated' as const,
+                  label: isAr ? 'تمت المعالجة' : 'Traités',
+                  value: kpis.treated,
+                  sub: totalSafe > 0 ? `${Math.round(pctTreated)}%` : '—',
+                  dot: 'bg-emerald-500',
+                  valueCls:
+                    kpis.treated > 0
+                      ? darkMode
+                        ? 'text-emerald-300'
+                        : 'text-emerald-700'
+                      : darkMode
+                        ? 'text-slate-300'
+                        : 'text-[#0b1b33]',
+                  activeRing: darkMode
+                    ? 'bg-emerald-500/12'
+                    : 'bg-emerald-50/80',
+                },
+              ]
+            ).map((item, idx) => {
+              const isSelected = statusFilter === item.id && item.id !== 'all';
+              const borderClasses =
+                idx === 0
+                  ? `border-b border-e sm:border-b-0 ${dividerCls}`
+                  : idx === 1
+                    ? `border-b sm:border-e sm:border-b-0 ${dividerCls}`
+                    : idx === 2
+                      ? `border-e ${dividerCls}`
+                      : '';
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() =>
+                    setStatusFilter(
+                      item.id === 'all'
+                        ? 'all'
+                        : statusFilter === item.id
+                          ? 'all'
+                          : item.id
+                    )
+                  }
+                  className={`flex min-h-[104px] cursor-pointer flex-col justify-between px-4 py-4 text-start transition-colors sm:min-h-full sm:px-5 sm:py-6 ${borderClasses} ${
+                    isSelected
+                      ? item.activeRing
+                      : darkMode
+                        ? 'hover:bg-white/[0.03]'
+                        : 'hover:bg-[#f6f9fd]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${item.dot}`} />
+                    <span className={`text-[11px] font-semibold tracking-wide uppercase ${mutedCls}`}>
+                      {item.label}
+                    </span>
+                  </span>
+                  <div className="mt-3 flex items-baseline justify-between gap-2">
+                    <span
+                      className={`font-display text-3xl font-extrabold leading-none tracking-tight tabular-nums sm:text-[2.15rem] ${item.valueCls}`}
+                    >
+                      {item.value}
+                    </span>
+                    <span className={`font-display text-[11px] font-semibold tabular-nums ${mutedCls}`}>
+                      {item.sub}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Hairline Proportional Multi-Segment Progress Strip */}
+        <div
+          className={`flex h-1 w-full overflow-hidden ${
+            darkMode ? 'bg-slate-800/90' : 'bg-[#eef3fa]'
+          }`}
+          aria-hidden="true"
+        >
+          {totalSafe > 0 && (
+            <>
+              <div
+                className="h-full bg-emerald-500 transition-all duration-700"
+                style={{ width: `${pctTreated}%` }}
+              />
+              <div
+                className="h-full bg-sky-500 transition-all duration-700"
+                style={{ width: `${pctInProgress}%` }}
+              />
+              <div
+                className="h-full bg-rose-500 transition-all duration-700"
+                style={{ width: `${pctUntreated}%` }}
+              />
+            </>
+          )}
+        </div>
+
+        {/* Lower Tier: 4 One-Tap Operational Insights (seamless hairline grid) */}
+        <div className={`grid grid-cols-2 lg:grid-cols-4 border-t ${dividerCls}`}>
+          <button
+            type="button"
+            onClick={() =>
+              openDrilldown(
+                isAr ? 'تبليغات اليوم' : "Signalements d'aujourd'hui",
+                executiveInsights.todayItems
+              )
+            }
+            className={`group flex min-h-[68px] cursor-pointer items-center justify-between gap-3 border-e border-b px-4 py-3.5 text-start transition-colors sm:px-5 lg:border-b-0 ${dividerCls} ${
+              darkMode ? 'hover:bg-white/[0.03]' : 'hover:bg-[#f6f9fd]'
+            }`}
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span
+                className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                  darkMode ? 'bg-sky-500/12 text-sky-400' : 'bg-sky-50 text-sky-600'
+                }`}
+              >
+                <Clock className="h-4 w-4" />
+              </span>
+              <span className={`truncate text-xs font-semibold ${mutedCls}`}>
+                {isAr ? 'اليوم' : "Aujourd'hui"}
+              </span>
+            </div>
+            <span className="font-display text-lg font-extrabold tabular-nums">
+              {executiveInsights.todayItems.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              openDrilldown(
+                isAr ? 'متأخرة (≥ 7 أيام)' : 'En retard (≥ 7 jours)',
+                executiveInsights.overdueItems
+              )
+            }
+            className={`group flex min-h-[68px] cursor-pointer items-center justify-between gap-3 border-b px-4 py-3.5 text-start transition-colors sm:px-5 lg:border-e lg:border-b-0 ${dividerCls} ${
+              executiveInsights.overdueItems.length > 0
+                ? darkMode
+                  ? 'bg-amber-500/[0.08] text-amber-100 hover:bg-amber-500/14'
+                  : 'bg-amber-50/75 text-amber-950 hover:bg-amber-100/75'
+                : darkMode
+                  ? 'hover:bg-white/[0.03]'
+                  : 'hover:bg-[#f6f9fd]'
+            }`}
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span
+                className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                  executiveInsights.overdueItems.length > 0
+                    ? darkMode
+                      ? 'bg-amber-500/20 text-amber-300'
+                      : 'bg-amber-100 text-amber-700'
+                    : darkMode
+                      ? 'bg-slate-800 text-amber-400'
+                      : 'bg-amber-50 text-amber-600'
+                }`}
+              >
+                <AlertTriangle className="h-4 w-4" />
+              </span>
+              <span className="truncate text-xs font-semibold opacity-80">
+                {isAr ? 'متأخرة ≥ 7ي' : 'Retard ≥ 7j'}
+              </span>
+            </div>
+            <span className="font-display text-lg font-extrabold tabular-nums">
+              {executiveInsights.overdueItems.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              openDrilldown(
+                isAr ? 'نقاط حرجة مفتوحة' : 'Points critiques ouverts',
+                executiveInsights.criticalOpenItems
+              )
+            }
+            className={`group flex min-h-[68px] cursor-pointer items-center justify-between gap-3 border-e px-4 py-3.5 text-start transition-colors sm:px-5 ${dividerCls} ${
+              executiveInsights.criticalOpenItems.length > 0
+                ? darkMode
+                  ? 'bg-rose-500/[0.08] text-rose-100 hover:bg-rose-500/14'
+                  : 'bg-rose-50/75 text-rose-950 hover:bg-rose-100/75'
+                : darkMode
+                  ? 'hover:bg-white/[0.03]'
+                  : 'hover:bg-[#f6f9fd]'
+            }`}
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span
+                className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                  executiveInsights.criticalOpenItems.length > 0
+                    ? darkMode
+                      ? 'bg-rose-500/20 text-rose-300'
+                      : 'bg-rose-100 text-rose-700'
+                    : darkMode
+                      ? 'bg-slate-800 text-rose-400'
+                      : 'bg-rose-50 text-rose-600'
+                }`}
+              >
+                <AlertTriangle className="h-4 w-4" />
+              </span>
+              <span className="truncate text-xs font-semibold opacity-80">
+                {isAr ? 'حرجة مفتوحة' : 'Critiques'}
+              </span>
+            </div>
+            <span className="font-display text-lg font-extrabold tabular-nums">
+              {executiveInsights.criticalOpenItems.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (executiveInsights.priorityCommune) {
+                openDrilldown(
+                  isAr
+                    ? executiveInsights.priorityCommune.nameAr
+                    : executiveInsights.priorityCommune.nameFr,
+                  executiveInsights.priorityCommune.items
+                );
+              }
+            }}
+            className={`group flex min-h-[68px] cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-start transition-colors sm:px-5 ${
+              darkMode ? 'hover:bg-white/[0.03]' : 'hover:bg-[#f6f9fd]'
+            }`}
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span
+                className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                  executiveInsights.priorityCommune
+                    ? darkMode
+                      ? 'bg-sky-500/12 text-sky-300'
+                      : 'bg-[#0b3a8f]/8 text-[#0b3a8f]'
+                    : darkMode
+                      ? 'bg-emerald-500/12 text-emerald-400'
+                      : 'bg-emerald-50 text-emerald-600'
+                }`}
+              >
+                <CheckCircle2 className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <p className={`truncate text-[11px] font-semibold ${mutedCls}`}>
+                  {isAr ? 'البلدية الأولوية' : 'Priorité commune'}
+                </p>
+                {executiveInsights.priorityCommune ? (
+                  <p className="truncate text-xs font-bold leading-snug">
+                    {isAr
+                      ? executiveInsights.priorityCommune.nameAr
+                      : executiveInsights.priorityCommune.nameFr}
+                  </p>
+                ) : (
+                  <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                    {isAr ? 'كل شيء معالج' : 'À jour'}
+                  </p>
+                )}
+              </div>
+            </div>
+            {executiveInsights.priorityCommune ? (
+              <span className="font-display shrink-0 text-sm font-extrabold tabular-nums text-rose-600 dark:text-rose-300">
+                {executiveInsights.priorityCommune.untreated +
+                  executiveInsights.priorityCommune.inProgress}
+              </span>
+            ) : (
+              <span className={`text-xs font-semibold ${mutedCls}`}>0</span>
+            )}
+          </button>
+        </div>
+      </section>
+
+      {/* Streamlined Collapsible Filter Toolbar */}
+      <section
+        className={`ca-enter overflow-hidden rounded-2xl border ${
+          darkMode
+            ? 'border-slate-700/75 bg-[#0d1d31]'
+            : 'border-[#e1e7f0] bg-white shadow-[0_2px_10px_rgba(11,58,143,0.04)]'
+        }`}
+      >
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5 ${
+            filtersExpanded ? `border-b ${dividerCls}` : ''
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-3">
             <span
               className={`inline-flex h-8 w-8 items-center justify-center rounded-lg ${
-                darkMode ? 'bg-sky-500/15 text-sky-300' : 'bg-[#0b3a8f]/10 text-[#0b3a8f]'
+                darkMode ? 'bg-sky-500/12 text-sky-300' : 'bg-[#eef3fa] text-[#0b3a8f]'
               }`}
             >
-              <Filter className="h-4 w-4" />
+              <Filter className="h-3.5 w-3.5" />
             </span>
-            <div>
-              <h2 className="text-sm font-bold tracking-tight">
+            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+              <h2 className="font-display text-sm font-bold tracking-tight">
                 {isAr ? 'تصفية وتحليل المقاطعة' : 'Filtres dynamiques & exploration'}
               </h2>
-              <p className={`text-[11px] ${mutedCls}`}>
-                <span className="font-mono font-semibold tabular-nums">
+              <span className={`text-xs ${mutedCls}`}>
+                <span className="font-display font-semibold tabular-nums">
                   {kpis.total}
                 </span>
                 {' / '}
-                <span className="font-mono tabular-nums">{anomalies.length}</span>{' '}
-                {isAr ? 'تبليغ مطابق' : 'signalement(s) affichés'}
+                <span className="font-display tabular-nums">{anomalies.length}</span>{' '}
+                {isAr ? 'تبليغ مطابق' : 'signalement(s)'}
                 {activeFilterCount > 0 && (
                   <>
                     {' · '}
-                    <span className={darkMode ? 'text-sky-300' : 'text-[#0b3a8f]'}>
+                    <span className={darkMode ? 'font-semibold text-sky-300' : 'font-semibold text-[#0b3a8f]'}>
                       {activeFilterCount}{' '}
-                      {isAr ? 'فلتر نشط' : `filtre${activeFilterCount > 1 ? 's' : ''} actif${activeFilterCount > 1 ? 's' : ''}`}
+                      {isAr
+                        ? 'فلتر نشط'
+                        : `actif${activeFilterCount > 1 ? 's' : ''}`}
                     </span>
                   </>
                 )}
-              </p>
+              </span>
             </div>
           </div>
 
@@ -507,7 +978,7 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
                 className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                   darkMode
                     ? 'border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-                    : 'border-amber-500/50 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                    : 'border-amber-400/60 bg-amber-50 text-amber-900 hover:bg-amber-100'
                 }`}
               >
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -517,7 +988,11 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
             <button
               type="button"
               onClick={() => setFiltersExpanded((v) => !v)}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${subSurfaceCls} hover:border-sky-400/60`}
+              className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition ${
+                darkMode
+                  ? 'border-slate-700/80 bg-[#091626] text-slate-200 hover:border-sky-400/60 hover:text-white'
+                  : 'border-[#dce4f0] bg-[#f8fafd] text-[#22344f] hover:border-[#0b3a8f]/40 hover:bg-[#eef3fa]'
+              }`}
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
               <span>
@@ -638,7 +1113,7 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
                       key={opt.id}
                       type="button"
                       onClick={() => setStatusFilter(opt.id)}
-                      className={`inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition ${
+                      className={`inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-[11px] font-semibold transition sm:min-h-8 sm:px-2.5 ${
                         active
                           ? darkMode
                             ? 'border-sky-400 bg-sky-500/20 text-white'
@@ -669,7 +1144,7 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
                       key={p.id}
                       type="button"
                       onClick={() => handleSelectPeriod(p.id)}
-                      className={`min-h-8 cursor-pointer rounded-lg border px-2.5 text-[11px] font-semibold transition ${
+                      className={`min-h-10 cursor-pointer rounded-lg border px-3 text-[11px] font-semibold transition sm:min-h-8 sm:px-2.5 ${
                         active
                           ? darkMode
                             ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200'
@@ -707,67 +1182,6 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
           </div>
         )}
       </section>
-
-      {/* Dynamic Filtered KPI Strip */}
-      <div className="ca-stagger grid grid-cols-2 gap-3 sm:grid-cols-5">
-        {[
-          {
-            label: isAr ? 'الإجمالي' : 'Signalements',
-            value: kpis.total,
-            accent: darkMode ? 'text-white' : 'text-[#0b1b33]',
-            bar: 'bg-sky-500',
-            pct: kpis.total > 0 ? 100 : 0,
-          },
-          {
-            label: isAr ? 'غير معالج' : 'Non traités',
-            value: kpis.untreated,
-            accent: darkMode ? 'text-red-300' : 'text-red-600',
-            bar: 'bg-red-500',
-            pct: kpis.total > 0 ? (kpis.untreated / kpis.total) * 100 : 0,
-          },
-          {
-            label: isAr ? 'قيد المعالجة' : 'En cours',
-            value: kpis.inProgress,
-            accent: darkMode ? 'text-sky-300' : 'text-sky-600',
-            bar: 'bg-sky-400',
-            pct: kpis.total > 0 ? (kpis.inProgress / kpis.total) * 100 : 0,
-          },
-          {
-            label: isAr ? 'تمت المعالجة' : 'Traités',
-            value: kpis.treated,
-            accent: darkMode ? 'text-emerald-300' : 'text-emerald-600',
-            bar: 'bg-emerald-500',
-            pct: kpis.total > 0 ? (kpis.treated / kpis.total) * 100 : 0,
-          },
-          {
-            label: isAr ? 'نسبة المعالجة' : 'Taux traité',
-            value: `${kpis.rate}%`,
-            accent: darkMode ? 'text-emerald-300' : 'text-emerald-700',
-            bar: getRateBarColor(kpis.total, kpis.rate),
-            pct: kpis.rate,
-          },
-        ].map((card, i) => (
-          <div
-            key={card.label}
-            className={`ca-card-lift overflow-hidden rounded-xl border p-4 ${panelCls} ${
-              i === 4 ? 'col-span-2 sm:col-span-1' : ''
-            }`}
-          >
-            <p className={`text-[11px] font-semibold tracking-wider uppercase ${mutedCls}`}>
-              {card.label}
-            </p>
-            <p className={`mt-1.5 font-mono text-2xl font-extrabold tabular-nums ${card.accent}`}>
-              {card.value}
-            </p>
-            <div className={`mt-3 h-1 w-full overflow-hidden rounded-full ${darkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
-              <div
-                className={`ca-bar-grow h-full rounded-full ${card.bar}`}
-                style={{ width: `${Math.min(100, Math.max(0, card.pct))}%` }}
-              />
-            </div>
-          </div>
-        ))}
-      </div>
 
       {/* 1. Statistiques par Commune */}
       <section className={`ca-enter overflow-hidden rounded-2xl border ${panelCls}`}>
@@ -844,12 +1258,14 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
                   onClick={() =>
                     setCommuneFilter((prev) => (prev === row.nameFr ? '' : row.nameFr))
                   }
-                  className={`mt-3 w-full cursor-pointer rounded-lg border py-1 text-[10.5px] font-semibold transition ${
+                  className={`mt-3 w-full cursor-pointer rounded-lg border py-1.5 text-[11px] font-semibold transition ${
                     isSelected
-                      ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                      ? darkMode
+                        ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                        : 'border-[#0b3a8f] bg-[#0b3a8f] text-white'
                       : darkMode
                         ? 'border-slate-700/80 text-slate-300 hover:border-sky-400/50 hover:text-white'
-                        : 'border-slate-300 text-slate-600 hover:border-[#0b3a8f]/40 hover:text-[#0b3a8f]'
+                        : 'border-slate-300 bg-white text-[#22344f] hover:border-[#0b3a8f]/45 hover:text-[#0b3a8f]'
                   }`}
                 >
                   {isSelected
@@ -910,7 +1326,7 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
           </div>
         </div>
 
-        <div className="divide-y divide-slate-800/40 p-2 sm:p-3">
+        <div className={`divide-y p-2 sm:p-3 ${darkMode ? 'divide-slate-800/70' : 'divide-[#eef3fa]'}`}>
           {epicRows.length === 0 ? (
             <p className={`py-10 text-center text-xs ${mutedCls}`}>
               {isAr ? 'لا توجد مؤسسات مطابقة.' : 'Aucun EPIC avec signalements sur cette sélection.'}
@@ -973,9 +1389,11 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setEpicFilter((prev) => (prev === row.code ? '' : row.code))}
-                    className={`shrink-0 cursor-pointer rounded-lg border px-2.5 py-1 text-[10.5px] font-semibold transition ${
+                    className={`shrink-0 cursor-pointer rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
                       isSelected
-                        ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                        ? darkMode
+                          ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                          : 'border-[#0b3a8f] bg-[#0b3a8f] text-white'
                         : `${subSurfaceCls} hover:border-sky-400/50`
                     }`}
                   >
@@ -1701,14 +2119,16 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
                 : `${untreatedPreview.length} affichés sur ${kpis.untreated} non traité(s)`}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => onOpenRegistry(communeFilter || undefined)}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${subSurfaceCls} hover:border-sky-400/60`}
-          >
-            <span>{isAr ? 'فتح السجل الكامل' : 'Voir tout le registre'}</span>
-            <ArrowRight className={`h-3.5 w-3.5 ${isAr ? 'rotate-180' : ''}`} />
-          </button>
+          {canRegistry && (
+            <button
+              type="button"
+              onClick={() => onOpenRegistry(communeFilter || undefined, statusFilter === 'all' ? 'untreated' : statusFilter)}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${subSurfaceCls} hover:border-[#0b3a8f]/50 dark:hover:border-sky-400/60`}
+            >
+              <span>{isAr ? 'فتح السجل الكامل' : 'Voir tout le registre'}</span>
+              <ArrowRight className={`h-3.5 w-3.5 ${isAr ? 'rotate-180' : ''}`} />
+            </button>
+          )}
         </div>
 
         {untreatedPreview.length === 0 ? (
@@ -1724,7 +2144,11 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
                 key={rec.id}
                 className={`ca-card-lift flex flex-col overflow-hidden rounded-xl border ${subSurfaceCls}`}
               >
-                <div className="relative h-32 w-full overflow-hidden bg-slate-900">
+                <div
+                  className={`relative h-32 w-full overflow-hidden ${
+                    darkMode ? 'bg-slate-900' : 'bg-[#eef3fa]'
+                  }`}
+                >
                   {rec.photoBefore && (
                     <AuthImg
                       src={rec.photoBefore}
@@ -1887,7 +2311,11 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
                                 : 'border-slate-200 bg-slate-50/80 hover:border-slate-300 hover:bg-white'
                             }`}
                           >
-                            <div className="h-16 w-20 shrink-0 overflow-hidden rounded-lg bg-slate-900">
+                            <div
+                              className={`h-16 w-20 shrink-0 overflow-hidden rounded-lg ${
+                                darkMode ? 'bg-slate-900' : 'bg-[#eef3fa]'
+                              }`}
+                            >
                               {rec.photoBefore && (
                                 <AuthImg
                                   src={rec.photoBefore}

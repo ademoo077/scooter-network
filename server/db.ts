@@ -55,10 +55,16 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   mobileChecklistItems: [],
   caDefaultPermissions: {
     canTreat: true,
+    canRegistry: true,
     canExport: true,
+    canBulkExport: true,
+    canPrintPdf: true,
     canSynthesis: true,
+    canAiSynthesis: true,
+    canCustomizeSynthesis: true,
     canSocialPages: true,
     canMap: true,
+    canViewHistory: true,
   },
 };
 

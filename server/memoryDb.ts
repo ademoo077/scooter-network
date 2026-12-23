@@ -183,10 +183,16 @@ const TABLE_SCHEMAS: Record<string, TableSchema> = {
   ca_permissions: {
     defaults: {
       can_treat: () => null,
+      can_registry: () => null,
       can_export: () => null,
+      can_bulk_export: () => null,
+      can_print_pdf: () => null,
       can_synthesis: () => null,
+      can_ai_synthesis: () => null,
+      can_customize_synthesis: () => null,
       can_social_pages: () => null,
       can_map: () => null,
+      can_view_history: () => null,
       updated_by: () => null,
       updated_at: () => new Date(),
     },

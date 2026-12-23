@@ -239,25 +239,43 @@ export interface UserRecord {
 
 export type CaPermissionKey =
   | 'canTreat'
+  | 'canRegistry'
   | 'canExport'
+  | 'canBulkExport'
+  | 'canPrintPdf'
   | 'canSynthesis'
+  | 'canAiSynthesis'
+  | 'canCustomizeSynthesis'
   | 'canSocialPages'
-  | 'canMap';
+  | 'canMap'
+  | 'canViewHistory';
 
 export interface CaPermissions {
   canTreat: boolean;
+  canRegistry: boolean;
   canExport: boolean;
+  canBulkExport: boolean;
+  canPrintPdf: boolean;
   canSynthesis: boolean;
+  canAiSynthesis: boolean;
+  canCustomizeSynthesis: boolean;
   canSocialPages: boolean;
   canMap: boolean;
+  canViewHistory: boolean;
 }
 
 export interface CaPermissionOverrides {
   canTreat: boolean | null;
+  canRegistry: boolean | null;
   canExport: boolean | null;
+  canBulkExport: boolean | null;
+  canPrintPdf: boolean | null;
   canSynthesis: boolean | null;
+  canAiSynthesis: boolean | null;
+  canCustomizeSynthesis: boolean | null;
   canSocialPages: boolean | null;
   canMap: boolean | null;
+  canViewHistory: boolean | null;
 }
 
 export interface SectionRecord {

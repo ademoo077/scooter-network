@@ -192,4 +192,18 @@ describe('CA AI synthesis route & caching', () => {
     expect(res.status).toBe(403);
     expect(res.body.code).toBe('FEATURE_DISABLED');
   });
+
+  it('blocks AI synthesis when canAiSynthesis is false even if canSynthesis is true', async () => {
+    await db.run(
+      `INSERT INTO ca_permissions (circonscription_id, can_synthesis, can_ai_synthesis)
+       VALUES ('sidi_mhamed', true, false)
+       ON CONFLICT (circonscription_id) DO UPDATE SET can_synthesis = true, can_ai_synthesis = false`
+    );
+    const res = await request(server, 'POST', '/api/ca/synthesis-summary', {
+      token: caAToken,
+      body: { periodKey: 'all', lang: 'fr' },
+    });
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('FEATURE_DISABLED');
+  });
 });

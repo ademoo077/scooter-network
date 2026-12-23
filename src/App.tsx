@@ -1773,7 +1773,10 @@ export default function App() {
     return (
       <>
         <Suspense fallback={routeFallback}>
-          <CaApp />
+          <CaApp
+            darkMode={darkMode}
+            onToggleDarkMode={() => setDarkMode((prev) => !prev)}
+          />
         </Suspense>
         {cookieBannerNode}
       </>

@@ -10,12 +10,17 @@ import {
   Map as MapIcon,
   Moon,
   RefreshCw,
+  ShieldCheck,
   Sun,
+  WifiOff,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus';
+import { useI18n } from '../../i18n';
 import { CIRCONSCRIPTIONS } from '../../data/anomaliesData';
 import type {
   AnomalyRecord,
+  AnomalyStatus,
   CaPermissions,
   CirconscriptionId,
 } from '../../types/anomaly';
@@ -28,50 +33,51 @@ import { CaSatelliteView } from './CaSatelliteView';
 import { CaSocialPagesView } from './CaSocialPagesView';
 import { CaSynthesisView } from './CaSynthesisView';
 import { CaTreatmentModal } from './CaTreatmentModal';
+import {
+  EMPTY_CA_PERMISSIONS,
+  normalizeCaPermissions,
+  useGlobalDarkMode,
+} from './caTheme';
 
 export type CaTabId = 'overview' | 'registry' | 'map' | 'synthesis' | 'social';
 
-const CA_DARK_PREF_KEY = 'wilaya_ca_dark_mode_v1';
-const CA_LANG_PREF_KEY = 'wilaya_ca_lang_v1';
-
-const FALLBACK_CA_PERMS: CaPermissions = {
-  canTreat: false,
-  canExport: false,
-  canSynthesis: false,
-  canSocialPages: false,
-  canMap: false,
-};
+export interface RegistryJumpFilter {
+  commune?: string;
+  status?: AnomalyStatus | 'all';
+  nonce: number;
+}
 
 interface CaAppProps {
-  /** Optional read-only override used by Admin preview in Phase 4 */
+  /** Optional read-only override used by Admin preview */
   previewCirconscriptionId?: CirconscriptionId;
+  previewPermissions?: CaPermissions;
   onExitPreview?: () => void;
+  /** Global theme sync passed from App shell (falls back to observing <html>.dark) */
+  darkMode?: boolean;
+  onToggleDarkMode?: () => void;
 }
 
 export const CaApp: React.FC<CaAppProps> = ({
   previewCirconscriptionId,
+  previewPermissions,
   onExitPreview,
+  darkMode: controlledDarkMode,
+  onToggleDarkMode,
 }) => {
   const { user, caPermissions, logout, refreshMe } = useAuth();
+  const { lang, toggleLang } = useI18n();
+  const online = useOnlineStatus();
+  const [observedDark, setObservedDark] = useGlobalDarkMode();
 
-  // Dark mode by default (#07111f) on /ca as requested
-  const [darkMode, setDarkMode] = useState<boolean>(() => {
-    try {
-      const saved = window.localStorage.getItem(CA_DARK_PREF_KEY);
-      if (saved === '0') return false;
-    } catch {
-      // ignore storage errors
+  const darkMode =
+    controlledDarkMode !== undefined ? controlledDarkMode : observedDark;
+  const handleToggleDark = () => {
+    if (onToggleDarkMode) {
+      onToggleDarkMode();
+    } else {
+      setObservedDark((prev) => !prev);
     }
-    return true;
-  });
-
-  const [lang, setLang] = useState<'fr' | 'ar'>(() => {
-    try {
-      return window.localStorage.getItem(CA_LANG_PREF_KEY) === 'ar' ? 'ar' : 'fr';
-    } catch {
-      return 'fr';
-    }
-  });
+  };
 
   const [activeTab, setActiveTab] = useState<CaTabId>('overview');
   const [anomalies, setAnomalies] = useState<AnomalyRecord[]>([]);
@@ -79,42 +85,44 @@ export const CaApp: React.FC<CaAppProps> = ({
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectedRecord, setSelectedRecord] = useState<AnomalyRecord | null>(null);
+  const [registryJump, setRegistryJump] = useState<RegistryJumpFilter | null>(null);
+  const [focusMapRecordId, setFocusMapRecordId] = useState<string | null>(null);
 
   const effectiveCircId = (previewCirconscriptionId ??
     user?.circonscriptionId ??
     null) as CirconscriptionId | null;
 
   const isPreview = Boolean(previewCirconscriptionId && onExitPreview);
-  const perms: CaPermissions = isPreview
-    ? {
-        canTreat: false,
-        canExport: true,
-        canSynthesis: true,
-        canSocialPages: true,
-        canMap: true,
-      }
-    : (caPermissions ?? FALLBACK_CA_PERMS);
+
+  // In preview mode mirror the CA's real effective permissions while strictly disabling mutations.
+  const perms: CaPermissions = useMemo(() => {
+    if (isPreview) {
+      const base = previewPermissions
+        ? normalizeCaPermissions(previewPermissions)
+        : normalizeCaPermissions({
+            canTreat: false,
+            canRegistry: true,
+            canExport: true,
+            canBulkExport: true,
+            canPrintPdf: true,
+            canSynthesis: true,
+            canAiSynthesis: true,
+            canCustomizeSynthesis: true,
+            canSocialPages: true,
+            canMap: true,
+            canViewHistory: true,
+          });
+      return { ...base, canTreat: false };
+    }
+    return caPermissions
+      ? normalizeCaPermissions(caPermissions)
+      : { ...EMPTY_CA_PERMISSIONS };
+  }, [isPreview, previewPermissions, caPermissions]);
 
   const caDef = useMemo(
     () => CIRCONSCRIPTIONS.find((c) => c.id === effectiveCircId) ?? null,
     [effectiveCircId]
   );
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(CA_DARK_PREF_KEY, darkMode ? '1' : '0');
-    } catch {
-      // ignore
-    }
-  }, [darkMode]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(CA_LANG_PREF_KEY, lang);
-    } catch {
-      // ignore
-    }
-  }, [lang]);
 
   const loadData = useCallback(
     async (silent = false) => {
@@ -226,31 +234,148 @@ export const CaApp: React.FC<CaAppProps> = ({
   }, [anomalies]);
 
   useEffect(() => {
+    if (activeTab === 'registry' && !perms.canRegistry) setActiveTab('overview');
     if (activeTab === 'map' && !perms.canMap) setActiveTab('overview');
     if (activeTab === 'synthesis' && !perms.canSynthesis) setActiveTab('overview');
     if (activeTab === 'social' && !perms.canSocialPages) setActiveTab('overview');
-  }, [activeTab, perms.canMap, perms.canSynthesis, perms.canSocialPages]);
+  }, [
+    activeTab,
+    perms.canRegistry,
+    perms.canMap,
+    perms.canSynthesis,
+    perms.canSocialPages,
+  ]);
 
   const handleRecordTreated = (updated: AnomalyRecord) => {
     setAnomalies((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
     setSelectedRecord(updated);
   };
 
+  const handleOpenRegistry = useCallback(
+    (commune?: string, status?: AnomalyStatus | 'all') => {
+      if (!perms.canRegistry) return;
+      setRegistryJump({ commune, status, nonce: Date.now() });
+      setActiveTab('registry');
+    },
+    [perms.canRegistry]
+  );
+
+  const handleFocusOnMap = useCallback(
+    (recordId: string) => {
+      if (!perms.canMap) return;
+      setFocusMapRecordId(recordId);
+      setActiveTab('map');
+    },
+    [perms.canMap]
+  );
+
+  const navItems = useMemo(() => {
+    const items: {
+      id: CaTabId;
+      label: string;
+      shortLabel: string;
+      icon: React.FC<{ className?: string }>;
+      count?: number;
+      show: boolean;
+    }[] = [
+      {
+        id: 'overview',
+        label: lang === 'ar' ? 'نظرة عامة' : "Vue d'ensemble",
+        shortLabel: lang === 'ar' ? 'الرئيسية' : 'Accueil',
+        icon: LayoutDashboard,
+        show: true,
+      },
+      {
+        id: 'registry',
+        label: lang === 'ar' ? 'السجل' : 'Registre',
+        shortLabel: lang === 'ar' ? 'السجل' : 'Registre',
+        icon: ListChecks,
+        count: stats.untreated > 0 ? stats.untreated : undefined,
+        show: perms.canRegistry,
+      },
+      {
+        id: 'map',
+        label: lang === 'ar' ? 'الخريطة' : 'Carte',
+        shortLabel: lang === 'ar' ? 'الخريطة' : 'Carte',
+        icon: MapIcon,
+        show: perms.canMap,
+      },
+      {
+        id: 'synthesis',
+        label: lang === 'ar' ? 'الحصيلة' : 'Synthèse',
+        shortLabel: lang === 'ar' ? 'الحصيلة' : 'Synthèse',
+        icon: FileText,
+        show: perms.canSynthesis,
+      },
+      {
+        id: 'social',
+        label: lang === 'ar' ? 'الصفحات' : 'Pages sociales',
+        shortLabel: lang === 'ar' ? 'الصفحات' : 'Pages',
+        icon: Globe,
+        show: perms.canSocialPages,
+      },
+    ];
+    return items.filter((item) => item.show);
+  }, [
+    lang,
+    stats.untreated,
+    perms.canRegistry,
+    perms.canMap,
+    perms.canSynthesis,
+    perms.canSocialPages,
+  ]);
+
+  const mobileGridColsCls =
+    navItems.length === 5
+      ? 'grid-cols-5'
+      : navItems.length === 4
+        ? 'grid-cols-4'
+        : navItems.length === 3
+          ? 'grid-cols-3'
+          : navItems.length === 2
+            ? 'grid-cols-2'
+            : 'grid-cols-1';
+
   if (!effectiveCircId || !caDef) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#07111f] px-6 text-slate-100">
-        <div className="max-w-md border border-slate-700 bg-[#0f2036] p-8 text-center">
+      <div
+        dir={lang === 'ar' ? 'rtl' : 'ltr'}
+        className={`flex min-h-screen items-center justify-center px-6 ${
+          darkMode
+            ? 'bg-[#07111f] text-slate-100'
+            : 'ca-light-mode bg-[#f4f6fa] text-[#0a192f]'
+        }`}
+      >
+        <div
+          className={`max-w-md rounded-2xl border p-8 text-center shadow-sm ${
+            darkMode
+              ? 'border-slate-700/80 bg-[#0d1c30]'
+              : 'border-[#e1e7f0] bg-white'
+          }`}
+        >
           <WilayaLogo size="md" className="mx-auto" />
-          <h1 className="mt-4 text-lg font-bold">Périmètre non attribué</h1>
-          <p className="mt-2 text-sm text-slate-300">
-            Aucune Circonscription Administrative n&apos;est associée à ce compte.
+          <h1 className="mt-5 text-lg font-extrabold tracking-tight">
+            {lang === 'ar' ? 'النطاق غير مخصص' : 'Périmètre non attribué'}
+          </h1>
+          <p
+            className={`mt-2 text-sm leading-relaxed ${
+              darkMode ? 'text-slate-300' : 'text-[#42536b]'
+            }`}
+          >
+            {lang === 'ar'
+              ? 'لا توجد مقاطعة إدارية مرتبطة بهذا الحساب حالياً.'
+              : "Aucune Circonscription Administrative n'est associée à ce compte."}
           </p>
           <button
             type="button"
             onClick={() => void logout()}
-            className="mt-6 border border-slate-600 px-4 py-2 text-xs font-semibold hover:bg-slate-800"
+            className={`mt-6 inline-flex min-h-10 cursor-pointer items-center justify-center rounded-xl border px-5 text-xs font-bold transition-colors ${
+              darkMode
+                ? 'border-slate-600 bg-[#132640] text-slate-100 hover:bg-slate-800'
+                : 'border-[#cbd5e5] bg-[#f4f6fa] text-[#0a192f] hover:bg-[#e3e9f2]'
+            }`}
           >
-            Se déconnecter
+            {lang === 'ar' ? 'تسجيل الخروج' : 'Se déconnecter'}
           </button>
         </div>
       </div>
@@ -259,165 +384,185 @@ export const CaApp: React.FC<CaAppProps> = ({
 
   const canvasCls = darkMode
     ? 'bg-[#07111f] text-slate-100'
-    : 'ca-light-mode bg-[#f2f6fb] text-[#0b1b33]';
+    : 'ca-light-mode bg-[#f4f6fa] text-[#0a192f]';
   const navCls = darkMode
-    ? 'border-slate-800/90 bg-[#07111f]/95 text-slate-100'
-    : 'border-slate-200 bg-white text-[#0b1b33] shadow-[0_1px_12px_rgba(11,27,51,0.06)]';
+    ? 'border-slate-800/80 bg-[#07111f]/88 text-slate-100 shadow-[0_4px_24px_rgba(2,8,20,0.45)]'
+    : 'border-[#e1e7f0] bg-white/88 text-[#0a192f] shadow-[0_4px_20px_rgba(11,58,143,0.06)]';
   const panelCls = darkMode
-    ? 'border-slate-800 bg-[#0f2036] text-slate-100'
-    : 'border-slate-200 bg-white text-[#0b1b33]';
-  const mutedCls = darkMode ? 'text-slate-400' : 'text-[#5b6b82]';
+    ? 'border-slate-800/90 bg-[#0d1c30] text-slate-100'
+    : 'border-[#e1e7f0] bg-white text-[#0a192f]';
 
   const navTabCls = (isActive: boolean) =>
-    `inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-4 text-xs font-semibold transition-colors ${
+    `relative inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 text-xs font-semibold transition-all duration-200 ${
       isActive
         ? darkMode
-          ? 'border-sky-400 bg-sky-500/10 text-white'
-          : 'border-[#0b3a8f] bg-[#0b3a8f]/[0.05] text-[#0b3a8f]'
+          ? 'bg-sky-500/18 text-white ring-1 ring-sky-400/35'
+          : 'bg-[#0b3a8f] text-white shadow-[0_4px_12px_rgba(11,58,143,0.22)]'
         : darkMode
-          ? 'border-transparent text-slate-400 hover:bg-white/[0.04] hover:text-slate-100'
-          : 'border-transparent text-[#42536b] hover:bg-slate-100 hover:text-[#0b1b33]'
+          ? 'text-slate-300 hover:bg-white/[0.06] hover:text-white'
+          : 'text-[#42536b] hover:bg-[#eef3fa] hover:text-[#0a192f]'
     }`;
 
   const iconBtnCls = darkMode
-    ? 'cursor-pointer rounded-lg border border-slate-700/80 bg-[#0c1b2e] p-2 text-slate-200 transition-colors hover:border-sky-400/50 hover:bg-[#122640] hover:text-white'
-    : 'cursor-pointer rounded-lg border border-slate-300 bg-white p-2 text-[#22344f] transition-colors hover:border-[#0b3a8f]/40 hover:bg-slate-50 hover:text-[#0b1b33]';
+    ? 'inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-700/80 bg-[#0d1c30] text-slate-200 transition-colors hover:border-sky-400/60 hover:bg-[#132640] hover:text-white'
+    : 'inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#dce4f0] bg-white text-[#22344f] transition-colors hover:border-[#0b3a8f]/45 hover:bg-[#eef3fa] hover:text-[#0b3a8f]';
 
   return (
     <div
       dir={lang === 'ar' ? 'rtl' : 'ltr'}
-      className={`ca-print-root min-h-screen transition-colors duration-200 print:min-h-0 print:bg-white print:text-slate-900 ${canvasCls}`}
+      className={`ca-print-root min-h-screen overflow-x-clip transition-colors duration-200 print:min-h-0 print:overflow-visible print:bg-white print:text-slate-900 ${canvasCls}`}
     >
-      {/* Top Institutional Navigation Bar */}
-      <header className={`sticky top-0 z-30 border-b backdrop-blur-md print:hidden ${navCls}`}>
-        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-          <div className="flex min-w-0 items-center gap-4">
-            <div className="flex shrink-0 items-center gap-2.5">
-              <WilayaLogo size="xs" />
-              <span
-                className={`hidden text-xs font-extrabold tracking-wider uppercase sm:inline ${
-                  darkMode ? 'text-white' : 'text-[#0b1b33]'
-                }`}
-              >
-                {lang === 'ar' ? 'فضاء المقاطعة' : 'Espace CA'}
+      {/* Subtle read-only preview context bar for Admin */}
+      {isPreview && (
+        <div
+          className={`border-b px-3 py-1.5 text-xs font-semibold sm:px-4 sm:py-2 print:hidden ${
+            darkMode
+              ? 'border-amber-500/35 bg-amber-500/12 text-amber-200'
+              : 'border-amber-300 bg-amber-50 text-amber-950'
+          }`}
+        >
+          <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-2">
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+              <span className="truncate text-[11px] sm:text-xs">
+                {lang === 'ar'
+                  ? `معاينة — ${caDef.labelAr}`
+                  : `Aperçu lecture seule — ${caDef.label}`}
               </span>
+            </span>
+            <button
+              type="button"
+              onClick={onExitPreview}
+              className={`min-h-8 shrink-0 cursor-pointer rounded-lg border px-2.5 text-[11px] font-bold whitespace-nowrap transition-colors sm:px-3 ${
+                darkMode
+                  ? 'border-amber-400/60 bg-amber-500/20 text-amber-100 hover:bg-amber-500/30'
+                  : 'border-amber-400 bg-white text-amber-950 hover:bg-amber-100'
+              }`}
+            >
+              <span className="sm:hidden">{lang === 'ar' ? 'إنهاء' : 'Quitter'}</span>
+              <span className="hidden sm:inline">
+                {lang === 'ar' ? 'إنهاء المعاينة' : "Quitter l'aperçu"}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Executive Frosted Glass Navigation Bar */}
+      <header
+        className={`sticky top-0 z-30 border-b backdrop-blur-xl print:hidden ${navCls}`}
+      >
+        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-2 px-3 sm:px-6 lg:h-16 lg:gap-3 lg:px-8">
+          <div className="flex min-w-0 items-center gap-3 lg:gap-5">
+            <div className="flex min-w-0 shrink-0 items-center gap-2.5 sm:gap-3">
+              <WilayaLogo size="xs" />
+              <div className="min-w-0 leading-tight">
+                <p
+                  className={`truncate text-xs font-extrabold tracking-wide ${
+                    darkMode ? 'text-white' : 'text-[#0a192f]'
+                  }`}
+                >
+                  {lang === 'ar' ? 'فضاء المقاطعة الإدارية' : 'Cabinet CA'}
+                </p>
+                <p
+                  className={`max-w-[190px] truncate text-[11px] font-medium ${
+                    darkMode ? 'text-slate-400' : 'text-[#5b6b82]'
+                  }`}
+                >
+                  {lang === 'ar' ? caDef.labelAr : caDef.label}
+                </p>
+              </div>
             </div>
 
-            <nav className="no-scrollbar flex items-center gap-0.5 overflow-x-auto" aria-label="Navigation CA">
-              <button
-                type="button"
-                onClick={() => setActiveTab('overview')}
-                className={navTabCls(activeTab === 'overview')}
-              >
-                <LayoutDashboard className="h-3.5 w-3.5" />
-                <span>{lang === 'ar' ? 'نظرة عامة' : "Vue d'ensemble"}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('registry')}
-                className={navTabCls(activeTab === 'registry')}
-              >
-                <ListChecks className="h-3.5 w-3.5" />
-                <span>{lang === 'ar' ? 'السجل' : 'Registre'}</span>
-                {stats.untreated > 0 && (
-                  <span
-                    className={`font-mono text-[11px] font-bold tabular-nums ${
-                      darkMode ? 'text-red-400' : 'text-red-600'
-                    }`}
+            {/* Desktop single-line primary navigation */}
+            <nav
+              className="hidden items-center gap-1 lg:flex"
+              aria-label="Navigation CA"
+            >
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setActiveTab(item.id)}
+                    className={navTabCls(active)}
                   >
-                    ({stats.untreated})
-                  </span>
-                )}
-              </button>
-              {perms.canMap && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('map')}
-                  className={navTabCls(activeTab === 'map')}
-                >
-                  <MapIcon className="h-3.5 w-3.5" />
-                  <span>{lang === 'ar' ? 'الخريطة' : 'Carte'}</span>
-                </button>
-              )}
-              {perms.canSynthesis && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('synthesis')}
-                  className={navTabCls(activeTab === 'synthesis')}
-                >
-                  <FileText className="h-3.5 w-3.5" />
-                  <span>{lang === 'ar' ? 'الحصيلة' : 'Synthèse'}</span>
-                </button>
-              )}
-              {perms.canSocialPages && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('social')}
-                  className={navTabCls(activeTab === 'social')}
-                >
-                  <Globe className="h-3.5 w-3.5" />
-                  <span>{lang === 'ar' ? 'الصفحات' : 'Pages sociales'}</span>
-                </button>
-              )}
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span>{item.label}</span>
+                    {item.count !== undefined && (
+                      <span
+                        className={`ms-0.5 rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none tabular-nums ${
+                          active
+                            ? 'bg-white/22 text-white'
+                            : darkMode
+                              ? 'bg-rose-500/20 text-rose-300'
+                              : 'bg-rose-100 text-rose-700'
+                        }`}
+                      >
+                        {item.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </nav>
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            {isPreview && (
-              <button
-                type="button"
-                onClick={onExitPreview}
-                className={`cursor-pointer rounded-lg border px-3 py-1.5 text-[11px] font-bold transition-colors ${
-                  darkMode
-                    ? 'border-amber-400/60 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-                    : 'border-amber-600 bg-amber-100 text-amber-950 hover:bg-amber-200'
-                }`}
-              >
-                {lang === 'ar' ? 'إنهاء المعاينة' : "Quitter l'aperçu"}
-              </button>
-            )}
             <button
               type="button"
               onClick={() => void loadData(true)}
               disabled={refreshing}
+              title={lang === 'ar' ? 'تحديث البيانات' : 'Actualiser les données'}
               aria-label={lang === 'ar' ? 'تحديث' : 'Actualiser'}
               className={iconBtnCls}
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              <RefreshCw
+                className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`}
+              />
             </button>
             <button
               type="button"
-              onClick={() => setLang((prev) => (prev === 'fr' ? 'ar' : 'fr'))}
+              onClick={toggleLang}
               aria-label="Changer de langue FR/AR"
-              className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
+              className={`inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-bold whitespace-nowrap transition-colors ${
                 darkMode
-                  ? 'border-slate-700/80 bg-[#0c1b2e] text-slate-100 hover:border-sky-400/50 hover:bg-[#122640]'
-                  : 'border-slate-300 bg-white text-[#0b1b33] hover:border-[#0b3a8f]/40 hover:bg-slate-50'
+                  ? 'border-slate-700/80 bg-[#0d1c30] text-slate-100 hover:border-sky-400/60 hover:bg-[#132640]'
+                  : 'border-[#dce4f0] bg-white text-[#0a192f] hover:border-[#0b3a8f]/45 hover:bg-[#eef3fa]'
               }`}
             >
-              <Languages className="h-3.5 w-3.5" />
+              <Languages className="h-4 w-4" />
               <span>{lang === 'fr' ? 'AR' : 'FR'}</span>
             </button>
             <button
               type="button"
-              onClick={() => setDarkMode((prev) => !prev)}
-              aria-label={darkMode ? 'Passer en thème clair' : 'Passer en thème sombre'}
+              onClick={handleToggleDark}
+              title={darkMode ? 'Passer en mode clair' : 'Passer en mode sombre'}
+              aria-label={
+                darkMode ? 'Passer en thème clair' : 'Passer en thème sombre'
+              }
               className={iconBtnCls}
             >
-              {darkMode ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+              {darkMode ? (
+                <Sun className="h-4 w-4" />
+              ) : (
+                <Moon className="h-4 w-4" />
+              )}
             </button>
             {!isPreview && (
               <button
                 type="button"
                 onClick={() => void logout()}
                 aria-label={lang === 'ar' ? 'تسجيل الخروج' : 'Se déconnecter'}
-                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold whitespace-nowrap transition-colors ${
                   darkMode
-                    ? 'border-slate-700/80 bg-[#0c1b2e] text-slate-200 hover:border-red-500/50 hover:text-red-300'
-                    : 'border-slate-300 bg-white text-[#22344f] hover:border-red-400 hover:bg-red-50 hover:text-red-700'
+                    ? 'border-slate-700/80 bg-[#0d1c30] text-slate-200 hover:border-rose-500/50 hover:bg-rose-500/10 hover:text-rose-300'
+                    : 'border-[#dce4f0] bg-white text-[#22344f] hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700'
                 }`}
               >
-                <LogOut className="h-3.5 w-3.5" />
+                <LogOut className="h-4 w-4" />
                 <span className="hidden md:inline">
                   {lang === 'ar' ? 'خروج' : 'Déconnexion'}
                 </span>
@@ -427,7 +572,26 @@ export const CaApp: React.FC<CaAppProps> = ({
         </div>
       </header>
 
-      {/* Monumental Architectural Identity Header (hidden on synthesis, full-screen map, and print) */}
+      {/* Offline resilience banner (borrowed from Direction console) */}
+      {!online && (
+        <div
+          role="status"
+          className={`flex items-center justify-center gap-2 border-b px-4 py-1.5 text-center text-xs font-semibold print:hidden ${
+            darkMode
+              ? 'border-amber-400/35 bg-amber-500/15 text-amber-200'
+              : 'border-amber-300 bg-amber-50 text-amber-900'
+          }`}
+        >
+          <WifiOff className="h-3.5 w-3.5 shrink-0" />
+          <span>
+            {lang === 'ar'
+              ? 'أنت غير متصل بالإنترنت — قد لا تُرسل الصور والتحديثات مؤقتاً.'
+              : "Hors ligne — l'envoi des photos et les mises à jour reprendront dès le retour du réseau."}
+          </span>
+        </div>
+      )}
+
+      {/* Architectural Identity Header (hidden on synthesis, full-screen map, and print) */}
       {activeTab !== 'synthesis' && activeTab !== 'map' && (
         <div className="print:hidden">
           <CaIdentityBanner
@@ -444,16 +608,20 @@ export const CaApp: React.FC<CaAppProps> = ({
       <main
         className={
           activeTab === 'map'
-            ? 'relative w-full print:m-0 print:max-w-none print:p-0'
-            : 'mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 print:m-0 print:max-w-none print:p-0'
+            ? 'relative w-full pb-[calc(58px+env(safe-area-inset-bottom))] lg:pb-0 print:m-0 print:max-w-none print:p-0'
+            : activeTab === 'overview'
+              ? 'mx-auto max-w-[1440px] px-3 pt-0 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:px-6 sm:pb-8 lg:px-8 lg:pb-10 print:m-0 print:max-w-none print:p-0'
+              : 'mx-auto max-w-[1440px] px-3 py-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-6 lg:px-8 lg:pb-8 print:m-0 print:max-w-none print:p-0'
         }
       >
         {errorMsg && activeTab !== 'map' && (
           <div
-            className={`mb-5 flex items-center gap-2 rounded-xl border px-4 py-3 text-xs font-medium ${
+            className={`mb-5 flex items-center gap-2.5 rounded-2xl border px-4 py-3 text-xs font-semibold ${
+              activeTab === 'overview' ? 'relative z-20 mt-4' : ''
+            } ${
               darkMode
-                ? 'border-red-500/50 bg-red-500/10 text-red-300'
-                : 'border-red-200 bg-red-50 text-red-700'
+                ? 'border-rose-500/45 bg-rose-500/12 text-rose-200'
+                : 'border-rose-200 bg-rose-50 text-rose-800'
             }`}
           >
             <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -465,11 +633,32 @@ export const CaApp: React.FC<CaAppProps> = ({
           <div
             className={
               activeTab === 'map'
-                ? `flex h-[calc(100dvh-3.5rem)] items-center justify-center text-sm ${panelCls}`
-                : `ca-enter rounded-2xl border p-12 text-center text-sm ${panelCls}`
+                ? `flex h-[calc(100dvh-4rem)] items-center justify-center text-sm ${panelCls}`
+                : activeTab === 'overview'
+                  ? 'ca-enter relative z-20 -mt-12 space-y-5 sm:-mt-14'
+                  : 'ca-enter space-y-5'
             }
           >
-            {lang === 'ar' ? 'جاري تحميل بيانات المقاطعة...' : 'Chargement des signalements...'}
+            {activeTab === 'map' ? (
+              <span className="font-medium">
+                {lang === 'ar'
+                  ? 'جاري تحميل الخريطة...'
+                  : 'Chargement de la carte...'}
+              </span>
+            ) : (
+              <>
+                <div className={`h-44 animate-pulse rounded-2xl border ${panelCls}`} />
+                <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                  {[0, 1, 2, 3].map((idx) => (
+                    <div
+                      key={idx}
+                      className={`h-24 animate-pulse rounded-2xl border ${panelCls}`}
+                    />
+                  ))}
+                </div>
+                <div className={`h-64 animate-pulse rounded-2xl border ${panelCls}`} />
+              </>
+            )}
           </div>
         ) : (
           <div key={activeTab} className="ca-tab-panel">
@@ -478,26 +667,33 @@ export const CaApp: React.FC<CaAppProps> = ({
                 circonscriptionId={effectiveCircId}
                 anomalies={anomalies}
                 canTreat={perms.canTreat}
+                canRegistry={perms.canRegistry}
                 darkMode={darkMode}
                 lang={lang}
                 onOpenRecord={(rec) => setSelectedRecord(rec)}
-                onOpenRegistry={() => setActiveTab('registry')}
+                onOpenRegistry={handleOpenRegistry}
               />
-            ) : activeTab === 'registry' ? (
+            ) : activeTab === 'registry' && perms.canRegistry ? (
               <CaRegistryView
                 circonscriptionId={effectiveCircId}
                 anomalies={anomalies}
                 canTreat={perms.canTreat}
                 canExport={perms.canExport}
+                canBulkExport={perms.canExport && perms.canBulkExport}
+                canPrintPdf={perms.canPrintPdf}
+                canMap={perms.canMap}
+                initialFilter={registryJump}
                 darkMode={darkMode}
                 lang={lang}
                 onOpenRecord={(rec) => setSelectedRecord(rec)}
+                onFocusMap={handleFocusOnMap}
               />
             ) : activeTab === 'map' && perms.canMap ? (
               <CaSatelliteView
                 circonscriptionId={effectiveCircId}
                 anomalies={anomalies}
                 canTreat={perms.canTreat}
+                focusRecordId={focusMapRecordId}
                 darkMode={darkMode}
                 lang={lang}
                 onTreatRecord={(rec) => setSelectedRecord(rec)}
@@ -507,11 +703,16 @@ export const CaApp: React.FC<CaAppProps> = ({
                 circonscriptionId={effectiveCircId}
                 anomalies={anomalies}
                 canExport={perms.canExport}
+                canAiSynthesis={perms.canSynthesis && perms.canAiSynthesis}
+                canCustomizeSynthesis={
+                  perms.canSynthesis && perms.canCustomizeSynthesis
+                }
+                canPrintPdf={perms.canPrintPdf}
                 isPreview={isPreview}
                 darkMode={darkMode}
                 lang={lang}
                 onOpenRecord={(rec) => setSelectedRecord(rec)}
-                onOpenRegistry={() => setActiveTab('registry')}
+                onOpenRegistry={() => handleOpenRegistry()}
               />
             ) : activeTab === 'social' && perms.canSocialPages ? (
               <CaSocialPagesView
@@ -526,10 +727,67 @@ export const CaApp: React.FC<CaAppProps> = ({
         )}
       </main>
 
+      {/* Mobile & Tablet Fixed Bottom Tab Bar (thumb-zone ergonomic nav, borrowed from DirectionApp) */}
+      <nav
+        aria-label="Navigation mobile CA"
+        className={`fixed inset-x-0 bottom-0 z-30 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden print:hidden ${
+          darkMode
+            ? 'border-slate-800/90 bg-[#07111f]/94 text-slate-300'
+            : 'border-[#dce4f0] bg-white/94 text-[#42536b] shadow-[0_-6px_22px_rgba(11,58,143,0.08)]'
+        }`}
+      >
+        <div className={`mx-auto grid max-w-2xl ${mobileGridColsCls}`}>
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                aria-current={active ? 'page' : undefined}
+                className={`relative flex min-h-[58px] cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold transition-colors duration-150 sm:text-[11px] ${
+                  active
+                    ? darkMode
+                      ? 'text-[#7aa7ff]'
+                      : 'text-[#0b3a8f]'
+                    : darkMode
+                      ? 'text-slate-400 hover:text-slate-200'
+                      : 'text-[#5b6b82] hover:text-[#0a192f]'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`absolute top-0 h-0.5 rounded-full transition-all duration-150 ${
+                    active
+                      ? darkMode
+                        ? 'w-8 bg-[#7aa7ff]'
+                        : 'w-8 bg-[#0b3a8f]'
+                      : 'w-0 bg-transparent'
+                  }`}
+                />
+                <span className="relative inline-flex">
+                  <Icon className="h-[20px] w-[20px]" aria-hidden="true" />
+                  {item.count !== undefined && (
+                    <span className="absolute -end-2.5 -top-1.5 inline-flex min-w-[16px] items-center justify-center rounded-full bg-rose-600 px-1 font-mono text-[9px] font-bold leading-4 text-white tabular-nums">
+                      {item.count > 99 ? '99+' : item.count}
+                    </span>
+                  )}
+                </span>
+                <span className="max-w-full truncate whitespace-nowrap">
+                  {item.shortLabel}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
       {selectedRecord && (
         <CaTreatmentModal
           record={selectedRecord}
           canTreat={perms.canTreat}
+          canViewHistory={perms.canViewHistory}
           isPreview={isPreview}
           darkMode={darkMode}
           lang={lang}

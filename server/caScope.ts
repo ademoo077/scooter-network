@@ -13,11 +13,51 @@ import { isLocationInScope, type AuthUser, type EffectiveScope } from './scope';
 
 export const DEFAULT_CA_PERMISSIONS: CaPermissions = {
   canTreat: true,
+  canRegistry: true,
   canExport: true,
+  canBulkExport: true,
+  canPrintPdf: true,
   canSynthesis: true,
+  canAiSynthesis: true,
+  canCustomizeSynthesis: true,
   canSocialPages: true,
   canMap: true,
+  canViewHistory: true,
 };
+
+export const EMPTY_CA_PERMISSIONS: CaPermissions = {
+  canTreat: false,
+  canRegistry: false,
+  canExport: false,
+  canBulkExport: false,
+  canPrintPdf: false,
+  canSynthesis: false,
+  canAiSynthesis: false,
+  canCustomizeSynthesis: false,
+  canSocialPages: false,
+  canMap: false,
+  canViewHistory: false,
+};
+
+export function resolveEffectiveCaPermissions(
+  defaults: CaPermissions,
+  overrides: CaPermissionOverrides
+): CaPermissions {
+  return {
+    canTreat: overrides.canTreat ?? defaults.canTreat,
+    canRegistry: overrides.canRegistry ?? defaults.canRegistry,
+    canExport: overrides.canExport ?? defaults.canExport,
+    canBulkExport: overrides.canBulkExport ?? defaults.canBulkExport,
+    canPrintPdf: overrides.canPrintPdf ?? defaults.canPrintPdf,
+    canSynthesis: overrides.canSynthesis ?? defaults.canSynthesis,
+    canAiSynthesis: overrides.canAiSynthesis ?? defaults.canAiSynthesis,
+    canCustomizeSynthesis:
+      overrides.canCustomizeSynthesis ?? defaults.canCustomizeSynthesis,
+    canSocialPages: overrides.canSocialPages ?? defaults.canSocialPages,
+    canMap: overrides.canMap ?? defaults.canMap,
+    canViewHistory: overrides.canViewHistory ?? defaults.canViewHistory,
+  };
+}
 
 export interface CaVisibilityCandidate {
   id: string;
@@ -187,12 +227,20 @@ export async function getCaPermissionOverrides(
 ): Promise<CaPermissionOverrides> {
   const row = await db.get<{
     can_treat: boolean | number | null;
+    can_registry: boolean | number | null;
     can_export: boolean | number | null;
+    can_bulk_export: boolean | number | null;
+    can_print_pdf: boolean | number | null;
     can_synthesis: boolean | number | null;
+    can_ai_synthesis: boolean | number | null;
+    can_customize_synthesis: boolean | number | null;
     can_social_pages: boolean | number | null;
     can_map: boolean | number | null;
+    can_view_history: boolean | number | null;
   }>(
-    `SELECT can_treat, can_export, can_synthesis, can_social_pages, can_map
+    `SELECT can_treat, can_registry, can_export, can_bulk_export, can_print_pdf,
+            can_synthesis, can_ai_synthesis, can_customize_synthesis,
+            can_social_pages, can_map, can_view_history
      FROM ca_permissions WHERE circonscription_id = $1`,
     [circonscriptionId]
   );
@@ -204,10 +252,16 @@ export async function getCaPermissionOverrides(
 
   return {
     canTreat: norm(row?.can_treat),
+    canRegistry: norm(row?.can_registry),
     canExport: norm(row?.can_export),
+    canBulkExport: norm(row?.can_bulk_export),
+    canPrintPdf: norm(row?.can_print_pdf),
     canSynthesis: norm(row?.can_synthesis),
+    canAiSynthesis: norm(row?.can_ai_synthesis),
+    canCustomizeSynthesis: norm(row?.can_customize_synthesis),
     canSocialPages: norm(row?.can_social_pages),
     canMap: norm(row?.can_map),
+    canViewHistory: norm(row?.can_view_history),
   };
 }
 
@@ -217,22 +271,10 @@ export async function getEffectiveCaPermissions(
 ): Promise<CaPermissions> {
   const defaults = await getCaDefaultPermissions(db);
   if (!circonscriptionId || !isValidCirconscriptionId(circonscriptionId)) {
-    return {
-      canTreat: false,
-      canExport: false,
-      canSynthesis: false,
-      canSocialPages: false,
-      canMap: false,
-    };
+    return { ...EMPTY_CA_PERMISSIONS };
   }
   const overrides = await getCaPermissionOverrides(db, circonscriptionId);
-  return {
-    canTreat: overrides.canTreat ?? defaults.canTreat,
-    canExport: overrides.canExport ?? defaults.canExport,
-    canSynthesis: overrides.canSynthesis ?? defaults.canSynthesis,
-    canSocialPages: overrides.canSocialPages ?? defaults.canSocialPages,
-    canMap: overrides.canMap ?? defaults.canMap,
-  };
+  return resolveEffectiveCaPermissions(defaults, overrides);
 }
 
 export async function hasCaPermission(
@@ -242,5 +284,10 @@ export async function hasCaPermission(
 ): Promise<boolean> {
   if (user.role !== 'responsable_ca') return true;
   const perms = await getEffectiveCaPermissions(db, user.circonscriptionId);
+  if (key === 'canAiSynthesis') return Boolean(perms.canSynthesis && perms.canAiSynthesis);
+  if (key === 'canCustomizeSynthesis') {
+    return Boolean(perms.canSynthesis && perms.canCustomizeSynthesis);
+  }
+  if (key === 'canBulkExport') return Boolean(perms.canExport && perms.canBulkExport);
   return Boolean(perms[key]);
 }

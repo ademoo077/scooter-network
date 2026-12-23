@@ -375,10 +375,16 @@ describe('Phase 1 — responsable_ca RBAC, Isolation, Treatment & Permissions', 
     expect(caALogin.body.user.circonscriptionId).toBe('sidi_mhamed');
     expect(caALogin.body.caPermissions).toEqual({
       canTreat: true,
+      canRegistry: true,
       canExport: true,
+      canBulkExport: true,
+      canPrintPdf: true,
       canSynthesis: true,
+      canAiSynthesis: true,
+      canCustomizeSynthesis: true,
       canSocialPages: true,
       canMap: true,
+      canViewHistory: true,
     });
     const sidiDef = CIRCONSCRIPTIONS.find((c) => c.id === 'sidi_mhamed')!;
     expect(caALogin.body.scope.all).toBe(false);
@@ -685,6 +691,36 @@ describe('Phase 1 — responsable_ca RBAC, Isolation, Treatment & Permissions', 
     // CA B (rouiba) unaffected
     expect((await caBClient.request('/api/social-pages')).status).toBe(200);
     expect(caBUserId).toBeGreaterThan(0);
+  });
+
+  it('scopes GET /api/ca/anomalies/:id/history and enforces canViewHistory', async () => {
+    // CA A sees history for its own visible signalement
+    const okHist = await caAClient.request(`/api/ca/anomalies/${ids.caAValidUntreated1}/history`);
+    expect(okHist.status).toBe(200);
+    const okBody = await okHist.json();
+    expect(okBody.anomalyId).toBe(ids.caAValidUntreated1);
+    expect(Array.isArray(okBody.timeline)).toBe(true);
+    expect(okBody.timeline.length).toBeGreaterThanOrEqual(1);
+
+    // CA A cannot see history for interception or CA B records (404)
+    expect(
+      (await caAClient.request(`/api/ca/anomalies/${ids.caAInterception}/history`)).status
+    ).toBe(404);
+    expect(
+      (await caAClient.request(`/api/ca/anomalies/${ids.caBValidUntreated}/history`)).status
+    ).toBe(404);
+
+    // Disable canViewHistory for sidi_mhamed -> 403 FEATURE_DISABLED
+    await db.run(
+      `INSERT INTO ca_permissions (circonscription_id, can_view_history)
+       VALUES ('sidi_mhamed', false)
+       ON CONFLICT (circonscription_id) DO UPDATE SET can_view_history = false`
+    );
+    const blockedHist = await caAClient.request(
+      `/api/ca/anomalies/${ids.caAValidUntreated1}/history`
+    );
+    expect(blockedHist.status).toBe(403);
+    expect((await blockedHist.json()).code).toBe('FEATURE_DISABLED');
   });
 
   it('immediately revokes access when a responsable_ca account is suspended', async () => {

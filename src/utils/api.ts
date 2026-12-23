@@ -717,6 +717,21 @@ export const api = {
       };
     }>('/api/ca/synthesis-summary', { method: 'POST', json: payload }),
 
+  getCaAnomalyHistory: (id: string) =>
+    apiFetch<{
+      anomalyId: string;
+      timeline: {
+        id: number;
+        eventType: string;
+        fromStatus: string | null;
+        toStatus: string | null;
+        note: string | null;
+        actorName: string;
+        actorRole: string;
+        createdAt: string;
+      }[];
+    }>(`/api/ca/anomalies/${encodeURIComponent(id)}/history`),
+
   validateAnomaly: (
     id: string,
     decision: 'valide' | 'rejete',

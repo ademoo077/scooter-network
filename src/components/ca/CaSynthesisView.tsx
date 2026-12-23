@@ -51,6 +51,9 @@ interface CaSynthesisViewProps {
   circonscriptionId: CirconscriptionId;
   anomalies: AnomalyRecord[];
   canExport: boolean;
+  canAiSynthesis?: boolean;
+  canCustomizeSynthesis?: boolean;
+  canPrintPdf?: boolean;
   isPreview?: boolean;
   darkMode: boolean;
   lang: 'fr' | 'ar';
@@ -125,6 +128,9 @@ export const CaSynthesisView: React.FC<CaSynthesisViewProps> = ({
   circonscriptionId,
   anomalies,
   canExport,
+  canAiSynthesis = true,
+  canCustomizeSynthesis = true,
+  canPrintPdf = true,
   isPreview = false,
   darkMode,
   lang,
@@ -440,8 +446,17 @@ export const CaSynthesisView: React.FC<CaSynthesisViewProps> = ({
     });
   };
 
+  // Fall back to standard A4 mode when customization permission is revoked
+  useEffect(() => {
+    if (!canCustomizeSynthesis) {
+      setShowStatsConfigPanel(false);
+      setShowStandardCustomizer(false);
+      setConfig((prev) => (prev.enabled ? { ...prev, enabled: false } : prev));
+    }
+  }, [canCustomizeSynthesis]);
+
   const generateAiSummary = async (forceRefresh = false) => {
-    if (isPreview) return;
+    if (isPreview || !canAiSynthesis) return;
     setAiLoading(true);
     setAiError(null);
     try {
@@ -493,133 +508,146 @@ export const CaSynthesisView: React.FC<CaSynthesisViewProps> = ({
   }`;
 
   return (
-    <div dir={isAr ? 'rtl' : 'ltr'} className="space-y-5">
+    <div dir={isAr ? 'rtl' : 'ltr'} className="w-full min-w-0 space-y-4 sm:space-y-5">
       {/* Mode Switcher & Actions Toolbar (hidden on print) */}
       <div className={`border p-3 sm:p-4 print:hidden ${toolbarCls}`}>
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
             <button
               type="button"
               onClick={() => {
                 setShowStatsConfigPanel(false);
                 safeUpdateConfig((prev) => ({ ...prev, enabled: false }));
               }}
-              className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition ${
+              className={`inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-semibold whitespace-nowrap transition ${
                 !config.enabled
                   ? 'bg-sky-600 text-white shadow-xs'
                   : subBtnIdle
               }`}
             >
               <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{isAr ? 'الملخص القياسي A4' : 'Synthèse standard A4'}</span>
+              <span className="sm:hidden">{isAr ? 'قياسي A4' : 'Standard A4'}</span>
+              <span className="hidden sm:inline">
+                {isAr ? 'الملخص القياسي A4' : 'Synthèse standard A4'}
+              </span>
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowStatsConfigPanel(false);
-                setShowStandardCustomizer(false);
-                safeUpdateConfig((prev) => ({ ...prev, enabled: true }));
-              }}
-              className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition ${
-                config.enabled && !showStatsConfigPanel
-                  ? 'bg-sky-600 text-white shadow-xs'
-                  : subBtnIdle
-              }`}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{isAr ? 'ملخص مخصص' : 'Synthèse personnalisable'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowStatsConfigPanel(true);
-                setShowStandardCustomizer(false);
-                safeUpdateConfig((prev) => ({
-                  ...prev,
-                  enabled: true,
-                  statsConfig: { ...prev.statsConfig, enabled: true },
-                }));
-              }}
-              className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition ${
-                config.enabled && showStatsConfigPanel
-                  ? 'bg-sky-600 text-white shadow-xs'
-                  : subBtnIdle
-              }`}
-            >
-              <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{isAr ? 'جداول متقاطعة' : 'Tableaux croisés'}</span>
-            </button>
+            {canCustomizeSynthesis && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowStatsConfigPanel(false);
+                    setShowStandardCustomizer(false);
+                    safeUpdateConfig((prev) => ({ ...prev, enabled: true }));
+                  }}
+                  className={`inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-semibold whitespace-nowrap transition ${
+                    config.enabled && !showStatsConfigPanel
+                      ? 'bg-sky-600 text-white shadow-xs'
+                      : subBtnIdle
+                  }`}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="sm:hidden">{isAr ? 'مخصص' : 'Personnalisable'}</span>
+                  <span className="hidden sm:inline">
+                    {isAr ? 'ملخص مخصص' : 'Synthèse personnalisable'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowStatsConfigPanel(true);
+                    setShowStandardCustomizer(false);
+                    safeUpdateConfig((prev) => ({
+                      ...prev,
+                      enabled: true,
+                      statsConfig: { ...prev.statsConfig, enabled: true },
+                    }));
+                  }}
+                  className={`inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-semibold whitespace-nowrap transition ${
+                    config.enabled && showStatsConfigPanel
+                      ? 'bg-sky-600 text-white shadow-xs'
+                      : subBtnIdle
+                  }`}
+                >
+                  <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="sm:hidden">{isAr ? 'متقاطعة' : 'Croisés'}</span>
+                  <span className="hidden sm:inline">
+                    {isAr ? 'جداول متقاطعة' : 'Tableaux croisés'}
+                  </span>
+                </button>
+              </>
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {!config.enabled && (
+          <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
+            {canCustomizeSynthesis && !config.enabled && (
               <button
                 type="button"
                 onClick={() => setShowStandardCustomizer((s) => !s)}
-                className={actionBtnCls}
+                className={`${actionBtnCls} justify-center sm:justify-start`}
               >
-                <Palette className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{isAr ? 'تخصيص' : 'Personnaliser'}</span>
+                <Palette className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{isAr ? 'تخصيص' : 'Personnaliser'}</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => setShowPhotoHeader((p) => !p)}
-              className={actionBtnCls}
+              className={`${actionBtnCls} justify-center sm:justify-start`}
             >
-              <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>
+              <ImageIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">
                 {showPhotoHeader
                   ? isAr
-                    ? 'إخفاء صورة الغلاف'
-                    : 'Masquer en-tête photo'
+                    ? 'إخفاء الغلاف'
+                    : 'Masquer photo'
                   : isAr
-                    ? 'إظهار صورة الغلاف'
-                    : 'Afficher en-tête photo'}
+                    ? 'إظهار الغلاف'
+                    : 'Afficher photo'}
               </span>
             </button>
-            {!isPreview && (
+            {!isPreview && canAiSynthesis && (
               <button
                 type="button"
                 onClick={() => void generateAiSummary(Boolean(aiSummary))}
                 disabled={aiLoading}
-                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-sky-500/60 bg-sky-600 px-3 text-xs font-semibold text-white transition hover:bg-sky-500 disabled:opacity-50"
+                className="inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-sky-500/60 bg-sky-600 px-3 text-xs font-semibold text-white transition hover:bg-sky-500 disabled:opacity-50 sm:justify-start"
               >
                 {aiLoading ? (
-                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin" />
                 ) : (
-                  <FileText className="h-3.5 w-3.5" />
+                  <FileText className="h-3.5 w-3.5 shrink-0" />
                 )}
-                <span>
+                <span className="truncate">
                   {aiSummary
                     ? isAr
-                      ? 'تحديث الملخص الذكي'
+                      ? 'تحديث IA'
                       : 'Actualiser IA'
                     : isAr
-                      ? 'توليد الملخص الذكي'
+                      ? 'ملخص IA'
                       : 'Synthèse IA'}
                 </span>
               </button>
             )}
             {canExport && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => exportAnomaliesCsv(reportAnomalies, 'ALL', socialPages)}
-                  className={actionBtnCls}
-                >
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>CSV</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className={actionBtnCls}
-                >
-                  <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{isAr ? 'طباعة / PDF' : 'Imprimer / PDF'}</span>
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={() => exportAnomaliesCsv(reportAnomalies, 'ALL', socialPages)}
+                className={`${actionBtnCls} justify-center sm:justify-start`}
+              >
+                <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>CSV</span>
+              </button>
+            )}
+            {canPrintPdf && (
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className={`${actionBtnCls} col-span-2 justify-center sm:col-span-1 sm:justify-start`}
+              >
+                <Printer className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{isAr ? 'طباعة / PDF' : 'Imprimer / PDF'}</span>
+              </button>
             )}
           </div>
         </div>
@@ -722,7 +750,11 @@ export const CaSynthesisView: React.FC<CaSynthesisViewProps> = ({
       {aiError && (
         <div
           role="alert"
-          className="mx-auto flex max-w-[794px] items-center gap-2 rounded-xl border border-red-400/60 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-900 print:hidden"
+          className={`mx-auto flex max-w-[794px] items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-medium print:hidden ${
+            darkMode
+              ? 'border-red-500/45 bg-red-500/12 text-red-200'
+              : 'border-red-300 bg-red-50 text-red-900'
+          }`}
         >
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{aiError}</span>
@@ -829,9 +861,9 @@ export const CaSynthesisView: React.FC<CaSynthesisViewProps> = ({
           </div>
         )}
 
-        {/* Platform White Paper Report Views (floating crisp white paper, NO outer white slab) */}
+        {/* Platform White Paper Report Views (fluid responsive sheet on screen, exact A4 on print) */}
         <div
-          className={`force-light-paper overflow-x-auto pb-4 print:w-full print:overflow-visible print:pb-0 ${
+          className={`force-light-paper w-full min-w-0 pb-4 print:w-full print:overflow-visible print:pb-0 ${
             darkMode ? 'ca-synthesis-dark-meta' : ''
           }`}
         >

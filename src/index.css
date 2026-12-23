@@ -283,14 +283,12 @@
   line-height: 1.8;
 }
 
-.font-mono-tabular,
-.tabular-nums {
+.font-mono-tabular {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
-html[lang='ar'] .tabular-nums:not(.font-mono-tabular) {
-  font-family: var(--font-arabic);
+.tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 

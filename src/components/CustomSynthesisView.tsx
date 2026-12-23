@@ -407,13 +407,13 @@ export const CustomSynthesisView: React.FC<CustomSynthesisViewProps> = ({
     ) {
       return 'grid grid-cols-1 gap-3 items-center';
     }
-    return 'grid grid-cols-[1.15fr_0.85fr] gap-4 items-center';
+    return 'grid grid-cols-1 gap-4 md:grid-cols-[1.15fr_0.85fr] md:items-center print:grid-cols-[1.15fr_0.85fr] print:items-center';
   };
 
   const renderTableWrapperClass = (layout: SectionDisplayLayout) => {
-    if (layout === 'table_only') return '';
-    if (layout === 'stacked' || isA5) return 'border-b pb-2.5';
-    return 'border-r pr-3';
+    if (layout === 'table_only') return 'overflow-x-auto min-w-0';
+    if (layout === 'stacked' || isA5) return 'overflow-x-auto min-w-0 border-b pb-2.5';
+    return 'overflow-x-auto min-w-0 border-b pb-3 md:border-b-0 md:pb-0 md:border-r md:pr-3 print:border-b-0 print:pb-0 print:border-r print:pr-3';
   };
 
   const renderHeaderControls = (
@@ -1808,14 +1808,15 @@ export const CustomSynthesisView: React.FC<CustomSynthesisViewProps> = ({
   };
 
   return (
-    <div className="w-full overflow-x-auto pb-8 print:overflow-visible print:pb-0">
+    <div className="w-full min-w-0 pb-6 sm:pb-8 print:overflow-visible print:pb-0">
       <div
-        className="no-print mx-auto mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600"
+        className="no-print mx-auto mb-3 flex w-full flex-col gap-2.5 text-xs text-slate-600 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
         style={{ maxWidth: `${dims.widthPx}px` }}
       >
         <div className="flex items-center gap-2 flex-wrap">
           <span>
-            Synthèse sur mesure · {dims.label} ({dims.dimensionsMm}) ·{' '}
+            Synthèse sur mesure · {dims.label}{' '}
+            <span className="hidden sm:inline">({dims.dimensionsMm})</span> ·{' '}
             {metrics.total} anomalie(s)
           </span>
           {effectiveTypesOnlyDomaines.length > 0 && (
@@ -1824,26 +1825,30 @@ export const CustomSynthesisView: React.FC<CustomSynthesisViewProps> = ({
             </span>
           )}
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
           {onUpdateConfig && (
             <button
               type="button"
               onClick={() => setEditMode((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
+              className={`inline-flex min-h-9 items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer sm:whitespace-nowrap ${
                 editMode
                   ? 'bg-slate-900 border-slate-900 text-white'
                   : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
               }`}
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              {editMode ? 'Terminer édition libre' : 'Édition libre des blocs'}
+              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                {editMode ? 'Terminer' : 'Édition blocs'}
+              </span>
             </button>
           )}
           <button
             type="button"
             onClick={handleDownloadPdf}
             disabled={pdfStatus === 'exporting'}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white rounded-lg shadow-xs transition-opacity hover:opacity-95 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+            className={`inline-flex min-h-9 items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white rounded-lg shadow-xs transition-opacity hover:opacity-95 disabled:opacity-60 cursor-pointer whitespace-nowrap ${
+              !onUpdateConfig ? 'col-span-2 sm:col-span-1' : ''
+            }`}
             style={{ backgroundColor: appearance.accentColor }}
           >
             {pdfStatus === 'exporting' ? (
@@ -1894,11 +1899,11 @@ export const CustomSynthesisView: React.FC<CustomSynthesisViewProps> = ({
       <main
         ref={sheetRef}
         data-paper-format={paperFormat}
-        className="print-only-sheet mx-auto border shadow-sm flex flex-col"
+        className={`print-only-sheet mx-auto w-full min-w-0 rounded-xl border shadow-sm flex flex-col p-3.5 sm:p-6 md:p-7 print:rounded-none print:border-0 print:p-0 print:shadow-none ${
+          isA5 ? 'sm:min-h-[700px]' : 'md:min-h-[1040px]'
+        }`}
         style={{
-          width: `${dims.widthPx}px`,
-          minHeight: `${dims.minHeightPx}px`,
-          padding: dims.paddingCss,
+          maxWidth: `${dims.widthPx}px`,
           gap: `${isCompact ? Math.max(8, dims.gapPx - 4) : dims.gapPx}px`,
           backgroundColor: appearance.sheetBgColor,
           color: appearance.textColor,
@@ -1909,27 +1914,27 @@ export const CustomSynthesisView: React.FC<CustomSynthesisViewProps> = ({
         {/* Header */}
         {appearance.showHeaderBanner && (
           <header
-            className={`flex justify-between items-end border-b-2 ${
-              isA5 ? 'pb-2 gap-2' : 'pb-3'
+            className={`flex flex-col items-start gap-2.5 border-b-2 sm:flex-row sm:items-end sm:justify-between print:flex-row print:items-end print:justify-between ${
+              isA5 ? 'pb-2' : 'pb-3'
             }`}
             style={{ borderColor: appearance.textColor }}
           >
-            <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
               {appearance.showWilayaLogo !== false && (
-                <WilayaLogo size={isA5 ? 'sm' : 'md'} />
+                <WilayaLogo size={isA5 ? 'sm' : 'md'} className="shrink-0" />
               )}
               <div className="min-w-0">
                 <div
-                  className={`font-bold tracking-[0.08em] uppercase mb-1 ${
-                    isA5 ? 'text-[8.5px]' : 'text-[10px]'
+                  className={`font-bold tracking-[0.06em] uppercase mb-0.5 sm:mb-1 ${
+                    isA5 ? 'text-[8.5px]' : 'text-[9px] sm:text-[10px]'
                   }`}
                   style={{ color: appearance.accentColor }}
                 >
                   {appearance.eyebrowText}
                 </div>
                 <h1
-                  className={`font-display font-extrabold tracking-[-0.02em] leading-[1.15] ${
-                    isA5 ? 'text-[16px]' : 'text-[21px]'
+                  className={`font-display font-extrabold tracking-[-0.02em] leading-[1.2] break-words ${
+                    isA5 ? 'text-[15px] sm:text-[16px]' : 'text-[17px] sm:text-[21px]'
                   }`}
                   style={{ color: appearance.textColor }}
                 >
@@ -1937,7 +1942,7 @@ export const CustomSynthesisView: React.FC<CustomSynthesisViewProps> = ({
                 </h1>
               </div>
             </div>
-            <div className="text-right flex flex-col items-end gap-1 max-w-[300px] shrink-0">
+            <div className="flex flex-col items-start gap-1 sm:items-end sm:text-right sm:max-w-[300px] print:items-end print:text-right shrink-0">
               <div
                 className={`inline-flex items-center gap-1.5 rounded border font-semibold ${
                   isA5 ? 'px-2 py-0.5 text-[9.5px]' : 'px-2.5 py-1 text-[10.5px]'
@@ -2004,7 +2009,9 @@ export const CustomSynthesisView: React.FC<CustomSynthesisViewProps> = ({
                   visibleKpis.rate) && (
                   <div
                     className={`grid ${
-                      isA5 ? 'grid-cols-2 gap-2' : 'grid-cols-4 gap-3'
+                      isA5
+                        ? 'grid-cols-1 min-[390px]:grid-cols-2 gap-2 print:grid-cols-2'
+                        : 'grid-cols-1 min-[390px]:grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3 print:grid-cols-4'
                     }`}
                   >
                     {visibleKpis.total && (
@@ -2144,7 +2151,9 @@ export const CustomSynthesisView: React.FC<CustomSynthesisViewProps> = ({
                   config.showSections.socialAndPhotos) && (
                   <div
                     className={`grid ${
-                      isA5 ? 'grid-cols-2 gap-2' : 'grid-cols-4 gap-3'
+                      isA5
+                        ? 'grid-cols-1 min-[390px]:grid-cols-2 gap-2 print:grid-cols-2'
+                        : 'grid-cols-1 min-[390px]:grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3 print:grid-cols-4'
                     }`}
                   >
                     <div
@@ -2437,20 +2446,20 @@ export const CustomSynthesisView: React.FC<CustomSynthesisViewProps> = ({
         {/* Signature Block */}
         {appearance.showSignatureBlock && (
           <section
-            className="grid grid-cols-2 gap-6 pt-3 mt-1 border-t border-dashed"
+            className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-6 print:grid-cols-2 pt-3 mt-1 border-t border-dashed"
             style={{ borderColor: appearance.borderColor }}
           >
             <div className="text-[10.5px]">
               <div className="font-bold text-[#334155]">
                 {appearance.signatureLeftLabel}
               </div>
-              <div className="mt-8 border-b border-dotted border-slate-300 w-48" />
+              <div className="mt-8 border-b border-dotted border-slate-300 w-40 sm:w-48" />
             </div>
-            <div className="text-[10.5px] text-right flex flex-col items-end">
+            <div className="text-[10.5px] sm:text-right flex flex-col sm:items-end print:text-right print:items-end">
               <div className="font-bold text-[#334155]">
                 {appearance.signatureRightLabel}
               </div>
-              <div className="mt-8 border-b border-dotted border-slate-300 w-48" />
+              <div className="mt-8 border-b border-dotted border-slate-300 w-40 sm:w-48" />
             </div>
           </section>
         )}
@@ -2458,11 +2467,11 @@ export const CustomSynthesisView: React.FC<CustomSynthesisViewProps> = ({
         {/* Footer */}
         {appearance.showFooter && (
           <footer
-            className="mt-auto flex justify-between items-center pt-2 border-t text-[9.5px] text-[#64748b]"
+            className="mt-auto flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between print:flex-row print:items-center print:justify-between pt-2 border-t text-[9.5px] text-[#64748b]"
             style={{ borderColor: appearance.borderColor }}
           >
             <span>{appearance.footerLeftText}</span>
-            <span className="font-mono-tabular">
+            <span className="tabular-nums">
               {metrics.total} anomalie(s) · {formatFrDecimal(metrics.rate)}%
               traité · Format {dims.label}
             </span>
