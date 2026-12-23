@@ -100,8 +100,8 @@ export const AnomalySideDrawer: React.FC<AnomalySideDrawerProps> = ({
     : [];
 
   const surfaceCls = darkMode
-    ? 'bg-[#081629]/94 backdrop-blur-2xl border-white/[0.12] text-slate-50'
-    : 'bg-white/95 backdrop-blur-2xl border-slate-200 text-slate-950';
+    ? 'bg-[#081629] lg:bg-[#081629]/94 lg:backdrop-blur-2xl border-white/[0.12] text-slate-50'
+    : 'bg-white lg:bg-white/96 lg:backdrop-blur-2xl border-slate-200 text-slate-950';
   const mutedCls = darkMode ? 'text-slate-400' : 'text-slate-600';
   const cardCls = darkMode
     ? 'rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3.5'
@@ -138,7 +138,7 @@ export const AnomalySideDrawer: React.FC<AnomalySideDrawerProps> = ({
           aria-label={anomaly.reference}
         >
           <div
-            className="fixed inset-0 bg-slate-950/60 backdrop-blur-md"
+            className="fixed inset-0 bg-slate-950/70 sm:bg-slate-950/60 sm:backdrop-blur-md"
             onClick={onClose}
           />
 
@@ -146,7 +146,7 @@ export const AnomalySideDrawer: React.FC<AnomalySideDrawerProps> = ({
             initial={prefersReduced ? false : { x: slideOffset }}
             animate={{ x: 0 }}
             exit={prefersReduced ? undefined : { x: slideOffset }}
-            transition={{ type: 'spring', stiffness: 360, damping: 34 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
             className={`relative z-10 flex h-full w-full max-w-lg flex-col border-s shadow-2xl ${surfaceCls} ${
               darkMode ? stateMeta.borderStartDark : stateMeta.borderStartLight
             }`}

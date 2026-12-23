@@ -392,6 +392,29 @@ html[lang='ar'] .tabular-nums:not(.font-mono-tabular) {
   will-change: transform, opacity;
 }
 
+/* Mobile & tablet GPU optimization: freeze heavy ambient animations and blur layers */
+@media (max-width: 1023px) {
+  .dir-orb-a,
+  .dir-orb-b,
+  .dir-orb-c,
+  .dir-grid-drift,
+  .dir-radar-ring,
+  .dir-sheen {
+    animation: none !important;
+    will-change: auto !important;
+  }
+  .dir-orb-a,
+  .dir-orb-b,
+  .dir-orb-c {
+    filter: none !important;
+    opacity: 0.42 !important;
+  }
+  .dir-sheen,
+  .dir-radar-ring {
+    display: none !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after {

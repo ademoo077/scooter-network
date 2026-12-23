@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import type { AnomalyRecord } from '../../types/anomaly';
 import {
   AlertCircle,
@@ -251,17 +252,22 @@ export function normalizeSocialUrlClient(raw: string): string {
 
 /**
  * Shared Direction-inspired glass surface & control classes for /interception.
- * Uses crisp hairline borders, subtle backdrop blur, and AA contrast in dark & light modes.
+ * Uses crisp solid surfaces on mobile (fast GPU compositing) and glass backdrop-blur on desktop (lg:).
  */
+export const INTERCEPT_CARD_CONTENT_VISIBILITY: CSSProperties = {
+  contentVisibility: 'auto',
+  containIntrinsicSize: '0 84px',
+};
+
 export function getInterceptSurfaceClass(darkMode: boolean, interactive = false): string {
   const base = darkMode
-    ? 'rounded-2xl border border-white/[0.09] bg-[#09182b]/82 backdrop-blur-md shadow-[0_10px_30px_-18px_rgba(0,0,0,0.72)] text-slate-50'
-    : 'rounded-2xl border border-slate-200/90 bg-white/88 backdrop-blur-md shadow-[0_8px_24px_-16px_rgba(11,58,143,0.16)] text-slate-950';
+    ? 'rounded-2xl border border-white/[0.09] bg-[#09182b] lg:bg-[#09182b]/84 lg:backdrop-blur-md shadow-[0_8px_24px_-16px_rgba(0,0,0,0.7)] text-slate-50'
+    : 'rounded-2xl border border-slate-200/90 bg-white lg:bg-white/90 lg:backdrop-blur-md shadow-[0_6px_20px_-14px_rgba(11,58,143,0.14)] text-slate-950';
   if (!interactive) return base;
-  return `${base} transition-all duration-200 ease-out motion-reduce:transition-none ${
+  return `${base} transition-colors duration-150 ease-out motion-reduce:transition-none ${
     darkMode
-      ? 'hover:border-[#7aa7ff]/35 hover:bg-[#0c2038]/88 hover:shadow-[0_14px_34px_-18px_rgba(29,78,216,0.4)]'
-      : 'hover:border-[#0b3a8f]/35 hover:bg-white hover:shadow-[0_12px_28px_-16px_rgba(11,58,143,0.22)]'
+      ? 'hover:border-[#7aa7ff]/35 hover:bg-[#0c2038] lg:hover:bg-[#0c2038]/90'
+      : 'hover:border-[#0b3a8f]/35 hover:bg-slate-50/60 lg:hover:bg-white'
   }`;
 }
 

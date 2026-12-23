@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'motion/react';
 import {
   BarChart3,
@@ -33,24 +33,99 @@ import type {
 import { api, ApiError } from '../../utils/api';
 import { getCalendarWeeks, getCurrentWeekId } from '../../utils/weekCalendar';
 import { DirectionBackdrop } from '../direction/DirectionBackdrop';
-import { SocialPagesView } from '../SocialPagesView';
 import { AnomalySideDrawer } from './AnomalySideDrawer';
-import {
-  InterceptionFormView,
-  type InterceptionPrefill,
-} from './InterceptionFormView';
+import type { InterceptionPrefill } from './InterceptionFormView';
 import { InterceptionHomeView } from './InterceptionHomeView';
-import { InterceptionMapView } from './InterceptionMapView';
+import type { RegistryStateFilter } from './InterceptionRegistryView';
 import {
-  InterceptionRegistryView,
-  type RegistryStateFilter,
-} from './InterceptionRegistryView';
-import { InterceptionStatsView } from './InterceptionStatsView';
-import { InterceptionSynthesisView } from './InterceptionSynthesisView';
+  EMPTY_DATE_FILTER,
+  filterAnomaliesByGlobalDate,
+  formatGlobalDateFilterLabel,
+  GlobalDateFilterBar,
+  type GlobalDateFilterState,
+} from './GlobalDateFilterBar';
 import {
   getInterceptInputClass,
+  getInterceptSurfaceClass,
   getInterceptionVisualState,
 } from './stateStyles';
+
+const loadStatsView = () =>
+  import('./InterceptionStatsView').then((m) => ({ default: m.InterceptionStatsView }));
+const loadRegistryView = () =>
+  import('./InterceptionRegistryView').then((m) => ({ default: m.InterceptionRegistryView }));
+const loadMapView = () =>
+  import('./InterceptionMapView').then((m) => ({ default: m.InterceptionMapView }));
+const loadSynthesisView = () =>
+  import('./InterceptionSynthesisView').then((m) => ({ default: m.InterceptionSynthesisView }));
+const loadSocialPagesView = () =>
+  import('../SocialPagesView').then((m) => ({ default: m.SocialPagesView }));
+const loadFormView = () =>
+  import('./InterceptionFormView').then((m) => ({ default: m.InterceptionFormView }));
+
+const InterceptionStatsView = React.lazy(loadStatsView);
+const InterceptionRegistryView = React.lazy(loadRegistryView);
+const InterceptionMapView = React.lazy(loadMapView);
+const InterceptionSynthesisView = React.lazy(loadSynthesisView);
+const SocialPagesView = React.lazy(loadSocialPagesView);
+const InterceptionFormView = React.lazy(loadFormView);
+
+const prefetchTab = (tab: InterceptionTab): void => {
+  switch (tab) {
+    case 'stats':
+      void loadStatsView();
+      break;
+    case 'registry':
+      void loadRegistryView();
+      break;
+    case 'map':
+      void loadMapView();
+      break;
+    case 'synthesis':
+      void loadSynthesisView();
+      break;
+    case 'pages':
+      void loadSocialPagesView();
+      break;
+    default:
+      break;
+  }
+};
+
+const prefetchFormModal = (): void => {
+  void loadFormView();
+};
+
+const TabSkeleton: React.FC<{ darkMode: boolean; compact?: boolean }> = ({
+  darkMode,
+  compact = false,
+}) => {
+  const cardCls = getInterceptSurfaceClass(darkMode);
+  if (compact) {
+    return (
+      <div className="space-y-3 p-5" aria-busy="true">
+        <div className={`${cardCls} h-10 w-1/2 animate-pulse motion-reduce:animate-none`} />
+        <div className={`${cardCls} h-12 animate-pulse motion-reduce:animate-none`} />
+        <div className={`${cardCls} h-24 animate-pulse motion-reduce:animate-none`} />
+        <div className={`${cardCls} h-12 animate-pulse motion-reduce:animate-none`} />
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-4" aria-busy="true">
+      <div className={`${cardCls} h-16 animate-pulse motion-reduce:animate-none`} />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[0, 1, 2, 3].map((idx) => (
+          <div
+            key={idx}
+            className={`${cardCls} h-24 animate-pulse motion-reduce:animate-none`}
+          />
+        ))}
+      </div>
+      <div className={`${cardCls} h-64 animate-pulse motion-reduce:animate-none`} />
+    </div>
+  );
+};
 
 type InterceptionTab =
   | 'home'
@@ -113,6 +188,33 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
   const [formPrefill, setFormPrefill] = useState<InterceptionPrefill | null>(
     null
   );
+
+  // Global date filter synced with URL (?date_from=YYYY-MM-DD&date_to=YYYY-MM-DD)
+  const [dateFilter, setDateFilter] = useState<GlobalDateFilterState>(() => {
+    if (typeof window === 'undefined') return EMPTY_DATE_FILTER;
+    const params = new URLSearchParams(window.location.search);
+    const isoRe = /^\d{4}-\d{2}-\d{2}$/;
+    const from = params.get('date_from')?.trim() ?? '';
+    const to = params.get('date_to')?.trim() ?? '';
+    return {
+      dateFrom: isoRe.test(from) ? from : '',
+      dateTo: isoRe.test(to) ? to : '',
+    };
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const url = new URL(window.location.href);
+      if (dateFilter.dateFrom) url.searchParams.set('date_from', dateFilter.dateFrom);
+      else url.searchParams.delete('date_from');
+      if (dateFilter.dateTo) url.searchParams.set('date_to', dateFilter.dateTo);
+      else url.searchParams.delete('date_to');
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      /* ignore history errors */
+    }
+  }, [dateFilter]);
 
   // Notifications popover
   const [notifOpen, setNotifOpen] = useState(false);
@@ -206,6 +308,27 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
     void loadData(false);
   }, [loadData]);
 
+  // Idle prefetch of the two most-used secondary tabs on mobile & desktop
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    const run = () => {
+      void loadStatsView();
+      void loadRegistryView();
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(run, { timeout: 1500 });
+      return () => {
+        w.cancelIdleCallback?.(id);
+      };
+    }
+    const timer = window.setTimeout(run, 900);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   const currentWeekId = useMemo(
     () => weeks.find((w) => w.isCurrent)?.id || getCurrentWeekId(),
     [weeks]
@@ -216,12 +339,19 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
     [weeks, currentWeekId]
   );
 
+  const dateFilteredAnomalies = useMemo(
+    () => filterAnomaliesByGlobalDate(anomalies, dateFilter),
+    [anomalies, dateFilter]
+  );
+
+  const isDateFilterActive = Boolean(dateFilter.dateFrom || dateFilter.dateTo);
+
   const pendingInterceptionCount = useMemo(
     () =>
-      anomalies.filter(
+      dateFilteredAnomalies.filter(
         (a) => getInterceptionVisualState(a) === 'interception'
       ).length,
-    [anomalies]
+    [dateFilteredAnomalies]
   );
 
   const openCreateModal = useCallback((prefill?: InterceptionPrefill | null) => {
@@ -346,14 +476,14 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
     navItems.find((item) => item.id === activeTab) || navItems[0];
 
   const sidebarCls = darkMode
-    ? 'border-white/[0.08] bg-[#061121]/82 backdrop-blur-xl text-slate-50'
-    : 'border-slate-200/90 bg-white/86 backdrop-blur-xl text-slate-950';
+    ? 'border-white/[0.08] bg-[#061121] lg:bg-[#061121]/82 lg:backdrop-blur-xl text-slate-50'
+    : 'border-slate-200/90 bg-white lg:bg-white/86 lg:backdrop-blur-xl text-slate-950';
   const headerCls = darkMode
-    ? 'border-white/[0.08] bg-[#061121]/78 backdrop-blur-xl'
-    : 'border-slate-200/90 bg-white/84 backdrop-blur-xl';
+    ? 'border-white/[0.08] bg-[#061121] lg:bg-[#061121]/78 lg:backdrop-blur-xl'
+    : 'border-slate-200/90 bg-white lg:bg-white/84 lg:backdrop-blur-xl';
   const mobileBarCls = darkMode
-    ? 'border-white/[0.1] bg-[#061121]/90 backdrop-blur-xl'
-    : 'border-slate-200/90 bg-white/92 backdrop-blur-xl';
+    ? 'border-white/[0.1] bg-[#061121]'
+    : 'border-slate-200/90 bg-white';
   const mutedCls = darkMode ? 'text-slate-400' : 'text-slate-600';
   const iconBtnCls = darkMode
     ? 'border-white/[0.12] bg-white/[0.04] text-slate-200 hover:bg-white/[0.1] hover:border-white/[0.22]'
@@ -368,7 +498,7 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
       setRegistryUnlocatedOnly(false);
     }
     if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: 'auto' });
     }
   }, []);
 
@@ -410,6 +540,8 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
               type="button"
               whileHover={prefersReduced ? undefined : { y: -1 }}
               whileTap={prefersReduced ? undefined : { scale: 0.98 }}
+              onMouseEnter={prefetchFormModal}
+              onFocus={prefetchFormModal}
               onClick={() => openCreateModal(null)}
               className="group relative flex min-h-11 w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 px-3 text-xs font-bold text-white shadow-[0_10px_24px_-10px_rgba(245,158,11,0.75)] transition-all duration-150 hover:brightness-110 cursor-pointer"
             >
@@ -429,6 +561,8 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
                 <button
                   key={item.id}
                   type="button"
+                  onMouseEnter={() => prefetchTab(item.id)}
+                  onFocus={() => prefetchTab(item.id)}
                   onClick={() => navigateTab(item.id)}
                   aria-current={active ? 'page' : undefined}
                   className={`relative flex w-full items-center justify-between gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-semibold cursor-pointer transition-colors duration-150 motion-reduce:transition-none ${
@@ -582,6 +716,18 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
+              <div className="hidden sm:block">
+                <GlobalDateFilterBar
+                  value={dateFilter}
+                  onChange={setDateFilter}
+                  totalCount={anomalies.length}
+                  matchedCount={dateFilteredAnomalies.length}
+                  allAnomalies={anomalies}
+                  darkMode={darkMode}
+                  isAr={isAr}
+                />
+              </div>
+
               {pendingInterceptionCount > 0 && (
                 <button
                   type="button"
@@ -606,6 +752,8 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
               {/* Mobile & Tablet primary floating-modal trigger */}
               <button
                 type="button"
+                onTouchStart={prefetchFormModal}
+                onMouseEnter={prefetchFormModal}
                 onClick={() => openCreateModal(null)}
                 className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 px-3 text-xs font-bold text-white shadow-[0_6px_18px_-8px_rgba(245,158,11,0.7)] hover:brightness-110 active:scale-95 transition-all cursor-pointer lg:hidden"
               >
@@ -651,10 +799,10 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={prefersReduced ? undefined : { opacity: 0, y: 4, scale: 0.97 }}
                       transition={{ duration: 0.16, ease: 'easeOut' }}
-                      className={`absolute end-0 top-11 z-40 w-80 max-w-[90vw] overflow-hidden rounded-2xl border shadow-2xl backdrop-blur-xl ${
+                      className={`absolute end-0 top-11 z-40 w-80 max-w-[90vw] overflow-hidden rounded-2xl border shadow-2xl sm:backdrop-blur-xl ${
                         darkMode
-                          ? 'border-white/[0.12] bg-[#08172b]/94 text-slate-100'
-                          : 'border-slate-200 bg-white/96 text-slate-950'
+                          ? 'border-white/[0.12] bg-[#08172b] sm:bg-[#08172b]/94 text-slate-100'
+                          : 'border-slate-200 bg-white sm:bg-white/96 text-slate-950'
                       }`}
                     >
                       <div
@@ -729,24 +877,37 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
           </header>
 
           {/* Main View */}
-          <main className="flex-1 px-3.5 py-5 pb-24 sm:px-5 lg:px-6 lg:py-6 lg:pb-10">
+          <main className="flex-1 px-3.5 py-4 pb-24 sm:px-5 sm:py-5 lg:px-6 lg:py-6 lg:pb-10">
             <div className="mx-auto max-w-7xl space-y-4">
+              {/* Dedicated uncluttered date filter row on small phones */}
+              <div className="sm:hidden">
+                <GlobalDateFilterBar
+                  value={dateFilter}
+                  onChange={setDateFilter}
+                  totalCount={anomalies.length}
+                  matchedCount={dateFilteredAnomalies.length}
+                  allAnomalies={anomalies}
+                  darkMode={darkMode}
+                  isAr={isAr}
+                />
+              </div>
+
               <AnimatePresence>
                 {toast && (
                   <motion.div
                     initial={prefersReduced ? false : { opacity: 0, y: -8 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={prefersReduced ? undefined : { opacity: 0, y: -6 }}
-                    transition={{ duration: 0.18 }}
+                    transition={{ duration: 0.16 }}
                     role="status"
-                    className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs font-semibold backdrop-blur-md shadow-lg ${
+                    className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs font-semibold lg:backdrop-blur-md shadow-lg ${
                       toast.kind === 'success'
                         ? darkMode
-                          ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-200'
-                          : 'border-emerald-300 bg-emerald-50/95 text-emerald-900'
+                          ? 'border-emerald-400/35 bg-[#0a231c] lg:bg-emerald-500/15 text-emerald-200'
+                          : 'border-emerald-300 bg-emerald-50 text-emerald-900'
                         : darkMode
-                          ? 'border-rose-400/35 bg-rose-500/15 text-rose-200'
-                          : 'border-rose-300 bg-rose-50/95 text-rose-900'
+                          ? 'border-rose-400/35 bg-[#2a1019] lg:bg-rose-500/15 text-rose-200'
+                          : 'border-rose-300 bg-rose-50 text-rose-900'
                     }`}
                   >
                     <span>{toast.text}</span>
@@ -764,9 +925,9 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
               {loadError && (
                 <div
                   role="alert"
-                  className={`rounded-2xl border px-4 py-3 text-xs backdrop-blur-md ${
+                  className={`rounded-2xl border px-4 py-3 text-xs lg:backdrop-blur-md ${
                     darkMode
-                      ? 'border-rose-400/40 bg-rose-500/12 text-rose-200'
+                      ? 'border-rose-400/40 bg-[#2a1019] lg:bg-rose-500/12 text-rose-200'
                       : 'border-rose-300 bg-rose-50 text-rose-900'
                   }`}
                 >
@@ -774,22 +935,53 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
                 </div>
               )}
 
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={activeTab}
-                  initial={prefersReduced ? false : { opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={prefersReduced ? undefined : { opacity: 0, y: -6 }}
-                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              {isDateFilterActive && (
+                <div
+                  role="status"
+                  className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-xs lg:backdrop-blur-md ${
+                    darkMode
+                      ? 'border-[#7aa7ff]/30 bg-[#0b2349] lg:bg-[#0b3a8f]/20 text-[#cfe0ff]'
+                      : 'border-[#0b3a8f]/25 bg-[#0b3a8f]/[0.07] text-[#0b3a8f]'
+                  }`}
                 >
+                  <span>
+                    {isAr ? 'التاريخ المحدد:' : 'Date filtrée :'}{' '}
+                    <strong className="font-mono">
+                      {formatGlobalDateFilterLabel(dateFilter, isAr)}
+                    </strong>{' '}
+                    ·{' '}
+                    <span className="font-mono tabular-nums font-bold">
+                      {dateFilteredAnomalies.length}
+                    </span>{' '}
+                    {isAr ? `من أصل ${anomalies.length} ملف` : `sur ${anomalies.length} dossiers`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setDateFilter(EMPTY_DATE_FILTER)}
+                    className="font-semibold underline underline-offset-2 cursor-pointer"
+                  >
+                    {isAr ? 'عرض كل التواريخ' : 'Toutes les dates'}
+                  </button>
+                </div>
+              )}
+
+              <motion.div
+                key={activeTab}
+                initial={prefersReduced ? false : { opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.12, ease: 'easeOut' }}
+              >
+                <Suspense fallback={<TabSkeleton darkMode={darkMode} />}>
                   {activeTab === 'home' && (
                     <InterceptionHomeView
-                      anomalies={anomalies}
+                      anomalies={dateFilteredAnomalies}
                       weeks={weeks}
                       currentUserId={user?.id || 0}
                       darkMode={darkMode}
                       isAr={isAr}
                       loading={loading}
+                      dateFilterActive={isDateFilterActive}
+                      dateFilterLabel={formatGlobalDateFilterLabel(dateFilter, isAr)}
                       onSelectAnomaly={setSelectedAnomaly}
                       onGoToCreate={() => openCreateModal(null)}
                       onGoToTab={(tab) => navigateTab(tab)}
@@ -804,7 +996,7 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
 
                   {activeTab === 'stats' && (
                     <InterceptionStatsView
-                      anomalies={anomalies}
+                      anomalies={dateFilteredAnomalies}
                       weeks={weeks}
                       domains={domains}
                       anomalyTypes={anomalyTypes}
@@ -812,6 +1004,11 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
                       socialPages={socialPages}
                       darkMode={darkMode}
                       isAr={isAr}
+                      globalDateLabel={
+                        isDateFilterActive
+                          ? formatGlobalDateFilterLabel(dateFilter, isAr)
+                          : undefined
+                      }
                       onSelectAnomaly={setSelectedAnomaly}
                       onGoToRegistry={() => {
                         setRegistryStateFilter('all');
@@ -824,7 +1021,7 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
 
                   {activeTab === 'registry' && (
                     <InterceptionRegistryView
-                      anomalies={anomalies}
+                      anomalies={dateFilteredAnomalies}
                       domains={domains}
                       epics={epics}
                       socialPages={socialPages}
@@ -841,7 +1038,7 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
 
                   {activeTab === 'map' && (
                     <InterceptionMapView
-                      anomalies={anomalies}
+                      anomalies={dateFilteredAnomalies}
                       weeks={weeks}
                       domains={domains}
                       anomalyTypes={anomalyTypes}
@@ -860,11 +1057,12 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
 
                   {activeTab === 'synthesis' && (
                     <InterceptionSynthesisView
-                      anomalies={anomalies}
+                      anomalies={dateFilteredAnomalies}
                       socialPages={socialPages}
                       weeks={weeks}
                       darkMode={darkMode}
                       isAr={isAr}
+                      globalDateFilter={isDateFilterActive ? dateFilter : undefined}
                       onSelectAnomaly={setSelectedAnomaly}
                       onGoToRegistry={() => {
                         setRegistryStateFilter('all');
@@ -877,9 +1075,13 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
 
                   {activeTab === 'pages' && (
                     <SocialPagesView
-                      weekLabel={currentWeekLabel}
+                      weekLabel={
+                        isDateFilterActive
+                          ? formatGlobalDateFilterLabel(dateFilter, isAr)
+                          : currentWeekLabel
+                      }
                       pages={socialPages}
-                      weekAnomalies={anomalies}
+                      weekAnomalies={dateFilteredAnomalies}
                       onAddPage={(page) => void handleAddSocialPage(page)}
                       onUpdatePage={() => {
                         // Reserved to admin
@@ -908,8 +1110,8 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
                       createActionLabel={isAr ? 'اعتراض' : 'Interception'}
                     />
                   )}
-                </motion.div>
-              </AnimatePresence>
+                </Suspense>
+              </motion.div>
             </div>
           </main>
         </div>
@@ -931,6 +1133,7 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
               <button
                 key={item.id}
                 type="button"
+                onTouchStart={() => prefetchTab(item.id)}
                 onClick={() => navigateTab(item.id)}
                 className={`relative flex min-h-[58px] flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
                   active
@@ -957,6 +1160,7 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
           {/* Center floating "+ Interception" modal button */}
           <button
             type="button"
+            onTouchStart={prefetchFormModal}
             onClick={() => openCreateModal(null)}
             aria-label={isAr ? 'اعتراض جديد' : 'Nouvelle interception'}
             className="flex min-h-[58px] flex-col items-center justify-center gap-0.5 text-[10px] font-bold text-amber-500 cursor-pointer"
@@ -968,6 +1172,7 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
 
           <button
             type="button"
+            onTouchStart={() => prefetchTab('registry')}
             onClick={() => navigateTab('registry')}
             className={`relative flex min-h-[58px] flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
               activeTab === 'registry'
@@ -1013,25 +1218,25 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
               onClick={(e) => {
                 if (e.target === e.currentTarget) setCreateModalOpen(false);
               }}
-              className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-md sm:items-center sm:p-4"
+              className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-950/75 p-0 sm:items-center sm:bg-slate-950/60 sm:p-4 sm:backdrop-blur-md"
             >
               <motion.div
                 initial={
                   prefersReduced
                     ? false
-                    : { opacity: 0, scale: 0.94, y: 20 }
+                    : { opacity: 0, scale: 0.96, y: 16 }
                 }
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={
                   prefersReduced
                     ? undefined
-                    : { opacity: 0, scale: 0.95, y: 14 }
+                    : { opacity: 0, scale: 0.97, y: 12 }
                 }
-                transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
                 className={`flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl border shadow-[0_28px_80px_-20px_rgba(0,0,0,0.75)] sm:rounded-3xl ${
                   darkMode
-                    ? 'border-white/[0.14] bg-[#081629]/92 backdrop-blur-2xl text-slate-50'
-                    : 'border-slate-200 bg-white/95 backdrop-blur-2xl text-slate-950'
+                    ? 'border-white/[0.14] bg-[#081629] sm:bg-[#081629]/92 sm:backdrop-blur-2xl text-slate-50'
+                    : 'border-slate-200 bg-white sm:bg-white/95 sm:backdrop-blur-2xl text-slate-950'
                 }`}
               >
                 <div className="flex justify-center pt-2.5 sm:hidden" aria-hidden="true">
@@ -1041,36 +1246,38 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
                     }`}
                   />
                 </div>
-                <InterceptionFormView
-                  anomalies={anomalies}
-                  socialPages={socialPages}
-                  groups={groups}
-                  domains={domains}
-                  anomalyTypes={anomalyTypes}
-                  epics={epics}
-                  currentWeekId={currentWeekId}
-                  prefill={formPrefill}
-                  darkMode={darkMode}
-                  isAr={isAr}
-                  inModal
-                  onClose={() => setCreateModalOpen(false)}
-                  onCreated={async () => {
-                    showToast(
-                      'success',
-                      isAr
-                        ? 'تم تسجيل الاعتراض وإشعار المفتش.'
-                        : 'Interception enregistrée et scooter notifié.'
-                    );
-                    await loadData(true);
-                  }}
-                  onViewInRegistry={(anomaly) => {
-                    setCreateModalOpen(false);
-                    setSelectedAnomaly(anomaly);
-                    setRegistryStateFilter('interception');
-                    navigateTab('registry');
-                  }}
-                  onClearPrefill={() => setFormPrefill(null)}
-                />
+                <Suspense fallback={<TabSkeleton darkMode={darkMode} compact />}>
+                  <InterceptionFormView
+                    anomalies={anomalies}
+                    socialPages={socialPages}
+                    groups={groups}
+                    domains={domains}
+                    anomalyTypes={anomalyTypes}
+                    epics={epics}
+                    currentWeekId={currentWeekId}
+                    prefill={formPrefill}
+                    darkMode={darkMode}
+                    isAr={isAr}
+                    inModal
+                    onClose={() => setCreateModalOpen(false)}
+                    onCreated={async () => {
+                      showToast(
+                        'success',
+                        isAr
+                          ? 'تم تسجيل الاعتراض وإشعار المفتش.'
+                          : 'Interception enregistrée et scooter notifié.'
+                      );
+                      await loadData(true);
+                    }}
+                    onViewInRegistry={(anomaly) => {
+                      setCreateModalOpen(false);
+                      setSelectedAnomaly(anomaly);
+                      setRegistryStateFilter('interception');
+                      navigateTab('registry');
+                    }}
+                    onClearPrefill={() => setFormPrefill(null)}
+                  />
+                </Suspense>
               </motion.div>
             </motion.div>
           )}
@@ -1086,18 +1293,18 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
               className="fixed inset-0 z-50 flex items-end lg:hidden"
             >
               <div
-                className="fixed inset-0 bg-slate-950/60 backdrop-blur-md"
+                className="fixed inset-0 bg-slate-950/75"
                 onClick={() => setMoreOpen(false)}
               />
               <motion.div
                 initial={prefersReduced ? false : { y: '100%' }}
                 animate={{ y: 0 }}
                 exit={prefersReduced ? undefined : { y: '100%' }}
-                transition={{ type: 'spring', stiffness: 360, damping: 34 }}
-                className={`relative z-10 w-full rounded-t-3xl border-t p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-2 backdrop-blur-2xl ${
+                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                className={`relative z-10 w-full rounded-t-3xl border-t p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-2 ${
                   darkMode
-                    ? 'border-white/[0.12] bg-[#081629]/95 text-slate-100'
-                    : 'border-slate-200 bg-white/95 text-slate-950'
+                    ? 'border-white/[0.12] bg-[#081629] text-slate-100'
+                    : 'border-slate-200 bg-white text-slate-950'
                 }`}
               >
                 <div className="mx-auto mb-1 h-1 w-10 rounded-full bg-slate-400/40" aria-hidden="true" />
@@ -1123,6 +1330,7 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
                   <button
                     key={item.id}
                     type="button"
+                    onTouchStart={() => prefetchTab(item.id)}
                     onClick={() => navigateTab(item.id)}
                     className={`flex min-h-11 w-full items-center gap-3 rounded-xl px-3.5 text-xs font-semibold cursor-pointer ${
                       darkMode ? 'hover:bg-white/[0.06]' : 'hover:bg-slate-100'
@@ -1188,7 +1396,7 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
               initial={prefersReduced ? false : { opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={prefersReduced ? undefined : { opacity: 0 }}
-              className="fixed inset-0 z-[65] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-md"
+              className="fixed inset-0 z-[65] flex items-center justify-center bg-slate-950/75 p-4 sm:bg-slate-950/60 sm:backdrop-blur-md"
               role="dialog"
               aria-modal="true"
               onClick={(e) => {
@@ -1196,15 +1404,15 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
               }}
             >
               <motion.form
-                initial={prefersReduced ? false : { opacity: 0, scale: 0.94, y: 12 }}
+                initial={prefersReduced ? false : { opacity: 0, scale: 0.96, y: 10 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={prefersReduced ? undefined : { opacity: 0, scale: 0.95, y: 8 }}
-                transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+                exit={prefersReduced ? undefined : { opacity: 0, scale: 0.97, y: 8 }}
+                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
                 onSubmit={handleChangePassword}
-                className={`relative z-10 w-full max-w-sm rounded-3xl border p-6 space-y-4 backdrop-blur-2xl shadow-2xl ${
+                className={`relative z-10 w-full max-w-sm rounded-3xl border p-6 space-y-4 sm:backdrop-blur-2xl shadow-2xl ${
                   darkMode
-                    ? 'border-white/[0.14] bg-[#081629]/94 text-slate-100'
-                    : 'border-slate-200 bg-white/96 text-slate-950'
+                    ? 'border-white/[0.14] bg-[#081629] sm:bg-[#081629]/94 text-slate-100'
+                    : 'border-slate-200 bg-white sm:bg-white/96 text-slate-950'
                 }`}
               >
                 <div className="flex items-center justify-between">
