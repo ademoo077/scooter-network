@@ -16,7 +16,7 @@ export interface OsMapMarker {
   lat: number;
   lng: number;
   label: string;
-  color?: 'red' | 'teal' | 'blue' | 'amber';
+  color?: 'red' | 'teal' | 'emerald' | 'blue' | 'amber';
   badge?: string;
   iconUrl?: string;
 }

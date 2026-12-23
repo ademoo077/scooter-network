@@ -359,6 +359,15 @@ export class TelemetryHub {
             rejectUpgrade(socket, 401, 'Unauthorized');
             return;
           }
+          if (
+            identity.role !== 'admin' &&
+            identity.role !== 'responsable_general' &&
+            identity.role !== 'chef_section' &&
+            identity.role !== 'scooter'
+          ) {
+            rejectUpgrade(socket, 403, 'Forbidden');
+            return;
+          }
           wss.handleUpgrade(req, socket, head, (ws) => {
             wss.emit('connection', ws, req, identity);
           });

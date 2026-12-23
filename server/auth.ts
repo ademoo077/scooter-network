@@ -437,7 +437,12 @@ export function createAuthMiddleware(db: QueryableDb) {
           id: number;
           username: string;
           full_name: string;
-          role: 'admin' | 'chef_section' | 'scooter' | 'responsable_general';
+          role:
+            | 'admin'
+            | 'chef_section'
+            | 'scooter'
+            | 'responsable_general'
+            | 'intercepteur_reseaux';
           section_id: number | null;
           phone: string | null;
           must_change_password: number;
@@ -520,7 +525,13 @@ export function createAuthMiddleware(db: QueryableDb) {
 }
 
 export function requireRole(
-  ...roles: ('admin' | 'chef_section' | 'scooter' | 'responsable_general')[]
+  ...roles: (
+    | 'admin'
+    | 'chef_section'
+    | 'scooter'
+    | 'responsable_general'
+    | 'intercepteur_reseaux'
+  )[]
 ) {
   return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     if (!req.authUser) {

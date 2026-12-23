@@ -176,7 +176,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       setScope(payload.scope);
       const nextSettings = payload.settings ?? null;
       setSettings(nextSettings);
-      if (nextSettings || payload.user.role === 'responsable_general') {
+      if (
+        nextSettings ||
+        payload.user.role === 'responsable_general' ||
+        payload.user.role === 'intercepteur_reseaux'
+      ) {
         saveOfflineAuthSnapshot({
           user: payload.user,
           scope: payload.scope,

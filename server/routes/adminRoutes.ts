@@ -60,7 +60,13 @@ const createUserSchema = z.object({
     .max(48)
     .regex(/^[a-zA-Z0-9._-]+$/, 'Identifiant alphanumérique (. _ - autorisés)'),
   fullName: z.string().trim().min(2).max(100),
-  role: z.enum(['admin', 'chef_section', 'scooter', 'responsable_general']),
+  role: z.enum([
+    'admin',
+    'chef_section',
+    'scooter',
+    'responsable_general',
+    'intercepteur_reseaux',
+  ]),
   sectionId: z.number().int().positive().nullable().optional(),
   phone: z.string().trim().max(32).nullable().optional(),
   temporaryPassword: z.string().min(6).max(200).optional(),
@@ -75,7 +81,15 @@ const patchUserSchema = z.object({
     .regex(/^[a-zA-Z0-9._-]+$/, 'Identifiant alphanumérique (. _ - autorisés)')
     .optional(),
   fullName: z.string().trim().min(2).max(100).optional(),
-  role: z.enum(['admin', 'chef_section', 'scooter', 'responsable_general']).optional(),
+  role: z
+    .enum([
+      'admin',
+      'chef_section',
+      'scooter',
+      'responsable_general',
+      'intercepteur_reseaux',
+    ])
+    .optional(),
   sectionId: z.number().int().positive().nullable().optional(),
   phone: z.string().trim().max(32).nullable().optional(),
   active: z.boolean().optional(),
@@ -730,7 +744,7 @@ export function createAdminRouter(
         id: number;
         username: string;
         full_name: string;
-        role: 'admin' | 'chef_section' | 'scooter' | 'responsable_general';
+        role: 'admin' | 'chef_section' | 'scooter' | 'responsable_general' | 'intercepteur_reseaux';
         section_id: number | null;
         phone: string | null;
         must_change_password: number;
@@ -888,7 +902,9 @@ export function createAdminRouter(
       }
 
       const effectiveSectionId =
-        d.role === 'responsable_general' ? null : (d.sectionId ?? null);
+        d.role === 'responsable_general' || d.role === 'intercepteur_reseaux'
+          ? null
+          : (d.sectionId ?? null);
 
       const hash = await hashPassword(rawPassword);
       const inserted = await db.get<{ id: number }>(
@@ -1013,7 +1029,7 @@ export function createAdminRouter(
         d.active !== undefined ? (d.active ? 1 : 0) : existing.active;
       const nextRole = d.role ?? existing.role;
       const nextSectionId =
-        nextRole === 'responsable_general'
+        nextRole === 'responsable_general' || nextRole === 'intercepteur_reseaux'
           ? null
           : d.sectionId !== undefined
             ? d.sectionId
@@ -2217,14 +2233,8 @@ export function createAdminRouter(
   router.get(
     '/settings',
     requireAuth,
-    asyncHandler(async (req: AuthenticatedRequest, res) => {
-      if (req.authUser!.role === 'responsable_general') {
-        res.status(403).json({
-          code: 'FORBIDDEN',
-          error: 'Accès aux paramètres non autorisé pour ce rôle.',
-        });
-        return;
-      }
+    requireRole('admin', 'chef_section', 'scooter'),
+    asyncHandler(async (_req: AuthenticatedRequest, res) => {
       res.json({ settings: await getAppSettings(db) });
     })
   );
@@ -2806,6 +2816,7 @@ export function createAdminRouter(
   router.get(
     '/broadcasts',
     requireAuth,
+    requireRole('admin', 'responsable_general', 'chef_section', 'scooter'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
       const user = req.authUser!;
       const scope = req.authScope!;

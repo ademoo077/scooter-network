@@ -6,6 +6,7 @@ type RoleTranslator = (
     | 'roleScooter'
     | 'roleChef'
     | 'roleResponsableGeneral'
+    | 'roleIntercepteurReseaux'
     | 'roleSystem'
 ) => string;
 
@@ -15,6 +16,7 @@ export function formatTreatmentRole(
 ): string {
   if (role === 'admin') return t('roleAdmin');
   if (role === 'responsable_general') return t('roleResponsableGeneral');
+  if (role === 'intercepteur_reseaux') return t('roleIntercepteurReseaux');
   if (role === 'scooter') return t('roleScooter');
   if (role === 'chef_section') return t('roleChef');
   return t('roleSystem');

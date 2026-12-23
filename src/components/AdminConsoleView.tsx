@@ -383,7 +383,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
         fullName: newFullName.trim(),
         role: newRole,
         sectionId:
-          newRole === 'responsable_general'
+          newRole === 'responsable_general' || newRole === 'intercepteur_reseaux'
             ? null
             : newSectionId
               ? Number(newSectionId)
@@ -537,7 +537,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
         phone: accPhone.trim() || null,
         role: accRole,
         sectionId:
-          accRole === 'responsable_general'
+          accRole === 'responsable_general' || accRole === 'intercepteur_reseaux'
             ? null
             : accSectionId
               ? Number(accSectionId)
@@ -1297,6 +1297,9 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
           if (u.role === 'responsable_general') {
             return '14 CA / 57 communes · /direction';
           }
+          if (u.role === 'intercepteur_reseaux') {
+            return '14 CA / 57 communes · /interception';
+          }
           if (u.role === 'scooter' || u.role === 'chef_section') {
             const assignments = u.activeAssignments || [];
             const caCount = new Set(
@@ -1313,6 +1316,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
         const formatRoleLabel = (role: UserRole) => {
           if (role === 'admin') return 'Admin';
           if (role === 'responsable_general') return 'Direction';
+          if (role === 'intercepteur_reseaux') return 'Intercepteur';
           if (role === 'chef_section') return 'Chef de section';
           return 'Scooter';
         };
@@ -1345,12 +1349,20 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                 onChange={(e) => {
                   const next = e.target.value as UserRole;
                   setNewRole(next);
-                  if (next === 'responsable_general') setNewSectionId('');
+                  if (
+                    next === 'responsable_general' ||
+                    next === 'intercepteur_reseaux'
+                  ) {
+                    setNewSectionId('');
+                  }
                 }}
                 className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-surface px-3 text-base sm:text-xs text-ink"
               >
                 <option value="scooter">Inspecteur Scooter</option>
                 <option value="chef_section">Chef de Section</option>
+                <option value="intercepteur_reseaux">
+                  Intercepteur réseaux
+                </option>
                 <option value="responsable_general">
                   Responsable Général (Direction)
                 </option>
@@ -1361,6 +1373,13 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   Accès lecture seule sur les 14 CA / 57 communes et gestion des
                   diffusions. Aucun accès aux comptes, sauvegardes ou paramètres.
                   Connexion directe vers <strong>/direction</strong>.
+                </p>
+              ) : newRole === 'intercepteur_reseaux' ? (
+                <p className="rounded-xl border border-amber/35 bg-amber/10 px-3 py-2 text-[11px] leading-snug text-ink">
+                  Veille réseaux sociaux sur toute la wilaya (14 CA / 57 communes),
+                  sans section. Peut déclarer des interceptions (sans GPS ni photo
+                  AVANT) et ajouter des pages sociales. Lecture seule sur le reste.
+                  Connexion directe vers <strong>/interception</strong>.
                 </p>
               ) : (
                 <select
@@ -1420,6 +1439,9 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   <option value="all">Tous rôles</option>
                   <option value="scooter">Scooters</option>
                   <option value="chef_section">Chefs de section</option>
+                  <option value="intercepteur_reseaux">
+                    Intercepteurs réseaux
+                  </option>
                   <option value="responsable_general">Direction</option>
                   <option value="admin">Admins</option>
                 </select>
@@ -1453,7 +1475,9 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                       className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase ${
                         u.role === 'responsable_general'
                           ? 'border-primary/35 bg-primary/10 text-primary'
-                          : 'border-line bg-surface text-ink'
+                          : u.role === 'intercepteur_reseaux'
+                            ? 'border-amber/35 bg-amber/10 text-amber'
+                            : 'border-line bg-surface text-ink'
                       }`}
                     >
                       {formatRoleLabel(u.role)}
@@ -1548,7 +1572,9 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                           className={`rounded px-1.5 py-0.5 text-[11px] font-semibold uppercase ${
                             u.role === 'responsable_general'
                               ? 'bg-primary/10 text-primary'
-                              : 'bg-canvas-soft text-ink'
+                              : u.role === 'intercepteur_reseaux'
+                                ? 'bg-amber/10 text-amber'
+                                : 'bg-canvas-soft text-ink'
                           }`}
                         >
                           {formatRoleLabel(u.role)}
@@ -2477,12 +2503,20 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                     onChange={(e) => {
                       const next = e.target.value as UserRole;
                       setAccRole(next);
-                      if (next === 'responsable_general') setAccSectionId('');
+                      if (
+                        next === 'responsable_general' ||
+                        next === 'intercepteur_reseaux'
+                      ) {
+                        setAccSectionId('');
+                      }
                     }}
                     className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-surface px-3 text-base sm:text-xs text-ink"
                   >
                     <option value="scooter">Inspecteur Scooter</option>
                     <option value="chef_section">Chef de Section</option>
+                    <option value="intercepteur_reseaux">
+                      Intercepteur réseaux
+                    </option>
                     <option value="responsable_general">
                       Responsable Général (Direction)
                     </option>
@@ -2494,13 +2528,22 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                     Section
                   </label>
                   <select
-                    value={accRole === 'responsable_general' ? '' : accSectionId}
-                    disabled={accRole === 'responsable_general'}
+                    value={
+                      accRole === 'responsable_general' ||
+                      accRole === 'intercepteur_reseaux'
+                        ? ''
+                        : accSectionId
+                    }
+                    disabled={
+                      accRole === 'responsable_general' ||
+                      accRole === 'intercepteur_reseaux'
+                    }
                     onChange={(e) => setAccSectionId(e.target.value)}
                     className="w-full min-h-11 sm:min-h-10 rounded-xl border border-line bg-surface px-3 text-base sm:text-xs text-ink disabled:opacity-50"
                   >
                     <option value="">
-                      {accRole === 'responsable_general'
+                      {accRole === 'responsable_general' ||
+                      accRole === 'intercepteur_reseaux'
                         ? 'Wilaya entière (14 CA)'
                         : 'Aucune'}
                     </option>

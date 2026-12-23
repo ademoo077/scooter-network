@@ -156,7 +156,7 @@ describe('Scooter Social Pages: strict CA/commune scoping, ranking, scoped creat
     ];
     for (const [id, ref, weekId, circ, com, pageId, status] of anomalies) {
       await db.run(
-        `INSERT INTO anomalies (id, reference, week_id, circonscription, commune, type, epic, status, report_date, source_page_id)
+        `INSERT INTO anomalies (id, reference, week, circonscription, commune, type, epic, status, report_date, source_page_id)
          VALUES ($1, $2, $3, $4, $5, 'dechets', 'NETCOM', $6, '2026-12-22', $7)`,
         [id, ref, weekId, circ, com, status, pageId]
       );

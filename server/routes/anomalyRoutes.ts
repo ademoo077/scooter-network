@@ -14,6 +14,7 @@ import {
   asyncHandler,
   getAppSettings,
   toIso,
+  toIsoNullable,
   type AppDatabase,
   type QueryableDb,
 } from '../db';
@@ -274,6 +275,8 @@ interface RawAnomalyRow {
   validation_status: 'en_attente' | 'valide' | 'rejete' | 'na';
   validated_by: number | null;
   validation_comment: string | null;
+  created_at?: Date | string | null;
+  qualified_at?: Date | string | null;
   deleted_at: Date | string | null;
   updated_at: Date | string;
   created_by_name?: string | null;
@@ -409,6 +412,8 @@ export async function hydrateAnomalies(
       validatedBy: r.validated_by,
       validatedByName: r.validated_by_name ?? null,
       validationComment: r.validation_comment,
+      createdAt: r.created_at ? toIso(r.created_at) : undefined,
+      qualifiedAt: toIsoNullable(r.qualified_at ?? null),
       updatedAt: toIso(r.updated_at),
     };
   });
@@ -640,18 +645,12 @@ export function createAnomalyRouter(
     })
   );
 
-  // Create new anomaly (scooter strictly inside their assigned communes)
+  // Create new anomaly (scooter inside assigned communes; intercepteur_reseaux creates social interceptions only)
   router.post(
     '/anomalies',
     requireAuth,
+    requireRole('admin', 'chef_section', 'scooter', 'intercepteur_reseaux'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
-      if (req.authUser!.role === 'responsable_general') {
-        res.status(403).json({
-          code: 'FORBIDDEN',
-          error: 'Accès en lecture seule : création de signalement non autorisée.',
-        });
-        return;
-      }
       const parsed = createAnomalySchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({
@@ -699,6 +698,16 @@ export function createAnomalyRouter(
         return;
       }
 
+      const isInterceptor = user.role === 'intercepteur_reseaux';
+      if (isInterceptor && !d.sourceUrl?.trim()) {
+        res.status(400).json({
+          code: 'SOURCE_URL_REQUIRED',
+          error:
+            'Le lien de la publication est obligatoire pour créer une interception.',
+        });
+        return;
+      }
+
       if (d.sourceUrl?.trim()) {
         const dup = await findWilayaDuplicateBySourceUrl(d.sourceUrl, scope);
         if (dup) {
@@ -714,7 +723,7 @@ export function createAnomalyRouter(
         }
       }
 
-      if (!d.forceDuplicate && !d.confirmDuplicate) {
+      if (!isInterceptor && !d.forceDuplicate && !d.confirmDuplicate) {
         const openRows = await db.all<{
           id: string;
           reference: string;
@@ -762,7 +771,7 @@ export function createAnomalyRouter(
       }
 
       const effectiveWeek =
-        user.role === 'scooter' ? getCurrentWeekId() : d.week;
+        user.role === 'scooter' || isInterceptor ? getCurrentWeekId() : d.week;
       const weekCountRow = await db.get<{ cnt: number }>(
         'SELECT COUNT(*)::int AS cnt FROM anomalies WHERE week = $1',
         [effectiveWeek]
@@ -776,14 +785,14 @@ export function createAnomalyRouter(
       const rawReported = d.reportedAt?.trim();
       const parsedReportedIso = rawReported ? parseAnyDateToIso(rawReported) : null;
       const reportedAt =
-        user.role === 'scooter'
+        user.role === 'scooter' || isInterceptor
           ? formatTodayFr()
           : parsedReportedIso
             ? isoToFrDate(parsedReportedIso)
             : rawReported || formatTodayFr();
       const settings = await getAppSettings(db);
 
-      const isTreated = d.status === 'treated';
+      const isTreated = !isInterceptor && d.status === 'treated';
       const validationStatus = isTreated
         ? user.role === 'admin' || !settings.validationRequired
           ? 'valide'
@@ -796,37 +805,45 @@ export function createAnomalyRouter(
       let storedBefore: Awaited<ReturnType<typeof saveDataUrlAsPhotoFile>> = null;
       let storedAfter: Awaited<ReturnType<typeof saveDataUrlAsPhotoFile>> = null;
 
-      try {
-        if (d.photoBefore) {
-          if (d.photoBefore.startsWith('data:')) {
-            storedBefore = await saveDataUrlAsPhotoFile(d.photoBefore, cfg.uploadDir);
-          } else if (/^https?:\/\//i.test(d.photoBefore)) {
-            legacyBeforeUrl = d.photoBefore;
+      if (!isInterceptor) {
+        try {
+          if (d.photoBefore) {
+            if (d.photoBefore.startsWith('data:')) {
+              storedBefore = await saveDataUrlAsPhotoFile(d.photoBefore, cfg.uploadDir);
+            } else if (/^https?:\/\//i.test(d.photoBefore)) {
+              legacyBeforeUrl = d.photoBefore;
+            }
           }
-        }
-        if (d.photoAfter) {
-          if (d.photoAfter.startsWith('data:')) {
-            storedAfter = await saveDataUrlAsPhotoFile(d.photoAfter, cfg.uploadDir);
-          } else if (/^https?:\/\//i.test(d.photoAfter)) {
-            legacyAfterUrl = d.photoAfter;
+          if (d.photoAfter) {
+            if (d.photoAfter.startsWith('data:')) {
+              storedAfter = await saveDataUrlAsPhotoFile(d.photoAfter, cfg.uploadDir);
+            } else if (/^https?:\/\//i.test(d.photoAfter)) {
+              legacyAfterUrl = d.photoAfter;
+            }
           }
+        } catch (err) {
+          res.status(400).json({
+            code: 'INVALID_IMAGE',
+            error:
+              err instanceof Error
+                ? err.message
+                : 'Impossible de traiter la photo envoyée.',
+          });
+          return;
         }
-      } catch (err) {
-        res.status(400).json({
-          code: 'INVALID_IMAGE',
-          error:
-            err instanceof Error
-              ? err.message
-              : 'Impossible de traiter la photo envoyée.',
-        });
-        return;
       }
 
-      const hasBeforePhoto = Boolean(storedBefore || legacyBeforeUrl);
-      const effectiveLat = d.coordinates?.lat ?? storedBefore?.exifLat ?? null;
-      const effectiveLng = d.coordinates?.lng ?? storedBefore?.exifLng ?? null;
+      const hasBeforePhoto = !isInterceptor && Boolean(storedBefore || legacyBeforeUrl);
+      const effectiveLat = isInterceptor
+        ? null
+        : (d.coordinates?.lat ?? storedBefore?.exifLat ?? null);
+      const effectiveLng = isInterceptor
+        ? null
+        : (d.coordinates?.lng ?? storedBefore?.exifLng ?? null);
+      const effectivePlaceId = isInterceptor ? null : (d.placeId ?? null);
       const hasGps = effectiveLat !== null && effectiveLng !== null;
       const isSocialOrigin =
+        isInterceptor ||
         d.origin === 'reseaux_sociaux' ||
         Boolean(d.sourceUrl?.trim()) ||
         Boolean(d.sourcePageId);
@@ -835,22 +852,29 @@ export function createAnomalyRouter(
         : 'terrain';
 
       // Règle métier :
+      // - intercepteur_reseaux => toujours origin='reseaux_sociaux', reportNature='interception', status='untreated', sans GPS ni photo AVANT
       // - Constat terrain => toujours 'signalement'
       // - Anomalie réseaux sociaux sans GPS ou sans photo AVANT (non clôturée) => 'interception' (statut 'untreated')
       // - Anomalie réseaux sociaux avec GPS + photo AVANT => 'signalement' prêt pour traitement direct
-      const reportNature: ReportNature = isTreated
-        ? 'signalement'
-        : isSocialOrigin
-          ? hasBeforePhoto && hasGps
-            ? 'signalement'
-            : 'interception'
-          : user.role === 'scooter'
-            ? 'signalement'
-            : d.reportNature ?? 'signalement';
-      const initialStatus =
-        reportNature === 'interception' && !isTreated ? 'untreated' : d.status;
+      const reportNature: ReportNature = isInterceptor
+        ? 'interception'
+        : isTreated
+          ? 'signalement'
+          : isSocialOrigin
+            ? hasBeforePhoto && hasGps
+              ? 'signalement'
+              : 'interception'
+            : user.role === 'scooter'
+              ? 'signalement'
+              : d.reportNature ?? 'signalement';
+      const initialStatus = isInterceptor
+        ? 'untreated'
+        : reportNature === 'interception' && !isTreated
+          ? 'untreated'
+          : d.status;
 
       if (
+        !isInterceptor &&
         user.role !== 'admin' &&
         isTreated &&
         !storedAfter &&
@@ -901,7 +925,7 @@ export function createAnomalyRouter(
           d.notes || 'Signalement enregistré sur la plateforme Wilaya.',
           effectiveLat,
           effectiveLng,
-          d.placeId ?? null,
+          effectivePlaceId,
           effectiveOrigin,
           reportNature,
           d.sourcePageId ?? null,
@@ -970,7 +994,7 @@ export function createAnomalyRouter(
         details: {
           reference,
           commune: d.commune,
-          origin: d.origin,
+          origin: effectiveOrigin,
           reportNature,
         },
         ip: getClientIp(req),
@@ -989,17 +1013,26 @@ export function createAnomalyRouter(
         includeChefs: true,
         includeScooters:
           user.role !== 'scooter' &&
-          (d.priority === 'critique' || d.priority === 'haute'),
+          (reportNature === 'interception' ||
+            d.priority === 'critique' ||
+            d.priority === 'haute'),
         userIds: assignedTo ? [assignedTo] : [],
         excludeUserId: user.id,
       });
       await createAndPushNotifications(db, telemetryHub, {
         userIds: notifRecipients,
-        kind: d.priority === 'critique' ? 'anomaly_critical' : 'anomaly_created',
+        kind:
+          reportNature === 'interception'
+            ? 'interception_created'
+            : d.priority === 'critique'
+              ? 'anomaly_critical'
+              : 'anomaly_created',
         title:
-          d.priority === 'critique'
-            ? `Urgence critique · ${d.commune}`
-            : `Nouveau signalement · ${d.commune}`,
+          reportNature === 'interception'
+            ? `Nouvelle interception · ${d.commune}`
+            : d.priority === 'critique'
+              ? `Urgence critique · ${d.commune}`
+              : `Nouveau signalement · ${d.commune}`,
         body: `${reference} — ${d.location} (${d.epic})`,
         severity:
           d.priority === 'critique'
@@ -1009,7 +1042,7 @@ export function createAnomalyRouter(
               : 'info',
         entityType: 'anomaly',
         entityId: id,
-        linkTab: 'registry',
+        linkTab: reportNature === 'interception' ? 'scooter' : 'registry',
       });
       telemetryHub?.broadcastAnomalyEvent('created', {
         anomalyId: id,
@@ -1049,14 +1082,8 @@ export function createAnomalyRouter(
   router.patch(
     '/anomalies/:id',
     requireAuth,
+    requireRole('admin', 'chef_section', 'scooter'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
-      if (req.authUser!.role === 'responsable_general') {
-        res.status(403).json({
-          code: 'FORBIDDEN',
-          error: 'Accès en lecture seule : modification non autorisée.',
-        });
-        return;
-      }
       const row = await db.get<RawAnomalyRow>(
         'SELECT * FROM anomalies WHERE id = $1 AND deleted_at IS NULL',
         [req.params.id]
@@ -1372,14 +1399,8 @@ export function createAnomalyRouter(
   router.post(
     '/anomalies/:id/status',
     requireAuth,
+    requireRole('admin', 'chef_section', 'scooter'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
-      if (req.authUser!.role === 'responsable_general') {
-        res.status(403).json({
-          code: 'FORBIDDEN',
-          error: 'Accès en lecture seule : changement de statut non autorisé.',
-        });
-        return;
-      }
       const row = await db.get<RawAnomalyRow>(
         'SELECT * FROM anomalies WHERE id = $1 AND deleted_at IS NULL',
         [req.params.id]
@@ -1543,14 +1564,8 @@ export function createAnomalyRouter(
   router.post(
     '/anomalies/:id/qualify',
     requireAuth,
+    requireRole('admin', 'chef_section', 'scooter'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
-      if (req.authUser!.role === 'responsable_general') {
-        res.status(403).json({
-          code: 'FORBIDDEN',
-          error: 'Accès en lecture seule : qualification non autorisée.',
-        });
-        return;
-      }
       const row = await db.get<RawAnomalyRow>(
         'SELECT * FROM anomalies WHERE id = $1 AND deleted_at IS NULL',
         [req.params.id]
@@ -1666,6 +1681,9 @@ export function createAnomalyRouter(
         row.assigned_to ??
         (req.authUser!.role === 'scooter' ? req.authUser!.id : null);
 
+      const qualifiedAtIso =
+        row.qualified_at ? toIso(row.qualified_at) : new Date().toISOString();
+
       await db.run(
         `UPDATE anomalies
          SET report_nature = 'signalement',
@@ -1678,6 +1696,7 @@ export function createAnomalyRouter(
              location = $7,
              notes = $8,
              assigned_to = $9,
+             qualified_at = $11,
              updated_at = now()
          WHERE id = $10`,
         [
@@ -1691,6 +1710,7 @@ export function createAnomalyRouter(
           nextNotes,
           nextAssigned,
           row.id,
+          qualifiedAtIso,
         ]
       );
 
@@ -1767,15 +1787,9 @@ export function createAnomalyRouter(
   router.post(
     '/anomalies/:id/photos',
     requireAuth,
+    requireRole('admin', 'chef_section', 'scooter'),
     upload.single('photo'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
-      if (req.authUser!.role === 'responsable_general') {
-        res.status(403).json({
-          code: 'FORBIDDEN',
-          error: 'Accès en lecture seule : ajout de photo non autorisé.',
-        });
-        return;
-      }
       const row = await db.get<RawAnomalyRow>(
         'SELECT * FROM anomalies WHERE id = $1 AND deleted_at IS NULL',
         [req.params.id]
@@ -2206,7 +2220,8 @@ export function createAnomalyRouter(
 
       const visibleScooters =
         req.authUser!.role === 'admin' ||
-        req.authUser!.role === 'responsable_general'
+        req.authUser!.role === 'responsable_general' ||
+        req.authUser!.role === 'intercepteur_reseaux'
           ? scooterUsers
           : scooterUsers.filter((s) => scope.sectionScooterIds.has(s.id));
 

@@ -44,6 +44,7 @@ const TABLE_SCHEMAS: Record<string, TableSchema> = {
       notes: () => '',
       origin: () => 'terrain',
       report_nature: () => 'signalement',
+      qualified_at: () => null,
       validation_status: () => 'na',
       created_at: () => new Date(),
       updated_at: () => new Date(),

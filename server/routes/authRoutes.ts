@@ -278,7 +278,7 @@ export function createAuthRouter(db: AppDatabase): Router {
         id: number;
         username: string;
         full_name: string;
-        role: 'admin' | 'chef_section' | 'scooter' | 'responsable_general';
+        role: 'admin' | 'chef_section' | 'scooter' | 'responsable_general' | 'intercepteur_reseaux';
         section_id: number | null;
         phone: string | null;
         password_hash: string;
@@ -386,7 +386,8 @@ export function createAuthRouter(db: AppDatabase): Router {
           communes: Array.from(scope.communes),
         },
         settings:
-          userRow.role === 'responsable_general'
+          userRow.role === 'responsable_general' ||
+          userRow.role === 'intercepteur_reseaux'
             ? null
             : await getAppSettings(db),
         sessionToken,
@@ -574,7 +575,8 @@ export function createAuthRouter(db: AppDatabase): Router {
           communes: Array.from(scope.communes),
         },
         settings:
-          user.role === 'responsable_general'
+          user.role === 'responsable_general' ||
+          user.role === 'intercepteur_reseaux'
             ? null
             : await getAppSettings(db),
       });
