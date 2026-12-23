@@ -46,6 +46,7 @@ interface InterceptionStatsViewProps {
   socialPages: SocialPageRecord[];
   darkMode: boolean;
   isAr: boolean;
+  globalDateLabel?: string;
   onSelectAnomaly: (anomaly: AnomalyRecord) => void;
   onGoToRegistry: () => void;
 }
@@ -206,7 +207,7 @@ interface ActiveDrillState {
   filterDim: FilterDimension;
 }
 
-export const InterceptionStatsView: React.FC<InterceptionStatsViewProps> = ({
+export const InterceptionStatsView: React.FC<InterceptionStatsViewProps> = React.memo(({
   anomalies,
   weeks,
   domains,
@@ -215,6 +216,7 @@ export const InterceptionStatsView: React.FC<InterceptionStatsViewProps> = ({
   socialPages,
   darkMode,
   isAr,
+  globalDateLabel,
   onSelectAnomaly,
   onGoToRegistry,
 }) => {
@@ -285,13 +287,16 @@ export const InterceptionStatsView: React.FC<InterceptionStatsViewProps> = ({
   }, [anomalies]);
 
   const periodLabel = useMemo(() => {
+    if (globalDateLabel) {
+      return globalDateLabel;
+    }
     if (filters.period === 'all') {
       return isAr ? 'كل الفترات (تراكم شامل)' : 'Toutes périodes (cumul global)';
     }
     const w = weeks.find((wk) => wk.id === filters.period);
     if (w) return `${w.id} · ${w.shortPeriodLabel ?? w.periodLabel}`;
     return filters.period;
-  }, [filters.period, weeks, isAr]);
+  }, [filters.period, weeks, isAr, globalDateLabel]);
 
   const filtered = useMemo(() => {
     return anomalies.filter((a) => {
@@ -1238,4 +1243,6 @@ export const InterceptionStatsView: React.FC<InterceptionStatsViewProps> = ({
       />
     </div>
   );
-};
+});
+
+InterceptionStatsView.displayName = 'InterceptionStatsView';

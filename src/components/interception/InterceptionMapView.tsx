@@ -155,10 +155,10 @@ export const InterceptionMapView: React.FC<InterceptionMapViewProps> = ({
         <button
           type="button"
           onClick={onInspectUnlocatedInterceptions}
-          className={`flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 text-start backdrop-blur-md transition-all duration-150 cursor-pointer ${
+          className={`flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 text-start lg:backdrop-blur-md transition-colors duration-150 cursor-pointer ${
             darkMode
-              ? 'border-amber-500/40 bg-amber-500/12 text-amber-200 hover:bg-amber-500/20 shadow-[0_8px_24px_-14px_rgba(245,158,11,0.45)]'
-              : 'border-amber-400 bg-amber-50/95 text-amber-950 hover:bg-amber-100'
+              ? 'border-amber-500/40 bg-[#1a2230] lg:bg-amber-500/12 text-amber-200 hover:bg-amber-500/20'
+              : 'border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100'
           }`}
         >
           <div className="flex items-center gap-2.5 min-w-0">

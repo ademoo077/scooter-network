@@ -23,6 +23,7 @@ import {
   getInterceptSelectClass,
   getInterceptSurfaceClass,
   getInterceptionVisualState,
+  INTERCEPT_CARD_CONTENT_VISIBILITY,
   INTERCEPTION_STATE_META,
   INTERCEPTION_STATE_ORDER,
   parseAnomalyTimestampMs,
@@ -51,7 +52,7 @@ const PAGE_SIZE = 20;
 
 export const InterceptionRegistryView: React.FC<
   InterceptionRegistryViewProps
-> = ({
+> = React.memo(({
   anomalies,
   domains,
   epics,
@@ -258,7 +259,7 @@ export const InterceptionRegistryView: React.FC<
             setStateFilter('all');
             setPage(1);
           }}
-          className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold cursor-pointer transition-colors duration-150 motion-reduce:transition-none ${
+          className={`inline-flex min-h-10 items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold cursor-pointer transition-colors duration-150 motion-reduce:transition-none sm:min-h-9 ${
             stateFilter === 'all'
               ? darkMode
                 ? 'border-slate-400 bg-slate-800 text-white'
@@ -284,7 +285,7 @@ export const InterceptionRegistryView: React.FC<
                 setStateFilter(k);
                 setPage(1);
               }}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold cursor-pointer transition-colors duration-150 motion-reduce:transition-none ${
+              className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold cursor-pointer transition-colors duration-150 motion-reduce:transition-none sm:min-h-9 ${
                 active
                   ? darkMode
                     ? meta.activeChipDark
@@ -537,6 +538,7 @@ export const InterceptionRegistryView: React.FC<
                 <button
                   key={a.id}
                   type="button"
+                  style={INTERCEPT_CARD_CONTENT_VISIBILITY}
                   onClick={() => onSelectAnomaly(a)}
                   className={`${cardCls} ${
                     darkMode ? meta.borderStartDark : meta.borderStartLight
@@ -581,10 +583,10 @@ export const InterceptionRegistryView: React.FC<
             <div className="max-h-[68vh] overflow-auto">
               <table className="w-full min-w-[920px] border-collapse text-start text-xs">
                 <thead
-                  className={`sticky top-0 z-10 border-b text-[11px] font-semibold uppercase tracking-wide backdrop-blur-md ${
+                  className={`sticky top-0 z-10 border-b text-[11px] font-semibold uppercase tracking-wide lg:backdrop-blur-md ${
                     darkMode
-                      ? 'border-white/[0.08] bg-[#071426]/92 text-slate-400'
-                      : 'border-slate-200 bg-slate-50/94 text-slate-600'
+                      ? 'border-white/[0.08] bg-[#071426] lg:bg-[#071426]/92 text-slate-400'
+                      : 'border-slate-200 bg-slate-50 lg:bg-slate-50/94 text-slate-600'
                   }`}
                 >
                   <tr>
@@ -758,4 +760,6 @@ export const InterceptionRegistryView: React.FC<
       )}
     </div>
   );
-};
+});
+
+InterceptionRegistryView.displayName = 'InterceptionRegistryView';

@@ -55,6 +55,7 @@ interface InterceptionSynthesisViewProps {
   weeks: WeekMeta[];
   darkMode: boolean;
   isAr: boolean;
+  globalDateFilter?: { dateFrom: string; dateTo: string };
   onSelectAnomaly: (anomaly: AnomalyRecord) => void;
   onGoToRegistry: () => void;
 }
@@ -67,6 +68,7 @@ export const InterceptionSynthesisView: React.FC<
   weeks,
   darkMode,
   isAr,
+  globalDateFilter,
   onSelectAnomaly,
   onGoToRegistry,
 }) => {
@@ -139,6 +141,18 @@ export const InterceptionSynthesisView: React.FC<
       /* ignore storage errors */
     }
   }, [presets]);
+
+  useEffect(() => {
+    if (!globalDateFilter) return;
+    if (globalDateFilter.dateFrom || globalDateFilter.dateTo) {
+      setConfig((prev) => ({
+        ...prev,
+        dateRangeMode: 'custom_dates',
+        dateFrom: globalDateFilter.dateFrom || globalDateFilter.dateTo,
+        dateTo: globalDateFilter.dateTo || globalDateFilter.dateFrom,
+      }));
+    }
+  }, [globalDateFilter?.dateFrom, globalDateFilter?.dateTo]);
 
   const handleSavePreset = (name: string) => {
     const clean = name.trim();
@@ -262,8 +276,8 @@ export const InterceptionSynthesisView: React.FC<
   };
 
   const barCls = darkMode
-    ? 'border-white/[0.1] bg-[#09182b]/84 backdrop-blur-md text-slate-100 shadow-[0_10px_30px_-18px_rgba(0,0,0,0.7)]'
-    : 'border-slate-200/90 bg-white/88 backdrop-blur-md text-slate-950 shadow-[0_8px_24px_-16px_rgba(11,58,143,0.14)]';
+    ? 'border-white/[0.1] bg-[#09182b] lg:bg-[#09182b]/84 lg:backdrop-blur-md text-slate-100 shadow-[0_8px_24px_-16px_rgba(0,0,0,0.7)]'
+    : 'border-slate-200/90 bg-white lg:bg-white/90 lg:backdrop-blur-md text-slate-950 shadow-[0_6px_20px_-14px_rgba(11,58,143,0.14)]';
   const subBtnIdle = darkMode
     ? 'text-slate-300 hover:bg-white/[0.08] hover:text-white transition-colors'
     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950 transition-colors';

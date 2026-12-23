@@ -24,6 +24,7 @@ import {
   formatAvgDelayLabel,
   getInterceptSurfaceClass,
   getInterceptionVisualState,
+  INTERCEPT_CARD_CONTENT_VISIBILITY,
   INTERCEPTION_STATE_META,
   INTERCEPTION_STATE_ORDER,
   parseExactIsoTimestampMs,
@@ -36,6 +37,8 @@ interface InterceptionHomeViewProps {
   darkMode: boolean;
   isAr: boolean;
   loading: boolean;
+  dateFilterActive?: boolean;
+  dateFilterLabel?: string;
   onSelectAnomaly: (anomaly: AnomalyRecord) => void;
   onGoToCreate: () => void;
   onGoToTab: (tab: 'stats' | 'registry' | 'map' | 'synthesis' | 'pages') => void;
@@ -44,13 +47,15 @@ interface InterceptionHomeViewProps {
   ) => void;
 }
 
-export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = ({
+export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = React.memo(({
   anomalies,
   weeks,
   currentUserId,
   darkMode,
   isAr,
   loading,
+  dateFilterActive = false,
+  dateFilterLabel,
   onSelectAnomaly,
   onGoToCreate,
   onGoToTab,
@@ -69,11 +74,12 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = ({
   );
 
   const scopedAnomalies = useMemo(() => {
+    if (dateFilterActive) return anomalies;
     if (period === 'week' && currentWeekId) {
       return anomalies.filter((a) => a.week === currentWeekId);
     }
     return anomalies;
-  }, [anomalies, period, currentWeekId]);
+  }, [anomalies, period, currentWeekId, dateFilterActive]);
 
   const counts = useMemo(() => {
     let interception = 0;
@@ -240,8 +246,9 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = ({
           'linear-gradient(125deg, rgba(7, 34, 85, 0.90) 0%, rgba(11, 58, 143, 0.72) 52%, rgba(6, 27, 64, 0.88) 100%)',
       };
 
-  const periodBadgeLabel =
-    period === 'week' && currentWeek
+  const periodBadgeLabel = dateFilterActive && dateFilterLabel
+    ? dateFilterLabel
+    : period === 'week' && currentWeek
       ? `${currentWeek.id}`
       : isAr
         ? 'تراكم شامل'
@@ -328,13 +335,20 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = ({
     <div className="space-y-5">
       {/* 1. EXECUTIVE STATISTICS HERO — FIRST, inspired by responsable_general */}
       <motion.section
-        initial={prefersReduced ? false : { opacity: 0, y: 12 }}
+        initial={prefersReduced ? false : { opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-        className="relative overflow-hidden rounded-3xl border border-white/15 bg-[#040d1d] p-5 text-white shadow-[0_20px_50px_-24px_rgba(2,10,24,0.82)] sm:p-6"
+        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+        className="relative overflow-hidden rounded-3xl border border-white/15 bg-[#040d1d] p-4 text-white shadow-[0_20px_50px_-24px_rgba(2,10,24,0.82)] sm:p-6"
         aria-label={isAr ? 'ملخص الإحصائيات' : 'Synthèse statistique'}
       >
-        {!heroImgError ? (
+        {/* Lightweight CSS gradient on phones (<sm) to avoid decoding satellite JPEG behind dark scrim */}
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_80%_70%_at_70%_45%,rgba(11,58,143,0.62),transparent_72%)] ${
+            !heroImgError ? 'sm:hidden' : ''
+          }`}
+        />
+        {!heroImgError && (
           <img
             src={heroImageSrc}
             alt={
@@ -342,15 +356,10 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = ({
                 ? 'صورة فضائية لولاية الجزائر'
                 : "Vue satellite de la Wilaya d'Alger"
             }
-            loading="eager"
+            loading="lazy"
             decoding="async"
             onError={() => setHeroImgError(true)}
-            className="pointer-events-none absolute inset-0 h-full w-full select-none object-cover object-[50%_58%] opacity-90"
-          />
-        ) : (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_80%_70%_at_70%_45%,rgba(11,58,143,0.62),transparent_72%)]"
+            className="pointer-events-none absolute inset-0 hidden h-full w-full select-none object-cover object-[50%_58%] opacity-90 sm:block"
           />
         )}
         <div
@@ -373,35 +382,41 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = ({
               </p>
             </div>
 
-            <div
-              className="inline-flex shrink-0 rounded-xl border border-white/15 bg-[#041022]/65 p-1 backdrop-blur-md"
-              role="group"
-              aria-label={isAr ? 'الفترة' : 'Période'}
-            >
-              {(
-                [
-                  { id: 'all', fr: 'Toutes périodes', ar: 'كل الفترات' },
-                  { id: 'week', fr: 'Semaine en cours', ar: 'هذا الأسبوع' },
-                ] as const
-              ).map((opt) => {
-                const active = period === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setPeriod(opt.id)}
-                    aria-pressed={active}
-                    className={`min-h-[34px] whitespace-nowrap rounded-lg px-3.5 text-xs font-semibold transition-all duration-150 cursor-pointer ${
-                      active
-                        ? 'bg-white text-[#072255] shadow-sm'
-                        : 'text-slate-100/85 hover:text-white'
-                    }`}
-                  >
-                    {isAr ? opt.ar : opt.fr}
-                  </button>
-                );
-              })}
-            </div>
+            {!dateFilterActive ? (
+              <div
+                className="inline-flex shrink-0 rounded-xl border border-white/15 bg-[#041022]/85 p-1 sm:bg-[#041022]/65 sm:backdrop-blur-md"
+                role="group"
+                aria-label={isAr ? 'الفترة' : 'Période'}
+              >
+                {(
+                  [
+                    { id: 'all', fr: 'Toutes périodes', ar: 'كل الفترات' },
+                    { id: 'week', fr: 'Semaine en cours', ar: 'هذا الأسبوع' },
+                  ] as const
+                ).map((opt) => {
+                  const active = period === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setPeriod(opt.id)}
+                      aria-pressed={active}
+                      className={`min-h-[34px] whitespace-nowrap rounded-lg px-3.5 text-xs font-semibold transition-all duration-150 cursor-pointer ${
+                        active
+                          ? 'bg-white text-[#072255] shadow-sm'
+                          : 'text-slate-100/85 hover:text-white'
+                      }`}
+                    >
+                      {isAr ? opt.ar : opt.fr}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <span className="inline-flex shrink-0 items-center rounded-xl border border-[#7aa7ff]/40 bg-[#0b3a8f]/75 px-3 py-1.5 font-mono text-xs font-semibold text-white sm:bg-[#0b3a8f]/45 sm:backdrop-blur-md">
+                {dateFilterLabel}
+              </span>
+            )}
           </div>
 
           {/* Center Row: DirectionProgressRing + Key Stats Readout + Actions */}
@@ -435,38 +450,30 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = ({
                   {isAr ? 'قيد المعالجة' : 'en cours'}
                 </p>
 
-                {/* Animated 4-state proportional bar */}
+                {/* 4-state proportional bar (CSS width transition, zero stagger lag) */}
                 <div className="mx-auto flex h-2.5 w-full max-w-[300px] overflow-hidden rounded-full bg-white/15 sm:mx-0">
                   {counts.treatedShare > 0 && (
-                    <motion.div
-                      initial={prefersReduced ? false : { width: 0 }}
-                      animate={{ width: `${counts.treatedShare}%` }}
-                      transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-                      className="h-full bg-emerald-400"
+                    <div
+                      style={{ width: `${counts.treatedShare}%` }}
+                      className="h-full bg-emerald-400 transition-[width] duration-300 ease-out"
                     />
                   )}
                   {counts.inProgressShare > 0 && (
-                    <motion.div
-                      initial={prefersReduced ? false : { width: 0 }}
-                      animate={{ width: `${counts.inProgressShare}%` }}
-                      transition={{ duration: 0.6, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
-                      className="h-full bg-sky-400"
+                    <div
+                      style={{ width: `${counts.inProgressShare}%` }}
+                      className="h-full bg-sky-400 transition-[width] duration-300 ease-out"
                     />
                   )}
                   {counts.untreatedShare > 0 && (
-                    <motion.div
-                      initial={prefersReduced ? false : { width: 0 }}
-                      animate={{ width: `${counts.untreatedShare}%` }}
-                      transition={{ duration: 0.6, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
-                      className="h-full bg-rose-400"
+                    <div
+                      style={{ width: `${counts.untreatedShare}%` }}
+                      className="h-full bg-rose-400 transition-[width] duration-300 ease-out"
                     />
                   )}
                   {counts.interceptionShare > 0 && (
-                    <motion.div
-                      initial={prefersReduced ? false : { width: 0 }}
-                      animate={{ width: `${counts.interceptionShare}%` }}
-                      transition={{ duration: 0.6, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                      className="h-full bg-amber-400"
+                    <div
+                      style={{ width: `${counts.interceptionShare}%` }}
+                      className="h-full bg-amber-400 transition-[width] duration-300 ease-out"
                     />
                   )}
                 </div>
@@ -496,7 +503,7 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = ({
               <button
                 type="button"
                 onClick={() => onGoToTab('stats')}
-                className="group flex min-h-[50px] flex-1 items-center justify-between gap-3 rounded-xl border border-white/20 bg-[#041022]/60 px-4 py-2.5 text-start backdrop-blur-md transition-all duration-150 hover:border-[#7aa7ff]/60 hover:bg-[#041022]/85 cursor-pointer"
+                className="group flex min-h-[50px] flex-1 items-center justify-between gap-3 rounded-xl border border-white/20 bg-[#041022]/85 px-4 py-2.5 text-start transition-all duration-150 hover:border-[#7aa7ff]/60 hover:bg-[#041022]/95 sm:bg-[#041022]/60 sm:backdrop-blur-md cursor-pointer"
               >
                 <span className="flex items-center gap-2.5 text-xs font-semibold text-white">
                   <BarChart3 className="h-4 w-4 text-[#a8c8ff]" aria-hidden="true" />
@@ -521,25 +528,17 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = ({
         </div>
       </motion.section>
 
-      {/* 2. STAGGERED 5 KPI CARDS (Stats-First!) */}
+      {/* 2. 5 KPI CARDS (Stats-First, instant paint on mobile) */}
       <section aria-label={isAr ? 'المؤشرات الرئيسية' : 'Indicateurs clés'}>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-          {kpiCards.map((card, idx) => {
+          {kpiCards.map((card) => {
             const Icon = card.Icon;
             return (
-              <motion.button
+              <button
                 key={card.key}
                 type="button"
-                initial={prefersReduced ? false : { opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{
-                  duration: 0.25,
-                  delay: prefersReduced ? 0 : 0.04 * idx,
-                  ease: [0.22, 1, 0.36, 1],
-                }}
-                whileHover={prefersReduced ? undefined : { y: -2 }}
                 onClick={() => onGoToRegistryWithState(card.key)}
-                className={`${getInterceptSurfaceClass(darkMode, true)} group flex flex-col justify-between p-4 text-start cursor-pointer ${
+                className={`${getInterceptSurfaceClass(darkMode, true)} group flex flex-col justify-between p-4 text-start transition-transform duration-150 lg:hover:-translate-y-0.5 cursor-pointer ${
                   card.key === 'all'
                     ? ''
                     : darkMode
@@ -560,7 +559,7 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = ({
                   <span className="truncate">{card.sub}</span>
                   <ArrowUpRight className="h-3.5 w-3.5 shrink-0 opacity-50 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100" aria-hidden="true" />
                 </div>
-              </motion.button>
+              </button>
             );
           })}
         </div>
@@ -568,10 +567,7 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = ({
 
       {/* 3. CHARTS FIRST: 8-week trend + Top 5 CA */}
       <div className="grid gap-4 lg:grid-cols-12">
-        <motion.section
-          initial={prefersReduced ? false : { opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.28, delay: 0.08 }}
+        <section
           className={`${cardCls} flex flex-col p-5 lg:col-span-7`}
         >
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -600,7 +596,7 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = ({
             </p>
           ) : (
             <div className="mt-auto grid grid-cols-4 items-end gap-2.5 pt-2 sm:grid-cols-8">
-              {trendWeeks.buckets.map((b, i) => {
+              {trendWeeks.buckets.map((b) => {
                 const heightPct =
                   b.total > 0
                     ? Math.max(10, Math.round((b.total / trendWeeks.maxTotal) * 100))
@@ -621,16 +617,9 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = ({
                       }`}
                     >
                       {b.total > 0 && (
-                        <motion.div
-                          initial={prefersReduced ? false : { scaleY: 0 }}
-                          animate={{ scaleY: 1 }}
-                          transition={{
-                            duration: 0.45,
-                            delay: prefersReduced ? 0 : 0.04 * i,
-                            ease: [0.22, 1, 0.36, 1],
-                          }}
-                          style={{ height: `${heightPct}%`, transformOrigin: 'bottom' }}
-                          className="flex w-full flex-col overflow-hidden rounded-t-md transition-all group-hover:brightness-110"
+                        <div
+                          style={{ height: `${heightPct}%` }}
+                          className="flex w-full flex-col overflow-hidden rounded-t-md transition-all duration-200 group-hover:brightness-110"
                         >
                           {b.interception > 0 && (
                             <div
@@ -660,7 +649,7 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = ({
                               title={`${b.treated} traité(s)`}
                             />
                           )}
-                        </motion.div>
+                        </div>
                       )}
                     </div>
                     <span className={`truncate font-mono text-[10px] ${mutedCls}`}>
@@ -671,13 +660,10 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = ({
               })}
             </div>
           )}
-        </motion.section>
+        </section>
 
         {/* Top 5 CA */}
-        <motion.section
-          initial={prefersReduced ? false : { opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.28, delay: 0.12 }}
+        <section
           className={`${cardCls} flex flex-col p-5 lg:col-span-5`}
         >
           <div className="mb-4 flex items-center justify-between gap-2">
@@ -701,7 +687,7 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = ({
             </p>
           ) : (
             <div className="space-y-3.5">
-              {topCAs.map((ca, idx) => {
+              {topCAs.map((ca) => {
                 const maxCa = Math.max(1, topCAs[0].total);
                 const widthPct = (ca.total / maxCa) * 100;
                 const rate = ca.total > 0 ? Math.round((ca.treated / ca.total) * 100) : 0;
@@ -721,19 +707,9 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = ({
                         darkMode ? 'bg-white/[0.06]' : 'bg-slate-100'
                       }`}
                     >
-                      <motion.div
-                        initial={prefersReduced ? false : { scaleX: 0 }}
-                        animate={{ scaleX: 1 }}
-                        transition={{
-                          duration: 0.45,
-                          delay: prefersReduced ? 0 : 0.05 * idx,
-                          ease: [0.22, 1, 0.36, 1],
-                        }}
-                        style={{
-                          width: `${widthPct}%`,
-                          transformOrigin: isAr ? 'right' : 'left',
-                        }}
-                        className="flex h-full overflow-hidden rounded-full"
+                      <div
+                        style={{ width: `${widthPct}%` }}
+                        className="flex h-full overflow-hidden rounded-full transition-[width] duration-200 ease-out"
                       >
                         {ca.treated > 0 && (
                           <div className="h-full bg-emerald-500" style={{ flexGrow: ca.treated }} />
@@ -747,7 +723,7 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = ({
                         {ca.interception > 0 && (
                           <div className="h-full bg-amber-500" style={{ flexGrow: ca.interception }} />
                         )}
-                      </motion.div>
+                      </div>
                     </div>
                   </div>
                 );
@@ -779,14 +755,11 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = ({
               </button>
             ))}
           </div>
-        </motion.section>
+        </section>
       </div>
 
       {/* 4. PENDING INTERCEPTIONS QUEUE */}
-      <motion.section
-        initial={prefersReduced ? false : { opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.28, delay: 0.16 }}
+      <section
         className={`${cardCls} overflow-hidden`}
       >
         <div
@@ -870,7 +843,7 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = ({
               const age = formatAnomalyAge(item, isAr);
               const circ = circMap.get(item.circonscription);
               return (
-                <li key={item.id}>
+                <li key={item.id} style={INTERCEPT_CARD_CONTENT_VISIBILITY}>
                   <button
                     type="button"
                     onClick={() => onSelectAnomaly(item)}
@@ -945,7 +918,9 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = ({
             })}
           </ul>
         )}
-      </motion.section>
+      </section>
     </div>
   );
-};
+});
+
+InterceptionHomeView.displayName = 'InterceptionHomeView';
