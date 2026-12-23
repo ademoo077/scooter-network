@@ -1,13 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   Download,
   Eye,
+  MapPin,
   Printer,
   RotateCcw,
   Search,
-  AlertTriangle,
   X,
 } from 'lucide-react';
 import { ANOMALY_TYPES, CIRCONSCRIPTIONS } from '../../data/anomaliesData';
@@ -20,14 +26,25 @@ import type {
 import { parseFrDateToIso } from '../../utils/aggregateReport';
 import { AuthImg } from '../ui';
 
+export interface CaRegistryInitialFilter {
+  commune?: string;
+  status?: AnomalyStatus | 'all';
+  nonce: number;
+}
+
 interface CaRegistryViewProps {
   circonscriptionId: CirconscriptionId;
   anomalies: AnomalyRecord[];
   canTreat: boolean;
   canExport: boolean;
+  canBulkExport?: boolean;
+  canPrintPdf?: boolean;
+  canMap?: boolean;
+  initialFilter?: CaRegistryInitialFilter | null;
   darkMode: boolean;
   lang: 'fr' | 'ar';
   onOpenRecord: (record: AnomalyRecord) => void;
+  onFocusMap?: (recordId: string) => void;
 }
 
 interface FilterState {
@@ -40,6 +57,21 @@ interface FilterState {
   status: '' | AnomalyStatus;
   priority: '' | AnomalyPriority;
 }
+
+type SortKey = 'reference' | 'commune' | 'epic' | 'date' | 'status';
+type SortDir = 'asc' | 'desc';
+
+const STATUS_ORDER: Record<AnomalyStatus, number> = {
+  untreated: 0,
+  in_progress: 1,
+  treated: 2,
+};
+
+const PRIORITY_ORDER: Record<AnomalyPriority, number> = {
+  critique: 0,
+  haute: 1,
+  normale: 2,
+};
 
 function readFiltersFromUrl(): FilterState {
   if (typeof window === 'undefined') {
@@ -64,8 +96,10 @@ function readFiltersFromUrl(): FilterState {
     commune: sp.get('commune') || '',
     epic: sp.get('epic') || '',
     type: sp.get('type') || '',
-    status: st === 'untreated' || st === 'in_progress' || st === 'treated' ? st : '',
-    priority: pr === 'critique' || pr === 'haute' || pr === 'normale' ? pr : '',
+    status:
+      st === 'untreated' || st === 'in_progress' || st === 'treated' ? st : '',
+    priority:
+      pr === 'critique' || pr === 'haute' || pr === 'normale' ? pr : '',
   };
 }
 
@@ -76,16 +110,54 @@ function csvCell(val: string | number | undefined | null): string {
   return `"${safe.replace(/"/g, '""')}"`;
 }
 
+function hasValidCoords(rec: AnomalyRecord): boolean {
+  const lat = rec.coordinates?.lat;
+  const lng = rec.coordinates?.lng;
+  return (
+    typeof lat === 'number' &&
+    Number.isFinite(lat) &&
+    typeof lng === 'number' &&
+    Number.isFinite(lng) &&
+    !(lat === 0 && lng === 0)
+  );
+}
+
 export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
   circonscriptionId,
   anomalies,
   canTreat,
   canExport,
+  canBulkExport = canExport,
+  canPrintPdf = true,
+  canMap = true,
+  initialFilter = null,
   darkMode,
   lang,
   onOpenRecord,
+  onFocusMap,
 }) => {
+  const isAr = lang === 'ar';
   const [filters, setFilters] = useState<FilterState>(() => readFiltersFromUrl());
+  const [sortKey, setSortKey] = useState<SortKey>('date');
+  const [sortDir, setSortDir] = useState<SortDir>('desc');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Sync deep-link filter jumps coming from Dashboard KPI/commune rows
+  useEffect(() => {
+    if (!initialFilter) return;
+    setFilters((prev) => ({
+      ...prev,
+      commune:
+        initialFilter.commune !== undefined ? initialFilter.commune : prev.commune,
+      status:
+        initialFilter.status !== undefined
+          ? initialFilter.status === 'all'
+            ? ''
+            : initialFilter.status
+          : prev.status,
+    }));
+  }, [initialFilter?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const caDef = useMemo(
     () => CIRCONSCRIPTIONS.find((c) => c.id === circonscriptionId),
@@ -114,13 +186,12 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [anomalies]);
 
-  const filtered = useMemo(() => {
+  const baseFiltered = useMemo(() => {
     const needle = filters.q.trim().toLowerCase();
     return anomalies.filter((a) => {
       if (filters.commune && a.commune !== filters.commune) return false;
       if (filters.epic && a.epic !== filters.epic) return false;
       if (filters.type && a.type !== filters.type) return false;
-      if (filters.status && a.status !== filters.status) return false;
       if (filters.priority && a.priority !== filters.priority) return false;
       if (filters.dateFrom || filters.dateTo) {
         const iso = parseFrDateToIso(a.reportedAt) || '';
@@ -136,6 +207,70 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
     });
   }, [anomalies, filters]);
 
+  const summaryCounts = useMemo(() => {
+    let untreated = 0;
+    let inProgress = 0;
+    let treated = 0;
+    for (const r of baseFiltered) {
+      if (r.status === 'treated') treated += 1;
+      else if (r.status === 'in_progress') inProgress += 1;
+      else untreated += 1;
+    }
+    return {
+      all: baseFiltered.length,
+      untreated,
+      in_progress: inProgress,
+      treated,
+    };
+  }, [baseFiltered]);
+
+  const filtered = useMemo(() => {
+    const rows = filters.status
+      ? baseFiltered.filter((a) => a.status === filters.status)
+      : baseFiltered;
+
+    const dir = sortDir === 'asc' ? 1 : -1;
+    return [...rows].sort((a, b) => {
+      if (sortKey === 'reference') {
+        return a.reference.localeCompare(b.reference) * dir;
+      }
+      if (sortKey === 'commune') {
+        return (
+          (a.commune.localeCompare(b.commune) ||
+            a.location.localeCompare(b.location)) * dir
+        );
+      }
+      if (sortKey === 'epic') {
+        return (a.epic || '').localeCompare(b.epic || '') * dir;
+      }
+      if (sortKey === 'status') {
+        return (
+          (STATUS_ORDER[a.status] - STATUS_ORDER[b.status] ||
+            PRIORITY_ORDER[a.priority ?? 'normale'] -
+              PRIORITY_ORDER[b.priority ?? 'normale']) * dir
+        );
+      }
+      const isoA = parseFrDateToIso(a.reportedAt) || '';
+      const isoB = parseFrDateToIso(b.reportedAt) || '';
+      if (isoA !== isoB) return isoA.localeCompare(isoB) * dir;
+      return a.reference.localeCompare(b.reference) * dir;
+    });
+  }, [baseFiltered, filters.status, sortKey, sortDir]);
+
+  // Drop stale selections when records disappear
+  useEffect(() => {
+    const visibleSet = new Set(anomalies.map((a) => a.id));
+    setSelectedIds((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      prev.forEach((id) => {
+        if (visibleSet.has(id)) next.add(id);
+        else changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [anomalies]);
+
   const activeChips = useMemo(() => {
     const chips: Array<{ key: keyof FilterState; label: string }> = [];
     if (filters.q) chips.push({ key: 'q', label: `"${filters.q}"` });
@@ -145,14 +280,13 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
       const t = ANOMALY_TYPES.find((x) => x.id === filters.type);
       chips.push({
         key: 'type',
-        label: lang === 'ar' ? t?.labelAr || filters.type : t?.labelFr || filters.type,
+        label: isAr ? t?.labelAr || filters.type : t?.labelFr || filters.type,
       });
     }
     if (filters.status) {
-      const map: Record<AnomalyStatus, string> =
-        lang === 'ar'
-          ? { untreated: 'غير معالج', in_progress: 'قيد المعالجة', treated: 'معالج' }
-          : { untreated: 'Non traité', in_progress: 'En cours', treated: 'Traité' };
+      const map: Record<AnomalyStatus, string> = isAr
+        ? { untreated: 'غير معالج', in_progress: 'قيد المعالجة', treated: 'معالج' }
+        : { untreated: 'Non traité', in_progress: 'En cours', treated: 'Traité' };
       chips.push({ key: 'status', label: map[filters.status] });
     }
     if (filters.priority) {
@@ -161,7 +295,7 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
     if (filters.dateFrom) chips.push({ key: 'dateFrom', label: `≥ ${filters.dateFrom}` });
     if (filters.dateTo) chips.push({ key: 'dateTo', label: `≤ ${filters.dateTo}` });
     return chips;
-  }, [filters, lang]);
+  }, [filters, isAr]);
 
   const resetFilters = () =>
     setFilters({
@@ -175,8 +309,59 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
       priority: '',
     });
 
-  const handleExportCsv = () => {
-    if (!canExport) return;
+  const handleSort = (key: SortKey) => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir(key === 'date' ? 'desc' : 'asc');
+    }
+  };
+
+  const renderSortIcon = (key: SortKey) => {
+    if (sortKey !== key) {
+      return <ArrowUpDown className="h-3 w-3 opacity-45" />;
+    }
+    return sortDir === 'asc' ? (
+      <ArrowUp className="h-3 w-3 text-sky-600 dark:text-sky-400" />
+    ) : (
+      <ArrowDown className="h-3 w-3 text-sky-600 dark:text-sky-400" />
+    );
+  };
+
+  const allFilteredSelected =
+    filtered.length > 0 && filtered.every((r) => selectedIds.has(r.id));
+  const selectedRows = useMemo(
+    () => filtered.filter((r) => selectedIds.has(r.id)),
+    [filtered, selectedIds]
+  );
+
+  const toggleSelectAll = () => {
+    if (allFilteredSelected) {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        filtered.forEach((r) => next.delete(r.id));
+        return next;
+      });
+    } else {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        filtered.forEach((r) => next.add(r.id));
+        return next;
+      });
+    }
+  };
+
+  const toggleSelectOne = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const exportCsvRows = (rows: AnomalyRecord[], suffix = '') => {
     const headers = [
       'Référence',
       'Commune',
@@ -192,7 +377,7 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
     ];
     const lines = [
       headers.map(csvCell).join(';'),
-      ...filtered.map((r) => {
+      ...rows.map((r) => {
         const typeMeta = ANOMALY_TYPES.find((t) => t.id === r.type);
         return [
           r.reference,
@@ -221,48 +406,81 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `signalements-${circonscriptionId}.csv`;
+    link.download = `signalements-${circonscriptionId}${suffix}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };
 
+  const handleCopyCoords = async (rec: AnomalyRecord) => {
+    if (!hasValidCoords(rec)) return;
+    const text = `${rec.coordinates!.lat.toFixed(6)}, ${rec.coordinates!.lng.toFixed(6)}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(rec.id);
+      window.setTimeout(() => {
+        setCopiedId((cur) => (cur === rec.id ? null : cur));
+      }, 1500);
+    } catch {
+      // Clipboard API unavailable in restricted context
+    }
+  };
+
   const panelCls = darkMode
-    ? 'border-slate-800 bg-[#0f2036] text-slate-100'
-    : 'border-slate-200 bg-white text-slate-900';
+    ? 'border-slate-800/90 bg-[#0d1c30] text-slate-100 shadow-[0_12px_32px_-20px_rgba(0,0,0,0.65)]'
+    : 'border-[#e1e7f0] bg-white text-[#0a192f] shadow-[0_8px_24px_-16px_rgba(11,58,143,0.14)]';
   const inputCls = darkMode
-    ? 'border-slate-700 bg-[#07111f] text-slate-100 placeholder:text-slate-500 focus:border-sky-400'
-    : 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:border-sky-600';
-  const mutedCls = darkMode ? 'text-slate-400' : 'text-slate-500';
-  const rowDividerCls = darkMode ? 'divide-slate-800' : 'divide-slate-200';
+    ? 'rounded-xl border-slate-700/80 bg-[#07111f] text-slate-100 placeholder:text-slate-500 focus:border-sky-400'
+    : 'rounded-xl border-[#d4dce9] bg-[#f8fafc] text-[#0a192f] placeholder:text-[#7a8ba3] focus:border-[#0b3a8f] focus:bg-white';
+  const mutedCls = darkMode ? 'text-slate-400' : 'text-[#5b6b82]';
+  const dividerCls = darkMode ? 'border-slate-800' : 'border-[#e6ecf5]';
+  const rowDividerCls = darkMode ? 'divide-slate-800/80' : 'divide-[#ebf0f7]';
+  const thumbCls = darkMode
+    ? 'border-slate-700/60 bg-[#081322]'
+    : 'border-[#dce4f0] bg-[#eef2f8]';
+  const secondaryBtnCls = darkMode
+    ? 'border-slate-700/80 bg-[#07111f] text-slate-200 hover:border-sky-400/50 hover:bg-slate-800'
+    : 'border-[#d4dce9] bg-white text-[#1e314b] hover:border-[#0b3a8f]/40 hover:bg-[#f1f5fb]';
 
   const statusMeta = (status: AnomalyStatus) => {
     if (status === 'treated') {
       return {
-        label: lang === 'ar' ? 'معالج' : 'Traité',
+        label: isAr ? 'معالج' : 'Traité',
         icon: CheckCircle2,
         cls: darkMode ? 'text-emerald-400' : 'text-emerald-700',
+        chipCls: darkMode
+          ? 'border-emerald-500/30 bg-emerald-500/12 text-emerald-300'
+          : 'border-emerald-200 bg-emerald-50 text-emerald-800',
       };
     }
     if (status === 'in_progress') {
       return {
-        label: lang === 'ar' ? 'قيد المعالجة' : 'En cours',
+        label: isAr ? 'قيد المعالجة' : 'En cours',
         icon: Clock,
         cls: darkMode ? 'text-sky-400' : 'text-sky-700',
+        chipCls: darkMode
+          ? 'border-sky-500/30 bg-sky-500/12 text-sky-300'
+          : 'border-sky-200 bg-sky-50 text-sky-800',
       };
     }
     return {
-      label: lang === 'ar' ? 'غير معالج' : 'Non traité',
+      label: isAr ? 'غير معالج' : 'Non traité',
       icon: AlertTriangle,
-      cls: darkMode ? 'text-red-400' : 'text-red-700',
+      cls: darkMode ? 'text-rose-400' : 'text-rose-700',
+      chipCls: darkMode
+        ? 'border-rose-500/30 bg-rose-500/12 text-rose-300'
+        : 'border-rose-200 bg-rose-50 text-rose-700',
     };
   };
 
+  const printedCount = selectedRows.length > 0 ? selectedRows.length : filtered.length;
+  const allowMultiSelect = (canExport && canBulkExport) || canPrintPdf;
+
   return (
     <div className="space-y-4">
-      {/* Print-only formal header for Registry export */}
+      {/* Print-only formal header */}
       <div className="hidden border-b-2 border-slate-900 pb-3 print:block">
         <p className="text-[10px] font-bold tracking-[0.14em] text-blue-800 uppercase">
-          {lang === 'ar'
+          {isAr
             ? 'ولاية الجزائر · سجل التبليغات'
             : "Wilaya d'Alger · Registre des signalements"}
         </p>
@@ -271,10 +489,88 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
             {caDef?.label ?? circonscriptionId}
           </h1>
           <span className="font-mono text-xs text-slate-600">
-            {filtered.length} {lang === 'ar' ? 'تبليغ' : 'signalement(s)'} ·{' '}
-            {new Date().toLocaleDateString(lang === 'ar' ? 'ar-DZ' : 'fr-FR')}
+            {printedCount} {isAr ? 'تبليغ' : 'signalement(s)'}
+            {selectedRows.length > 0
+              ? isAr
+                ? ' (محدد)'
+                : ' (sélection)'
+              : ''}{' '}
+            · {new Date().toLocaleDateString(isAr ? 'ar-DZ' : 'fr-FR')}
           </span>
         </div>
+      </div>
+
+      {/* Interactive Status Summary Strip */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 print:hidden">
+        {(
+          [
+            {
+              id: '' as const,
+              label: isAr ? 'الإجمالي الظاهر' : 'Total affiché',
+              count: summaryCounts.all,
+              dotCls: darkMode ? 'bg-slate-400' : 'bg-[#0b3a8f]',
+              activeCls: darkMode
+                ? 'border-sky-400/70 bg-sky-500/14 ring-1 ring-sky-400/30'
+                : 'border-[#0b3a8f] bg-[#eef4ff] ring-1 ring-[#0b3a8f]/20',
+            },
+            {
+              id: 'untreated' as const,
+              label: isAr ? 'غير معالج' : 'Non traités',
+              count: summaryCounts.untreated,
+              dotCls: 'bg-rose-500',
+              activeCls: darkMode
+                ? 'border-rose-400/70 bg-rose-500/14 ring-1 ring-rose-400/30'
+                : 'border-rose-500 bg-rose-50 ring-1 ring-rose-500/20',
+            },
+            {
+              id: 'in_progress' as const,
+              label: isAr ? 'قيد المعالجة' : 'En cours',
+              count: summaryCounts.in_progress,
+              dotCls: 'bg-sky-500',
+              activeCls: darkMode
+                ? 'border-sky-400/70 bg-sky-500/14 ring-1 ring-sky-400/30'
+                : 'border-sky-500 bg-sky-50 ring-1 ring-sky-500/20',
+            },
+            {
+              id: 'treated' as const,
+              label: isAr ? 'معالج' : 'Traités',
+              count: summaryCounts.treated,
+              dotCls: 'bg-emerald-500',
+              activeCls: darkMode
+                ? 'border-emerald-400/70 bg-emerald-500/14 ring-1 ring-emerald-400/30'
+                : 'border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500/20',
+            },
+          ] as const
+        ).map((item) => {
+          const isActive = filters.status === item.id;
+          return (
+            <button
+              key={item.id || 'all'}
+              type="button"
+              onClick={() =>
+                setFilters((prev) => ({
+                  ...prev,
+                  status: prev.status === item.id ? '' : item.id,
+                }))
+              }
+              className={`ca-card-lift flex min-h-16 cursor-pointer items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-start transition-all ${
+                isActive ? item.activeCls : panelCls
+              }`}
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${item.dotCls}`} />
+                  <span className={`truncate text-[11px] font-semibold ${mutedCls}`}>
+                    {item.label}
+                  </span>
+                </div>
+                <p className="mt-1 font-mono text-xl font-extrabold tabular-nums">
+                  {item.count}
+                </p>
+              </div>
+            </button>
+          );
+        })}
       </div>
 
       {/* Filter Toolbar */}
@@ -289,11 +585,11 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
               value={filters.q}
               onChange={(e) => setFilters((prev) => ({ ...prev, q: e.target.value }))}
               placeholder={
-                lang === 'ar'
+                isAr
                   ? 'بحث (المرجع، البلدية، العنوان)...'
                   : 'Rechercher (référence, commune, adresse)...'
               }
-              className={`w-full border py-2 pe-3 ps-9 text-sm focus:outline-none ${inputCls}`}
+              className={`min-h-10 w-full border py-2 pe-3 ps-9 text-sm focus:outline-none ${inputCls}`}
             />
           </div>
 
@@ -302,15 +598,15 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
             onChange={(e) =>
               setFilters((prev) => ({ ...prev, commune: e.target.value }))
             }
-            aria-label={lang === 'ar' ? 'البلدية' : 'Commune'}
-            className={`border px-3 py-2 text-sm focus:outline-none md:col-span-2 ${inputCls}`}
+            aria-label={isAr ? 'البلدية' : 'Commune'}
+            className={`min-h-10 border px-3 py-2 text-sm focus:outline-none md:col-span-2 ${inputCls}`}
           >
             <option value="">
-              {lang === 'ar' ? 'كل البلديات' : 'Toutes communes'}
+              {isAr ? 'كل البلديات' : 'Toutes communes'}
             </option>
             {(caDef?.communeDetails ?? []).map((c) => (
               <option key={c.nameFr} value={c.nameFr}>
-                {lang === 'ar' ? c.nameAr : c.nameFr}
+                {isAr ? c.nameAr : c.nameFr}
               </option>
             ))}
           </select>
@@ -323,26 +619,26 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
                 status: e.target.value as FilterState['status'],
               }))
             }
-            aria-label={lang === 'ar' ? 'الحالة' : 'Statut'}
-            className={`border px-3 py-2 text-sm focus:outline-none md:col-span-2 ${inputCls}`}
+            aria-label={isAr ? 'الحالة' : 'Statut'}
+            className={`min-h-10 border px-3 py-2 text-sm focus:outline-none md:col-span-2 ${inputCls}`}
           >
-            <option value="">{lang === 'ar' ? 'كل الحالات' : 'Tous statuts'}</option>
+            <option value="">{isAr ? 'كل الحالات' : 'Tous statuts'}</option>
             <option value="untreated">
-              {lang === 'ar' ? 'غير معالج' : 'Non traité'}
+              {isAr ? 'غير معالج' : 'Non traité'}
             </option>
             <option value="in_progress">
-              {lang === 'ar' ? 'قيد المعالجة' : 'En cours'}
+              {isAr ? 'قيد المعالجة' : 'En cours'}
             </option>
-            <option value="treated">{lang === 'ar' ? 'معالج' : 'Traité'}</option>
+            <option value="treated">{isAr ? 'معالج' : 'Traité'}</option>
           </select>
 
           <select
             value={filters.epic}
             onChange={(e) => setFilters((prev) => ({ ...prev, epic: e.target.value }))}
             aria-label="EPIC"
-            className={`border px-3 py-2 text-sm focus:outline-none md:col-span-2 ${inputCls}`}
+            className={`min-h-10 border px-3 py-2 text-sm focus:outline-none md:col-span-2 ${inputCls}`}
           >
-            <option value="">{lang === 'ar' ? 'كل المؤسسات' : 'Tous EPIC'}</option>
+            <option value="">{isAr ? 'كل المؤسسات' : 'Tous EPIC'}</option>
             {availableEpics.map((ep) => (
               <option key={ep} value={ep}>
                 {ep}
@@ -358,36 +654,36 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
                 priority: e.target.value as FilterState['priority'],
               }))
             }
-            aria-label={lang === 'ar' ? 'الأولوية' : 'Priorité'}
-            className={`border px-3 py-2 text-sm focus:outline-none md:col-span-2 ${inputCls}`}
+            aria-label={isAr ? 'الأولوية' : 'Priorité'}
+            className={`min-h-10 border px-3 py-2 text-sm focus:outline-none md:col-span-2 ${inputCls}`}
           >
             <option value="">
-              {lang === 'ar' ? 'كل الأولويات' : 'Toutes priorités'}
+              {isAr ? 'كل الأولويات' : 'Toutes priorités'}
             </option>
             <option value="critique">
-              {lang === 'ar' ? 'حرجة' : 'Critique'}
+              {isAr ? 'حرجة' : 'Critique'}
             </option>
-            <option value="haute">{lang === 'ar' ? 'عالية' : 'Haute'}</option>
-            <option value="normale">{lang === 'ar' ? 'عادية' : 'Normale'}</option>
+            <option value="haute">{isAr ? 'عالية' : 'Haute'}</option>
+            <option value="normale">{isAr ? 'عادية' : 'Normale'}</option>
           </select>
         </div>
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <select
               value={filters.type}
               onChange={(e) =>
                 setFilters((prev) => ({ ...prev, type: e.target.value }))
               }
-              aria-label={lang === 'ar' ? 'المجال' : 'Domaine'}
-              className={`border px-3 py-1.5 text-xs focus:outline-none ${inputCls}`}
+              aria-label={isAr ? 'المجال' : 'Domaine'}
+              className={`min-h-9 border px-3 py-1.5 text-xs focus:outline-none ${inputCls}`}
             >
               <option value="">
-                {lang === 'ar' ? 'كل المجالات' : 'Tous domaines'}
+                {isAr ? 'كل المجالات' : 'Tous domaines'}
               </option>
               {ANOMALY_TYPES.map((t) => (
                 <option key={t.id} value={t.id}>
-                  {lang === 'ar' ? t.labelAr : t.labelFr}
+                  {isAr ? t.labelAr : t.labelFr}
                 </option>
               ))}
             </select>
@@ -398,8 +694,8 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
               onChange={(e) =>
                 setFilters((prev) => ({ ...prev, dateFrom: e.target.value }))
               }
-              aria-label={lang === 'ar' ? 'من تاريخ' : 'Du'}
-              className={`border px-2.5 py-1.5 font-mono text-xs focus:outline-none ${inputCls}`}
+              aria-label={isAr ? 'من تاريخ' : 'Du'}
+              className={`min-h-9 border px-2.5 py-1.5 font-mono text-xs focus:outline-none ${inputCls}`}
             />
             <input
               type="date"
@@ -407,8 +703,8 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
               onChange={(e) =>
                 setFilters((prev) => ({ ...prev, dateTo: e.target.value }))
               }
-              aria-label={lang === 'ar' ? 'إلى تاريخ' : 'Au'}
-              className={`border px-2.5 py-1.5 font-mono text-xs focus:outline-none ${inputCls}`}
+              aria-label={isAr ? 'إلى تاريخ' : 'Au'}
+              className={`min-h-9 border px-2.5 py-1.5 font-mono text-xs focus:outline-none ${inputCls}`}
             />
           </div>
 
@@ -417,48 +713,40 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
               {filtered.length} / {anomalies.length}
             </span>
             {canExport && (
-              <>
-                <button
-                  type="button"
-                  onClick={handleExportCsv}
-                  className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    darkMode
-                      ? 'border-slate-700 bg-[#07111f] text-slate-200 hover:bg-slate-800'
-                      : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
-                  }`}
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  CSV
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    darkMode
-                      ? 'border-slate-700 bg-[#07111f] text-slate-200 hover:bg-slate-800'
-                      : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
-                  }`}
-                >
-                  <Printer className="h-3.5 w-3.5" />
-                  PDF
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={() => exportCsvRows(filtered)}
+                className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${secondaryBtnCls}`}
+              >
+                <Download className="h-3.5 w-3.5" />
+                CSV
+              </button>
+            )}
+            {canPrintPdf && (
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${secondaryBtnCls}`}
+              >
+                <Printer className="h-3.5 w-3.5" />
+                PDF
+              </button>
             )}
           </div>
         </div>
 
         {/* Active filter chips */}
         {activeChips.length > 0 && (
-          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-700/40 pt-3">
+          <div className={`mt-3 flex flex-wrap items-center gap-2 border-t pt-3 ${dividerCls}`}>
             {activeChips.map((chip) => (
               <button
                 key={chip.key}
                 type="button"
                 onClick={() => setFilters((prev) => ({ ...prev, [chip.key]: '' }))}
-                className={`inline-flex items-center gap-1 border px-2.5 py-0.5 text-[11px] font-medium ${
+                className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                   darkMode
-                    ? 'border-sky-500/40 bg-sky-500/10 text-sky-200 hover:bg-sky-500/20'
-                    : 'border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100'
+                    ? 'border-sky-500/40 bg-sky-500/12 text-sky-200 hover:bg-sky-500/22'
+                    : 'border-sky-200 bg-sky-50 text-[#0b3a8f] hover:bg-sky-100'
                 }`}
               >
                 <span>{chip.label}</span>
@@ -468,20 +756,74 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
             <button
               type="button"
               onClick={resetFilters}
-              className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold hover:underline ${mutedCls}`}
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold hover:underline ${mutedCls}`}
             >
               <RotateCcw className="h-3 w-3" />
-              {lang === 'ar' ? 'إعادة ضبط' : 'Réinitialiser'}
+              {isAr ? 'إعادة ضبط' : 'Réinitialiser'}
             </button>
           </div>
         )}
       </div>
 
+      {/* Contextual Bulk Action Bar */}
+      {allowMultiSelect && selectedRows.length > 0 && (
+        <div
+          className={`ca-enter flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 print:hidden ${
+            darkMode
+              ? 'border-sky-500/45 bg-sky-950/60 text-sky-100'
+              : 'border-[#0b3a8f]/30 bg-[#eef4ff] text-[#0a192f]'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 text-xs font-bold">
+            <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-lg bg-[#0b3a8f] px-1.5 font-mono text-[11px] text-white tabular-nums">
+              {selectedRows.length}
+            </span>
+            <span>
+              {isAr
+                ? 'تبليغ محدد للإجراءات الجماعية'
+                : `signalement${selectedRows.length > 1 ? 's' : ''} sélectionné${selectedRows.length > 1 ? 's' : ''}`}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {canExport && canBulkExport && (
+              <button
+                type="button"
+                onClick={() => exportCsvRows(selectedRows, '-selection')}
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl bg-[#0b3a8f] px-3.5 text-xs font-bold text-white transition-colors hover:bg-[#0d48b0]"
+              >
+                <Download className="h-3.5 w-3.5" />
+                {isAr ? 'تصدير المحدد CSV' : 'Exporter sélection (CSV)'}
+              </button>
+            )}
+            {canPrintPdf && (
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition-colors ${secondaryBtnCls}`}
+              >
+                <Printer className="h-3.5 w-3.5" />
+                {isAr ? 'طباعة المحدد' : 'Imprimer sélection'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSelectedIds(new Set())}
+              className={`inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-xl px-2.5 text-xs font-semibold transition-colors ${
+                darkMode ? 'text-slate-300 hover:bg-white/10' : 'text-[#42536b] hover:bg-white/70'
+              }`}
+            >
+              <X className="h-3.5 w-3.5" />
+              {isAr ? 'إلغاء' : 'Effacer'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Empty state */}
       {filtered.length === 0 ? (
-        <div className={`border p-10 text-center ${panelCls}`}>
+        <div className={`rounded-2xl border p-10 text-center ${panelCls}`}>
           <p className="text-sm font-semibold">
-            {lang === 'ar'
+            {isAr
               ? 'لا توجد تبليغات مطابقة للمعايير المحددة.'
               : 'Aucun signalement ne correspond aux filtres actifs.'}
           </p>
@@ -489,34 +831,98 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
             <button
               type="button"
               onClick={resetFilters}
-              className="mt-3 border border-sky-500/50 px-4 py-1.5 text-xs font-semibold text-sky-400 hover:bg-sky-500/10"
+              className={`mt-3 cursor-pointer rounded-xl border px-4 py-2 text-xs font-semibold transition-colors ${
+                darkMode
+                  ? 'border-sky-500/50 text-sky-300 hover:bg-sky-500/15'
+                  : 'border-[#0b3a8f]/40 bg-[#f0f5ff] text-[#0b3a8f] hover:bg-[#e3ecff]'
+              }`}
             >
-              {lang === 'ar' ? 'مسح الفلاتر' : 'Réinitialiser les filtres'}
+              {isAr ? 'مسح الفلاتر' : 'Réinitialiser les filtres'}
             </button>
           )}
         </div>
       ) : (
         <>
-          {/* Desktop Table (always printed cleanly in full width) */}
+          {/* Desktop Table */}
           <div
             className={`hidden overflow-x-auto rounded-2xl border md:block print:block print:overflow-visible print:rounded-none print:border-slate-300 print:bg-white print:text-slate-900 ${panelCls}`}
           >
             <table className="w-full text-start text-sm print:text-xs">
               <thead
-                className={`border-b text-[11px] font-semibold tracking-wider uppercase print:border-slate-300 print:bg-slate-100 print:text-slate-700 ${
+                className={`border-b text-[11px] font-bold tracking-wider uppercase print:border-slate-300 print:bg-slate-100 print:text-slate-700 ${
                   darkMode
-                    ? 'border-slate-700/80 bg-[#081322] text-slate-400'
-                    : 'border-slate-200 bg-slate-50 text-slate-500'
+                    ? 'border-slate-800 bg-[#081322] text-slate-400'
+                    : 'border-[#e1e7f0] bg-[#f4f7fb] text-[#4c5e77]'
                 }`}
               >
                 <tr>
-                  <th className="px-4 py-3 text-start print:px-2 print:py-2">{lang === 'ar' ? 'الصورة' : 'Photo'}</th>
-                  <th className="px-4 py-3 text-start print:px-2 print:py-2">{lang === 'ar' ? 'المرجع' : 'Référence'}</th>
-                  <th className="px-4 py-3 text-start print:px-2 print:py-2">{lang === 'ar' ? 'البلدية / الموقع' : 'Commune · Localisation'}</th>
-                  <th className="px-4 py-3 text-start print:px-2 print:py-2">{lang === 'ar' ? 'المجال / المؤسسة' : 'Domaine · EPIC'}</th>
-                  <th className="px-4 py-3 text-start print:px-2 print:py-2">{lang === 'ar' ? 'التاريخ' : 'Date'}</th>
-                  <th className="px-4 py-3 text-start print:px-2 print:py-2">{lang === 'ar' ? 'الحالة' : 'Statut'}</th>
-                  <th className="px-4 py-3 text-end print:hidden">{lang === 'ar' ? 'إجراء' : 'Action'}</th>
+                  {allowMultiSelect && (
+                    <th className="w-10 px-3 py-3 text-center print:hidden">
+                      <input
+                        type="checkbox"
+                        checked={allFilteredSelected}
+                        onChange={toggleSelectAll}
+                        aria-label={isAr ? 'تحديد الكل' : 'Tout sélectionner'}
+                        className="h-4 w-4 cursor-pointer rounded border-slate-400 accent-[#0b3a8f]"
+                      />
+                    </th>
+                  )}
+                  <th className="px-4 py-3 text-start print:px-2 print:py-2">
+                    {isAr ? 'الصورة' : 'Photo'}
+                  </th>
+                  <th className="px-4 py-3 text-start print:px-2 print:py-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSort('reference')}
+                      className="inline-flex cursor-pointer items-center gap-1 uppercase hover:text-sky-600"
+                    >
+                      <span>{isAr ? 'المرجع' : 'Référence'}</span>
+                      {renderSortIcon('reference')}
+                    </button>
+                  </th>
+                  <th className="px-4 py-3 text-start print:px-2 print:py-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSort('commune')}
+                      className="inline-flex cursor-pointer items-center gap-1 uppercase hover:text-sky-600"
+                    >
+                      <span>{isAr ? 'البلدية / الموقع' : 'Commune · Localisation'}</span>
+                      {renderSortIcon('commune')}
+                    </button>
+                  </th>
+                  <th className="px-4 py-3 text-start print:px-2 print:py-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSort('epic')}
+                      className="inline-flex cursor-pointer items-center gap-1 uppercase hover:text-sky-600"
+                    >
+                      <span>{isAr ? 'المجال / المؤسسة' : 'Domaine · EPIC'}</span>
+                      {renderSortIcon('epic')}
+                    </button>
+                  </th>
+                  <th className="px-4 py-3 text-start print:px-2 print:py-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSort('date')}
+                      className="inline-flex cursor-pointer items-center gap-1 uppercase hover:text-sky-600"
+                    >
+                      <span>{isAr ? 'التاريخ' : 'Date'}</span>
+                      {renderSortIcon('date')}
+                    </button>
+                  </th>
+                  <th className="px-4 py-3 text-start print:px-2 print:py-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSort('status')}
+                      className="inline-flex cursor-pointer items-center gap-1 uppercase hover:text-sky-600"
+                    >
+                      <span>{isAr ? 'الحالة' : 'Statut'}</span>
+                      {renderSortIcon('status')}
+                    </button>
+                  </th>
+                  <th className="px-4 py-3 text-end print:hidden">
+                    {isAr ? 'إجراءات' : 'Actions'}
+                  </th>
                 </tr>
               </thead>
               <tbody className={`divide-y print:divide-slate-200 ${rowDividerCls}`}>
@@ -526,15 +932,41 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
                   const typeMeta = ANOMALY_TYPES.find((t) => t.id === rec.type);
                   const actionable =
                     (rec.status === 'untreated' || rec.status === 'in_progress') && canTreat;
+                  const isSelected = selectedIds.has(rec.id);
+                  const hideWhenPrintingSelection =
+                    selectedRows.length > 0 && !isSelected;
+                  const coordsOk = hasValidCoords(rec);
+
                   return (
                     <tr
                       key={rec.id}
                       className={`transition-colors print:break-inside-avoid ${
-                        darkMode ? 'hover:bg-slate-800/40' : 'hover:bg-slate-50'
+                        hideWhenPrintingSelection ? 'print:hidden' : ''
+                      } ${
+                        isSelected
+                          ? darkMode
+                            ? 'bg-sky-500/12'
+                            : 'bg-[#eef4ff]/80'
+                          : darkMode
+                            ? 'hover:bg-slate-800/45'
+                            : 'hover:bg-[#f6f9fd]'
                       }`}
                     >
+                      {allowMultiSelect && (
+                        <td className="px-3 py-2.5 text-center print:hidden">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => toggleSelectOne(rec.id)}
+                            aria-label={`${isAr ? 'تحديد' : 'Sélectionner'} ${rec.reference}`}
+                            className="h-4 w-4 cursor-pointer rounded border-slate-400 accent-[#0b3a8f]"
+                          />
+                        </td>
+                      )}
                       <td className="px-4 py-2.5 print:px-2 print:py-1.5">
-                        <div className="h-11 w-14 overflow-hidden rounded-lg border border-slate-700/30 bg-slate-900 print:h-10 print:w-12 print:rounded-none print:border-slate-300">
+                        <div
+                          className={`h-11 w-14 overflow-hidden rounded-lg border print:h-10 print:w-12 print:rounded-none print:border-slate-300 ${thumbCls}`}
+                        >
                           {rec.photoBefore && (
                             <AuthImg
                               src={rec.photoBefore}
@@ -544,14 +976,14 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
                           )}
                         </div>
                       </td>
-                      <td className="px-4 py-2.5 font-mono text-xs font-semibold tabular-nums whitespace-nowrap print:px-2 print:py-1.5 print:text-slate-900">
+                      <td className="px-4 py-2.5 font-mono text-xs font-bold tabular-nums whitespace-nowrap print:px-2 print:py-1.5 print:text-slate-900">
                         {rec.reference}
                         <span
-                          className={`block text-[10px] font-medium uppercase ${
+                          className={`block text-[10px] font-semibold uppercase ${
                             rec.priority === 'critique'
                               ? darkMode
-                                ? 'text-red-400 print:text-red-700'
-                                : 'text-red-700'
+                                ? 'text-rose-400 print:text-red-700'
+                                : 'text-rose-700'
                               : rec.priority === 'haute'
                                 ? darkMode
                                   ? 'text-amber-400 print:text-amber-700'
@@ -564,51 +996,87 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
                       </td>
                       <td className="px-4 py-2.5 print:px-2 print:py-1.5">
                         <p className="font-semibold print:text-slate-900">{rec.commune}</p>
-                        <p className={`max-w-[260px] truncate text-xs print:max-w-none print:whitespace-normal print:text-slate-600 ${mutedCls}`}>
+                        <p
+                          className={`max-w-[260px] truncate text-xs print:max-w-none print:whitespace-normal print:text-slate-600 ${mutedCls}`}
+                        >
                           {rec.location}
                         </p>
                       </td>
                       <td className="px-4 py-2.5 print:px-2 print:py-1.5">
                         <p className="text-xs font-medium print:text-slate-900">
-                          {lang === 'ar'
+                          {isAr
                             ? rec.domaineAr || typeMeta?.labelAr || rec.type
                             : typeMeta?.labelFr || rec.type}
                         </p>
-                        <p className={`font-mono text-[11px] print:text-slate-600 ${mutedCls}`}>{rec.epic}</p>
+                        <p className={`font-mono text-[11px] print:text-slate-600 ${mutedCls}`}>
+                          {rec.epic}
+                        </p>
                       </td>
-                      <td className={`px-4 py-2.5 font-mono text-xs tabular-nums whitespace-nowrap print:px-2 print:py-1.5 print:text-slate-700 ${mutedCls}`}>
+                      <td
+                        className={`px-4 py-2.5 font-mono text-xs tabular-nums whitespace-nowrap print:px-2 print:py-1.5 print:text-slate-700 ${mutedCls}`}
+                      >
                         {rec.reportedAt}
                       </td>
                       <td className="px-4 py-2.5 whitespace-nowrap print:px-2 print:py-1.5">
-                        <span className={`inline-flex items-center gap-1.5 text-xs font-semibold ${st.cls}`}>
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${st.chipCls}`}
+                        >
                           <StIcon className="h-3.5 w-3.5" />
                           {st.label}
                         </span>
                       </td>
                       <td className="px-4 py-2.5 text-end whitespace-nowrap print:hidden">
-                        {actionable ? (
-                          <button
-                            type="button"
-                            onClick={() => onOpenRecord(rec)}
-                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-500"
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            {lang === 'ar' ? 'معالجة' : 'Traiter'}
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => onOpenRecord(rec)}
-                            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                              darkMode
-                                ? 'border-slate-700 text-slate-200 hover:bg-slate-800'
-                                : 'border-slate-300 text-slate-700 hover:bg-slate-100'
-                            }`}
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                            {lang === 'ar' ? 'عرض' : 'Voir'}
-                          </button>
-                        )}
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {coordsOk && canMap && onFocusMap && (
+                            <button
+                              type="button"
+                              onClick={() => onFocusMap(rec.id)}
+                              title={isAr ? 'عرض على الخريطة' : 'Voir sur la carte'}
+                              aria-label={isAr ? 'عرض على الخريطة' : 'Voir sur la carte'}
+                              className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border transition-colors ${secondaryBtnCls}`}
+                            >
+                              <MapPin className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                          {coordsOk && (
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyCoords(rec)}
+                              title={isAr ? 'نسخ الإحداثيات' : 'Copier coordonnées GPS'}
+                              aria-label={isAr ? 'نسخ الإحداثيات' : 'Copier coordonnées GPS'}
+                              className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border transition-colors ${
+                                copiedId === rec.id
+                                  ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                                  : secondaryBtnCls
+                              }`}
+                            >
+                              {copiedId === rec.id ? (
+                                <Check className="h-3.5 w-3.5" />
+                              ) : (
+                                <Copy className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                          )}
+                          {actionable ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenRecord(rec)}
+                              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-emerald-500"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              {isAr ? 'معالجة' : 'Traiter'}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onOpenRecord(rec)}
+                              className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors ${secondaryBtnCls}`}
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                              {isAr ? 'عرض' : 'Voir'}
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -617,17 +1085,42 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
             </table>
           </div>
 
-          {/* Mobile Card List (hidden when printing so desktop table prints cleanly) */}
+          {/* Mobile Card List */}
           <div className="space-y-3 md:hidden print:hidden">
             {filtered.map((rec) => {
               const st = statusMeta(rec.status);
               const StIcon = st.icon;
               const actionable =
                 (rec.status === 'untreated' || rec.status === 'in_progress') && canTreat;
+              const isSelected = selectedIds.has(rec.id);
+              const coordsOk = hasValidCoords(rec);
+
               return (
-                <article key={rec.id} className={`rounded-2xl border p-3.5 ${panelCls}`}>
+                <article
+                  key={rec.id}
+                  className={`rounded-2xl border p-3.5 transition-colors ${
+                    isSelected
+                      ? darkMode
+                        ? 'border-sky-500/60 bg-sky-950/35'
+                        : 'border-[#0b3a8f]/50 bg-[#eef4ff]/65'
+                      : panelCls
+                  }`}
+                >
                   <div className="flex gap-3">
-                    <div className="h-16 w-20 shrink-0 overflow-hidden rounded-lg border border-slate-700/30 bg-slate-900">
+                    {allowMultiSelect && (
+                      <div className="flex items-start pt-1">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectOne(rec.id)}
+                          aria-label={`${isAr ? 'تحديد' : 'Sélectionner'} ${rec.reference}`}
+                          className="h-4.5 w-4.5 cursor-pointer rounded border-slate-400 accent-[#0b3a8f]"
+                        />
+                      </div>
+                    )}
+                    <div
+                      className={`h-16 w-20 shrink-0 overflow-hidden rounded-xl border ${thumbCls}`}
+                    >
                       {rec.photoBefore && (
                         <AuthImg
                           src={rec.photoBefore}
@@ -638,10 +1131,12 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">
-                        <p className="font-mono text-[11px] font-semibold tabular-nums">
+                        <p className="font-mono text-[11px] font-bold tabular-nums">
                           {rec.reference}
                         </p>
-                        <span className={`inline-flex items-center gap-1 text-[11px] font-semibold ${st.cls}`}>
+                        <span
+                          className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-semibold ${st.chipCls}`}
+                        >
                           <StIcon className="h-3 w-3" />
                           {st.label}
                         </span>
@@ -653,28 +1148,52 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
                       </p>
                     </div>
                   </div>
-                  <div className="mt-3 flex justify-end border-t border-slate-700/25 pt-2.5">
+                  <div className={`mt-3 flex items-center gap-2 border-t pt-2.5 ${dividerCls}`}>
+                    {coordsOk && canMap && onFocusMap && (
+                      <button
+                        type="button"
+                        onClick={() => onFocusMap(rec.id)}
+                        aria-label={isAr ? 'عرض على الخريطة' : 'Voir sur la carte'}
+                        className={`inline-flex min-h-10 min-w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border transition-colors ${secondaryBtnCls}`}
+                      >
+                        <MapPin className="h-4 w-4" />
+                      </button>
+                    )}
+                    {coordsOk && (
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyCoords(rec)}
+                        aria-label={isAr ? 'نسخ الإحداثيات' : 'Copier coordonnées GPS'}
+                        className={`inline-flex min-h-10 min-w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border transition-colors ${
+                          copiedId === rec.id
+                            ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                            : secondaryBtnCls
+                        }`}
+                      >
+                        {copiedId === rec.id ? (
+                          <Check className="h-4 w-4" />
+                        ) : (
+                          <Copy className="h-4 w-4" />
+                        )}
+                      </button>
+                    )}
                     {actionable ? (
                       <button
                         type="button"
                         onClick={() => onOpenRecord(rec)}
-                        className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
+                        className="inline-flex min-h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-500"
                       >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        {lang === 'ar' ? 'معالجة (صورة بعد)' : 'Traiter avec photo APRÈS'}
+                        <CheckCircle2 className="h-4 w-4" />
+                        {isAr ? 'معالجة (صورة بعد)' : 'Traiter (photo APRÈS)'}
                       </button>
                     ) : (
                       <button
                         type="button"
                         onClick={() => onOpenRecord(rec)}
-                        className={`inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold ${
-                          darkMode
-                            ? 'border-slate-700 text-slate-200 hover:bg-slate-800'
-                            : 'border-slate-300 text-slate-700 hover:bg-slate-100'
-                        }`}
+                        className={`inline-flex min-h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold ${secondaryBtnCls}`}
                       >
-                        <Eye className="h-3.5 w-3.5" />
-                        {lang === 'ar' ? 'عرض التفاصيل' : 'Voir les détails'}
+                        <Eye className="h-4 w-4" />
+                        {isAr ? 'عرض التفاصيل' : 'Voir les détails'}
                       </button>
                     )}
                   </div>

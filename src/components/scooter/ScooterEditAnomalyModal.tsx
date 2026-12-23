@@ -996,7 +996,7 @@ export const ScooterEditAnomalyModal: React.FC<ScooterEditAnomalyModalProps> = (
           <button
             type="submit"
             disabled={saving || Boolean(processingPhotoKind)}
-            className="inline-flex min-h-12 flex-1 whitespace-nowrap items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-extrabold text-white shadow-xs transition-[filter,transform] duration-150 hover:brightness-110 active:scale-[0.98] disabled:opacity-60 motion-reduce:transition-none cursor-pointer"
+            className="scooter-cta-navy inline-flex min-h-12 flex-1 whitespace-nowrap items-center justify-center gap-2 rounded-full px-4 text-sm font-extrabold shadow-xs disabled:opacity-60 cursor-pointer"
           >
             {saving ? (
               <Loader2 className="h-4 w-4 animate-spin" />

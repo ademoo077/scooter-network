@@ -35,6 +35,7 @@ interface CaSatelliteViewProps {
   circonscriptionId: CirconscriptionId;
   anomalies: AnomalyRecord[];
   canTreat: boolean;
+  focusRecordId?: string | null;
   darkMode: boolean;
   lang: 'fr' | 'ar';
   onTreatRecord: (record: AnomalyRecord) => void;
@@ -48,6 +49,23 @@ interface ClusterGroup {
   lng: number;
   items: AnomalyRecord[];
 }
+
+const CA_DEFAULT_CENTERS: Record<CirconscriptionId, [number, number]> = {
+  sidi_mhamed: [36.7636, 3.0588],
+  bab_el_oued: [36.7885, 3.0535],
+  hussein_dey: [36.7423, 3.0956],
+  bir_mourad_rais: [36.7347, 3.0472],
+  el_harrach: [36.7219, 3.1375],
+  bouzareah: [36.7897, 3.0169],
+  draria: [36.7119, 2.9994],
+  birtouta: [36.6458, 2.9972],
+  zeralda: [36.7114, 2.8422],
+  sidi_abdallah: [36.6833, 2.8667],
+  cheraga: [36.7675, 2.9592],
+  baraki: [36.6667, 3.0961],
+  dar_el_beida: [36.7136, 3.2122],
+  rouiba: [36.7381, 3.2806],
+};
 
 function isOverdue(rec: AnomalyRecord): boolean {
   if (rec.status === 'treated') return false;
@@ -141,6 +159,7 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
   circonscriptionId,
   anomalies,
   canTreat,
+  focusRecordId = null,
   darkMode,
   lang,
   onTreatRecord,
@@ -161,7 +180,9 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
   const [communeFilter, setCommuneFilter] = useState<string>('');
   const [epicFilter, setEpicFilter] = useState<string>('');
   const [critiqueOnly, setCritiqueOnly] = useState(false);
-  const [filtersOpen, setFiltersOpen] = useState(true);
+  const [filtersOpen, setFiltersOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 640 : true
+  );
   const [listOpen, setListOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [zoomLevel, setZoomLevel] = useState(12);
@@ -257,6 +278,18 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
     }
   }, []);
 
+  // Auto-focus a specific record jumped to from the CA Registry
+  useEffect(() => {
+    if (!focusRecordId) return;
+    const target = geoAnomalies.find((a) => a.id === focusRecordId);
+    if (!target) return;
+    didInitialFitRef.current = true;
+    const timer = window.setTimeout(() => {
+      focusOnRecord(target);
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [focusRecordId, geoAnomalies, focusOnRecord]);
+
   const handleNavigate = (dir: -1 | 1) => {
     if (filtered.length === 0) return;
     const nextIdx =
@@ -290,9 +323,10 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
+    const initialCenter = CA_DEFAULT_CENTERS[circonscriptionId] ?? [36.7538, 3.0588];
     const map = L.map(containerRef.current, {
-      center: [36.7538, 3.0588],
-      zoom: 12,
+      center: initialCenter,
+      zoom: 13,
       minZoom: 9,
       maxZoom: 19,
       zoomControl: false,
@@ -382,7 +416,12 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
 
   const fitAllPoints = useCallback(() => {
     const map = mapRef.current;
-    if (!map || filtered.length === 0) return;
+    if (!map) return;
+    if (filtered.length === 0) {
+      const center = CA_DEFAULT_CENTERS[circonscriptionId] ?? [36.7538, 3.0588];
+      map.setView(center, 13, { animate: true });
+      return;
+    }
     if (filtered.length === 1) {
       const p = filtered[0].coordinates!;
       map.setView([p.lat, p.lng], 16, { animate: true });
@@ -391,13 +430,24 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
     const bounds = L.latLngBounds(
       filtered.map((a) => [a.coordinates!.lat, a.coordinates!.lng] as [number, number])
     );
+    const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
+    const paddingTopLeft: [number, number] = isMobile
+      ? [28, 128]
+      : isAr
+        ? [56, 68]
+        : [344, 68];
+    const paddingBottomRight: [number, number] = isMobile
+      ? [28, 88]
+      : isAr
+        ? [344, 84]
+        : [56, 84];
     map.fitBounds(bounds, {
-      paddingTopLeft: [340, 64],
-      paddingBottomRight: [64, 84],
+      paddingTopLeft,
+      paddingBottomRight,
       maxZoom: 16,
       animate: true,
     });
-  }, [filtered]);
+  }, [filtered, isAr, circonscriptionId]);
 
   useEffect(() => {
     if (didInitialFitRef.current) return;
@@ -518,60 +568,66 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
     <div
       ref={rootRef}
       dir={isAr ? 'rtl' : 'ltr'}
-      className={`relative w-full overflow-hidden bg-[#0b1829] ${
-        isFullscreen ? 'h-screen' : 'h-[calc(100dvh-3.5rem)] min-h-[520px]'
+      className={`relative w-full overflow-hidden ${
+        darkMode ? 'bg-[#0b1829]' : 'bg-[#e8edf5]'
+      } ${
+        isFullscreen
+          ? 'h-screen'
+          : 'h-[calc(100dvh-3.5rem-58px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] min-h-[440px] lg:h-[calc(100dvh-4rem)]'
       }`}
     >
       {/* Edge-to-edge full-screen Leaflet Map */}
       <div ref={containerRef} className="h-full w-full" />
 
-      {/* FLOATING TOP-START HUD: CA Title + Collapsible Filter Panel */}
-      <div className="pointer-events-none absolute start-3 top-3 z-[400] flex max-w-[calc(100%-5.5rem)] flex-col gap-2 sm:w-[320px]">
-        <div className={`pointer-events-auto rounded-2xl border ${glassCls}`}>
-          {/* Compact header bar */}
-          <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
-            <div className="min-w-0">
-              <p className="truncate text-xs font-extrabold tracking-tight">
-                {caDef?.label ?? circonscriptionId}
-              </p>
-              <p className={`font-mono text-[11px] font-medium tabular-nums ${mutedCls}`}>
-                {filtered.length}/{geoAnomalies.length}{' '}
-                {isAr ? 'نقطة محددة' : 'point(s) géolocalisé(s)'}
-              </p>
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              {activeFilterCount > 0 && (
+      {/* UNIFIED FLOATING TOP HUD: stacks cleanly on mobile (< sm), opposite corners on desktop */}
+      <div className="pointer-events-none absolute inset-x-3 top-3 z-[400] flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        {/* TOP-START: CA Title + Collapsible Filter Panel */}
+        <div className="flex w-full flex-col gap-2 sm:w-[320px] sm:shrink-0">
+          <div className={`pointer-events-auto rounded-2xl border ${glassCls}`}>
+            {/* Compact header bar */}
+            <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+              <div className="min-w-0">
+                <p className="truncate text-xs font-extrabold tracking-tight">
+                  {caDef?.label ?? circonscriptionId}
+                </p>
+                <p className={`text-[11px] font-medium tabular-nums ${mutedCls}`}>
+                  {filtered.length}/{geoAnomalies.length}{' '}
+                  {isAr ? 'نقطة محددة' : 'point(s) géolocalisé(s)'}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {activeFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    title={isAr ? 'إعادة ضبط' : 'Réinitialiser'}
+                    className={`inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[10.5px] font-semibold transition ${
+                      darkMode
+                        ? 'border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                        : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                    }`}
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span className="tabular-nums">{activeFilterCount}</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={resetFilters}
-                  title={isAr ? 'إعادة ضبط' : 'Réinitialiser'}
-                  className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[10.5px] font-semibold transition ${
-                    darkMode
-                      ? 'border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-                      : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
-                  }`}
+                  onClick={() => setFiltersOpen((v) => !v)}
+                  aria-expanded={filtersOpen}
+                  aria-label={isAr ? 'تصفية الخريطة' : 'Afficher ou masquer les filtres'}
+                  className={`inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${btnIdleCls}`}
                 >
-                  <RotateCcw className="h-3 w-3" />
-                  <span className="font-mono tabular-nums">{activeFilterCount}</span>
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  <span className="sm:inline">{isAr ? 'تصفية' : 'Filtres'}</span>
+                  {filtersOpen ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setFiltersOpen((v) => !v)}
-                aria-expanded={filtersOpen}
-                aria-label={isAr ? 'تصفية الخريطة' : 'Afficher ou masquer les filtres'}
-                className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${btnIdleCls}`}
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{isAr ? 'تصفية' : 'Filtres'}</span>
-                {filtersOpen ? (
-                  <ChevronUp className="h-3.5 w-3.5" />
-                ) : (
-                  <ChevronDown className="h-3.5 w-3.5" />
-                )}
-              </button>
+              </div>
             </div>
-          </div>
 
           {/* Collapsible Floating Filter Body */}
           {filtersOpen && (
@@ -724,7 +780,11 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>
-            <div className="max-h-[34dvh] divide-y divide-white/10 overflow-y-auto">
+            <div
+              className={`max-h-[34dvh] divide-y overflow-y-auto ${
+                darkMode ? 'divide-white/10' : 'divide-slate-200/80'
+              }`}
+            >
               {filtered.length === 0 ? (
                 <p className={`px-3.5 py-6 text-center text-xs ${mutedCls}`}>
                   {isAr ? 'لا توجد نقاط مطابقة.' : 'Aucun point correspondant.'}
@@ -773,57 +833,60 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
         )}
       </div>
 
-      {/* FLOATING TOP-END CONTROLS: Layer Switcher + Recenter + Fullscreen */}
-      <div className="absolute end-3 top-3 z-[400] flex flex-wrap items-center justify-end gap-1.5">
-        <div className={`inline-flex items-center overflow-hidden rounded-xl border p-0.5 ${glassCls}`}>
-          <Layers className="mx-1.5 hidden h-3.5 w-3.5 opacity-70 sm:block" />
-          {(
-            [
-              { id: 'hybrid', label: isAr ? 'هجين' : 'Hybride' },
-              { id: 'satellite', label: isAr ? 'قمر' : 'Satellite' },
-              { id: 'plan', label: isAr ? 'خريطة' : 'Plan' },
-            ] as const
-          ).map((m) => (
+        {/* TOP-END: Layer Switcher + Recenter + Fullscreen */}
+        <div className="pointer-events-auto flex w-full items-center justify-between gap-1.5 sm:w-auto sm:justify-end">
+          <div className={`inline-flex items-center overflow-hidden rounded-xl border p-0.5 ${glassCls}`}>
+            <Layers className="mx-1.5 hidden h-3.5 w-3.5 opacity-70 sm:block" />
+            {(
+              [
+                { id: 'hybrid', label: isAr ? 'هجين' : 'Hybride' },
+                { id: 'satellite', label: isAr ? 'قمر' : 'Satellite' },
+                { id: 'plan', label: isAr ? 'خريطة' : 'Plan' },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setTileMode(m.id)}
+                className={`min-h-8 cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition ${
+                  tileMode === m.id
+                    ? 'bg-sky-600 text-white'
+                    : darkMode
+                      ? 'text-slate-300 hover:bg-white/10 hover:text-white'
+                      : 'text-slate-700 hover:bg-slate-200/70 hover:text-slate-900'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
-              key={m.id}
               type="button"
-              onClick={() => setTileMode(m.id)}
-              className={`cursor-pointer rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
-                tileMode === m.id
-                  ? 'bg-sky-600 text-white'
-                  : darkMode
-                    ? 'text-slate-300 hover:bg-white/10 hover:text-white'
-                    : 'text-slate-700 hover:bg-slate-200/70 hover:text-slate-900'
-              }`}
+              onClick={fitAllPoints}
+              title={isAr ? 'توسيط على كل النقاط' : 'Recentrer sur tous les points'}
+              aria-label={isAr ? 'توسيط' : 'Recentrer'}
+              className={`inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border transition ${glassCls}`}
             >
-              {m.label}
+              <Crosshair className="h-4 w-4" />
             </button>
-          ))}
+
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              title={isFullscreen ? 'Quitter le plein écran' : 'Plein écran'}
+              aria-label={isFullscreen ? 'Quitter le plein écran' : 'Plein écran'}
+              className={`inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border transition ${glassCls}`}
+            >
+              {isFullscreen ? (
+                <Minimize2 className="h-4 w-4" />
+              ) : (
+                <Maximize2 className="h-4 w-4" />
+              )}
+            </button>
+          </div>
         </div>
-
-        <button
-          type="button"
-          onClick={fitAllPoints}
-          title={isAr ? 'توسيط على كل النقاط' : 'Recentrer sur tous les points'}
-          aria-label={isAr ? 'توسيط' : 'Recentrer'}
-          className={`inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border transition ${glassCls}`}
-        >
-          <Crosshair className="h-4 w-4" />
-        </button>
-
-        <button
-          type="button"
-          onClick={toggleFullscreen}
-          title={isFullscreen ? 'Quitter le plein écran' : 'Plein écran'}
-          aria-label={isFullscreen ? 'Quitter le plein écran' : 'Plein écran'}
-          className={`inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border transition ${glassCls}`}
-        >
-          {isFullscreen ? (
-            <Minimize2 className="h-4 w-4" />
-          ) : (
-            <Maximize2 className="h-4 w-4" />
-          )}
-        </button>
       </div>
 
       {/* FLOATING BOTTOM-START LEGEND */}
@@ -930,7 +993,11 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
 
           <div className="flex-1 space-y-3 overflow-y-auto p-4">
             {selectedRecord.photoBefore && selectedRecord.photoAfter ? (
-              <div className="overflow-hidden rounded-xl border border-white/10">
+              <div
+                className={`overflow-hidden rounded-xl border ${
+                  darkMode ? 'border-white/10' : 'border-slate-200'
+                }`}
+              >
                 <BeforeAfterSlider
                   beforeUrl={selectedRecord.photoBefore}
                   afterUrl={selectedRecord.photoAfter}
@@ -940,7 +1007,13 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
               </div>
             ) : (
               selectedRecord.photoBefore && (
-                <div className="relative h-44 overflow-hidden rounded-xl bg-slate-950">
+                <div
+                  className={`relative h-44 overflow-hidden rounded-xl border ${
+                    darkMode
+                      ? 'border-white/10 bg-slate-950'
+                      : 'border-slate-200 bg-[#eef2f8]'
+                  }`}
+                >
                   <AuthImg
                     src={selectedRecord.photoBefore}
                     alt={selectedRecord.reference}

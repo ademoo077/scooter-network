@@ -27,6 +27,11 @@ import type {
 import { api, ApiError } from '../../utils/api';
 import { CaApp } from './CaApp';
 import { CaIdentityBanner } from './CaIdentityBanner';
+import {
+  CA_PERMISSION_META,
+  FULL_CA_PERMISSIONS,
+  useGlobalDarkMode,
+} from './caTheme';
 
 type CaOverviewItem = {
   id: CirconscriptionId;
@@ -70,36 +75,12 @@ type ActivityEntry = {
   createdAt: string;
 };
 
-const PERMISSION_META: {
-  key: keyof CaPermissions;
-  label: string;
-  description: string;
-}[] = [
-  {
-    key: 'canTreat',
-    label: 'Traitement',
-    description: 'Marquer traité avec photo APRÈS',
-  },
-  {
-    key: 'canExport',
-    label: 'Exports',
-    description: 'Export CSV et impression A4',
-  },
-  {
-    key: 'canSynthesis',
-    label: 'Synthèse & IA',
-    description: 'Rapport structuré et résumé IA',
-  },
-  {
-    key: 'canSocialPages',
-    label: 'Pages sociales',
-    description: 'Consultation des pages de la CA',
-  },
-  {
-    key: 'canMap',
-    label: 'Carte satellite',
-    description: 'Vue cartographique des signalements',
-  },
+const PERMISSION_META = CA_PERMISSION_META;
+
+const PERMISSION_GROUPS: { id: 'tabs' | 'actions' | 'synthesis'; title: string; subtitle: string }[] = [
+  { id: 'tabs', title: 'Accès aux onglets', subtitle: 'Visibilité des sections du portail CA' },
+  { id: 'actions', title: 'Actions & Exports', subtitle: 'Droits opérationnels et traçabilité' },
+  { id: 'synthesis', title: 'Synthèse A4 & IA', subtitle: 'Rapport officiel et assistance analytique' },
 ];
 
 const ACTION_LABELS: Record<string, string> = {
@@ -150,7 +131,7 @@ function describeAuditDetails(entry: ActivityEntry): string {
   }
   if (entry.action === 'CA_GLOBAL_PERMISSIONS_UPDATED') {
     const enabled = PERMISSION_META.filter((p) => d[p.key] === true).length;
-    return `${enabled}/5 modules actifs par défaut`;
+    return `${enabled}/${PERMISSION_META.length} droits actifs par défaut`;
   }
   if (entry.action === 'CA_PERMISSIONS_UPDATED') {
     const ov = (d.overrides ?? {}) as Record<string, unknown>;
@@ -167,12 +148,9 @@ function describeAuditDetails(entry: ActivityEntry): string {
 }
 
 export const AdminCaControlPanel: React.FC = () => {
+  const [globalDark, setGlobalDark] = useGlobalDarkMode();
   const [globalDefaults, setGlobalDefaults] = useState<CaPermissions>({
-    canTreat: true,
-    canExport: true,
-    canSynthesis: true,
-    canSocialPages: true,
-    canMap: true,
+    ...FULL_CA_PERMISSIONS,
   });
   const [items, setItems] = useState<CaOverviewItem[]>([]);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
@@ -525,24 +503,24 @@ export const AdminCaControlPanel: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Header & Summary KPI Strip */}
-      <section className="overflow-hidden border border-slate-800 bg-[#07111f] text-slate-100">
-        <div className="flex flex-col gap-4 border-b border-slate-800 px-5 py-5 lg:flex-row lg:items-end lg:justify-between">
+      {/* Header & Summary KPI Strip — fully dual-theme */}
+      <section className="overflow-hidden rounded-2xl border border-[#e1e7f0] bg-white text-[#0a192f] shadow-[0_6px_24px_rgba(11,58,143,0.06)] dark:border-slate-800/90 dark:bg-[#0d1c30] dark:text-slate-100 dark:shadow-none">
+        <div className="flex flex-col gap-4 border-b border-[#eef3fa] px-5 py-5 sm:px-6 lg:flex-row lg:items-end lg:justify-between dark:border-slate-800/80">
           <div>
-            <p className="text-[11px] font-semibold tracking-[0.18em] text-sky-300/90 uppercase">
+            <p className="text-[11px] font-bold tracking-[0.14em] text-[#0b3a8f] uppercase dark:text-sky-300">
               Wilaya d&apos;Alger · Supervision territoriale
             </p>
-            <h2 className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xl font-bold tracking-tight text-white sm:text-2xl">
+            <h2 className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xl font-extrabold tracking-tight text-[#0a192f] sm:text-2xl dark:text-white">
               <span>Contrôle des 14 Circonscriptions Administratives</span>
               <span
                 dir="rtl"
-                className="font-arabic text-lg font-extrabold text-sky-300/95 sm:text-xl"
+                className="font-arabic text-lg font-extrabold text-[#0b3a8f] sm:text-xl dark:text-sky-300"
               >
                 المقاطعات الإدارية الـ 14
               </span>
             </h2>
-            <p className="mt-1 text-xs text-slate-400">
-              Un seul compte actif par CA · Permissions globales et surcharges immédiates · Aperçu strictement en lecture seule (aucune interception visible).
+            <p className="mt-1 text-xs text-[#5b6b82] dark:text-slate-400">
+              Un seul compte actif par CA · Permissions granulaires globales et surcharges immédiates · Aperçu en lecture seule (aucune interception visible).
             </p>
           </div>
           <button
@@ -552,49 +530,49 @@ export const AdminCaControlPanel: React.FC = () => {
               void loadActivity(activityFilter);
             }}
             disabled={refreshing}
-            className="inline-flex min-h-10 shrink-0 cursor-pointer items-center justify-center gap-2 border border-slate-700 bg-[#0f2036] px-4 py-2 text-xs font-semibold text-slate-100 transition hover:border-sky-400/60 hover:text-white disabled:opacity-60"
+            className="inline-flex min-h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#dce4f0] bg-[#f4f6fa] px-4 py-2 text-xs font-semibold text-[#0a192f] transition hover:border-[#0b3a8f]/45 hover:bg-[#eef3fa] disabled:opacity-60 dark:border-slate-700 dark:bg-[#132640] dark:text-slate-100 dark:hover:border-sky-400/60 dark:hover:text-white"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
             <span>Actualiser</span>
           </button>
         </div>
 
-        <div className="grid grid-cols-2 divide-y divide-slate-800 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-          <div className="px-5 py-3.5">
-            <p className="text-[11px] font-medium tracking-wider text-slate-400 uppercase">
+        <div className="grid grid-cols-2 divide-y divide-[#eef3fa] sm:grid-cols-4 sm:divide-x sm:divide-y-0 dark:divide-slate-800/80">
+          <div className="px-5 py-4 sm:px-6">
+            <p className="text-[11px] font-semibold tracking-wide text-[#5b6b82] uppercase dark:text-slate-400">
               Comptes actifs
             </p>
-            <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-white">
+            <p className="mt-1 font-mono text-2xl font-extrabold tabular-nums text-[#0a192f] dark:text-white">
               {totals.activeAccounts}
-              <span className="text-base font-normal text-slate-500"> / 14</span>
+              <span className="text-base font-medium text-[#5b6b82] dark:text-slate-500"> / 14</span>
             </p>
           </div>
-          <div className="px-5 py-3.5">
-            <p className="text-[11px] font-medium tracking-wider text-slate-400 uppercase">
+          <div className="px-5 py-4 sm:px-6">
+            <p className="text-[11px] font-semibold tracking-wide text-[#5b6b82] uppercase dark:text-slate-400">
               Signalements visibles CA
             </p>
-            <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-white">
+            <p className="mt-1 font-mono text-2xl font-extrabold tabular-nums text-[#0a192f] dark:text-white">
               {totals.total}
             </p>
-            <p className="mt-0.5 text-[11px] text-slate-400 tabular-nums">
+            <p className="mt-0.5 text-[11px] text-[#5b6b82] tabular-nums dark:text-slate-400">
               {totals.treated} traités · {totals.untreated} non traités
             </p>
           </div>
-          <div className="px-5 py-3.5">
-            <p className="text-[11px] font-medium tracking-wider text-slate-400 uppercase">
+          <div className="px-5 py-4 sm:px-6">
+            <p className="text-[11px] font-semibold tracking-wide text-[#5b6b82] uppercase dark:text-slate-400">
               Taux global traité
             </p>
-            <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-emerald-300">
+            <p className="mt-1 font-mono text-2xl font-extrabold tabular-nums text-emerald-700 dark:text-emerald-300">
               {totals.rate}%
             </p>
           </div>
-          <div className="px-5 py-3.5">
-            <p className="text-[11px] font-medium tracking-wider text-slate-400 uppercase">
+          <div className="px-5 py-4 sm:px-6">
+            <p className="text-[11px] font-semibold tracking-wide text-[#5b6b82] uppercase dark:text-slate-400">
               Profils surchargés
             </p>
-            <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-sky-300">
+            <p className="mt-1 font-mono text-2xl font-extrabold tabular-nums text-[#0b3a8f] dark:text-sky-300">
               {totals.overridesCount}
-              <span className="text-base font-normal text-slate-500"> / 14</span>
+              <span className="text-base font-medium text-[#5b6b82] dark:text-slate-500"> / 14</span>
             </p>
           </div>
         </div>
@@ -646,58 +624,79 @@ export const AdminCaControlPanel: React.FC = () => {
         </div>
       )}
 
-      {/* Global Default Permissions Bar */}
-      <section className="border border-line bg-surface p-4 sm:p-5">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      {/* Global Default Permissions Matrix — Grouped Granular Controls */}
+      <section className="rounded-2xl border border-[#e1e7f0] bg-white p-5 shadow-[0_4px_18px_rgba(11,58,143,0.05)] sm:p-6 dark:border-slate-800/90 dark:bg-[#0d1c30] dark:shadow-none">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="flex items-center gap-2 text-sm font-bold text-ink">
-              <SlidersHorizontal className="h-4 w-4 text-primary" />
-              <span>Permissions globales par défaut (toutes les CA)</span>
+            <h3 className="flex items-center gap-2 text-sm font-extrabold text-[#0a192f] dark:text-white">
+              <SlidersHorizontal className="h-4 w-4 text-[#0b3a8f] dark:text-sky-400" />
+              <span>Permissions granulaires par défaut (toutes les CA)</span>
             </h3>
-            <p className="mt-0.5 text-xs text-muted">
-              Appliquées immédiatement à toute CA ne disposant pas d&apos;une surcharge explicite.
+            <p className="mt-0.5 text-xs text-[#5b6b82] dark:text-slate-400">
+              Appliquées immédiatement à toute CA sans surcharge explicite. Personnalisables individuellement sur chaque carte.
             </p>
           </div>
+          <span className="font-mono text-xs font-semibold tabular-nums text-[#0b3a8f] dark:text-sky-300">
+            {PERMISSION_META.filter((p) => globalDefaults[p.key]).length}/{PERMISSION_META.length} actifs
+          </span>
         </div>
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
-          {PERMISSION_META.map((perm) => {
-            const enabled = globalDefaults[perm.key];
-            const busy = busyGlobalKey === perm.key;
+
+        <div className="space-y-5">
+          {PERMISSION_GROUPS.map((grp) => {
+            const grpPerms = PERMISSION_META.filter((p) => p.group === grp.id);
             return (
-              <button
-                key={perm.key}
-                type="button"
-                role="switch"
-                aria-checked={enabled}
-                disabled={busy}
-                onClick={() => void handleToggleGlobal(perm.key)}
-                className={`flex cursor-pointer items-center justify-between gap-3 border px-3.5 py-3 text-left transition disabled:opacity-60 ${
-                  enabled
-                    ? 'border-emerald-500/45 bg-emerald-500/10 text-ink'
-                    : 'border-line bg-canvas-soft text-muted hover:text-ink'
-                }`}
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold text-ink">
-                    {perm.label}
-                  </p>
-                  <p className="mt-0.5 truncate text-[11px] text-muted">
-                    {perm.description}
-                  </p>
+              <div key={grp.id} className="space-y-2.5">
+                <div className="flex flex-wrap items-baseline gap-2 border-b border-[#eef3fa] pb-1.5 dark:border-slate-800/70">
+                  <h4 className="text-xs font-bold tracking-wide text-[#0a192f] uppercase dark:text-slate-200">
+                    {grp.title}
+                  </h4>
+                  <span className="text-[11px] text-[#5b6b82] dark:text-slate-400">
+                    {grp.subtitle}
+                  </span>
                 </div>
-                <span
-                  aria-hidden="true"
-                  className={`relative inline-flex h-5 w-9 shrink-0 items-center transition ${
-                    enabled ? 'bg-emerald-500' : 'bg-slate-400/50 dark:bg-slate-600'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-3.5 w-3.5 transform bg-white transition ${
-                      enabled ? 'translate-x-4.5' : 'translate-x-1'
-                    }`}
-                  />
-                </span>
-              </button>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                  {grpPerms.map((perm) => {
+                    const enabled = globalDefaults[perm.key];
+                    const busy = busyGlobalKey === perm.key;
+                    return (
+                      <button
+                        key={perm.key}
+                        type="button"
+                        role="switch"
+                        aria-checked={enabled}
+                        disabled={busy}
+                        onClick={() => void handleToggleGlobal(perm.key)}
+                        className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-start transition disabled:opacity-60 ${
+                          enabled
+                            ? 'border-emerald-500/40 bg-emerald-50/70 text-[#0a192f] hover:border-emerald-500/65 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-white'
+                            : 'border-[#e1e7f0] bg-[#f6f8fb] text-[#5b6b82] hover:border-[#cbd5e5] hover:text-[#0a192f] dark:border-slate-700/80 dark:bg-[#07111f]/50 dark:text-slate-400 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-bold text-[#0a192f] dark:text-slate-100">
+                            {perm.label}
+                          </p>
+                          <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-[#5b6b82] dark:text-slate-400">
+                            {perm.description}
+                          </p>
+                        </div>
+                        <span
+                          aria-hidden="true"
+                          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition ${
+                            enabled ? 'bg-emerald-600 dark:bg-emerald-500' : 'bg-slate-300 dark:bg-slate-700'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition ${
+                              enabled ? 'translate-x-4.5' : 'translate-x-1'
+                            }`}
+                          />
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             );
           })}
         </div>
@@ -748,27 +747,27 @@ export const AdminCaControlPanel: React.FC = () => {
                 key={item.id}
                 circonscriptionId={item.id}
                 variant="card"
-                darkMode={true}
+                darkMode={globalDark}
                 actions={
-                  <span className="border border-white/20 bg-[#07111f]/75 px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums text-white backdrop-blur-xs">
+                  <span className="rounded-lg border border-white/25 bg-[#07111f]/75 px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums text-white backdrop-blur-xs">
                     #{item.rank}
                   </span>
                 }
                 footer={
-                  <div className="space-y-2.5 text-xs">
-                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[11px] tabular-nums text-slate-300">
-                      <span className="font-semibold text-white">{item.total}</span>
-                      <span className="text-slate-500">·</span>
-                      <span className="text-emerald-300">{item.treated} traités</span>
-                      <span className="text-slate-500">·</span>
-                      <span className="text-red-300">{item.untreated} non tr.</span>
-                      <span className="text-slate-500">·</span>
-                      <span className="font-semibold text-sky-300">{item.rate}%</span>
+                  <div className="space-y-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[11px] tabular-nums text-[#42536b] dark:text-slate-300">
+                      <span className="font-bold text-[#0a192f] dark:text-white">{item.total}</span>
+                      <span className="opacity-45">·</span>
+                      <span className="font-semibold text-emerald-700 dark:text-emerald-300">{item.treated} traités</span>
+                      <span className="opacity-45">·</span>
+                      <span className="font-semibold text-rose-700 dark:text-rose-300">{item.untreated} non tr.</span>
+                      <span className="opacity-45">·</span>
+                      <span className="font-bold text-[#0b3a8f] dark:text-sky-300">{item.rate}%</span>
                     </div>
 
-                    <div className="h-1 w-full overflow-hidden bg-slate-800">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#e3e9f2] dark:bg-slate-800">
                       <div
-                        className="h-full bg-emerald-400 transition-all duration-300"
+                        className="h-full rounded-full bg-emerald-600 transition-all duration-300 dark:bg-emerald-400"
                         style={{ width: `${Math.min(100, Math.max(0, item.rate))}%` }}
                       />
                     </div>
@@ -777,22 +776,22 @@ export const AdminCaControlPanel: React.FC = () => {
                       <span className="flex min-w-0 items-center gap-1.5 truncate">
                         {item.activeAccount ? (
                           <>
-                            <UserCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                            <span className="truncate font-mono text-slate-200">
+                            <UserCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                            <span className="truncate font-mono font-medium text-[#0a192f] dark:text-slate-200">
                               {item.activeAccount.username}
                             </span>
                           </>
                         ) : (
                           <>
-                            <UserX className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-                            <span className="truncate text-slate-400">
+                            <UserX className="h-3.5 w-3.5 shrink-0 text-[#606f85] dark:text-slate-500" />
+                            <span className="truncate text-[#5b6b82] dark:text-slate-400">
                               Aucun compte actif
                             </span>
                           </>
                         )}
                       </span>
                       {overrideQty > 0 && (
-                        <span className="shrink-0 font-mono text-[10px] font-semibold text-sky-300">
+                        <span className="shrink-0 font-mono text-[10px] font-bold text-[#0b3a8f] dark:text-sky-300">
                           {overrideQty} surcharge{overrideQty > 1 ? 's' : ''}
                         </span>
                       )}
@@ -802,7 +801,7 @@ export const AdminCaControlPanel: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setPreviewCircId(item.id)}
-                        className="inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 border border-slate-700 bg-[#07111f] px-2.5 text-[11px] font-semibold text-slate-200 transition hover:border-sky-400/60 hover:text-white"
+                        className="inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#dce4f0] bg-[#f4f6fa] px-2.5 text-[11px] font-semibold text-[#0a192f] transition hover:border-[#0b3a8f]/45 hover:bg-[#eef3fa] dark:border-slate-700 dark:bg-[#07111f] dark:text-slate-200 dark:hover:border-sky-400/60 dark:hover:text-white"
                       >
                         <Eye className="h-3.5 w-3.5" />
                         <span>Aperçu</span>
@@ -810,7 +809,7 @@ export const AdminCaControlPanel: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => openManageModal(item)}
-                        className="inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 border border-sky-500/50 bg-sky-500/15 px-2.5 text-[11px] font-semibold text-sky-200 transition hover:bg-sky-500/25 hover:text-white"
+                        className="inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#0b3a8f]/25 bg-[#0b3a8f] px-2.5 text-[11px] font-semibold text-white transition hover:bg-[#1d4ed8] dark:border-sky-500/50 dark:bg-sky-500/20 dark:text-sky-100 dark:hover:bg-sky-500/30"
                       >
                         <SlidersHorizontal className="h-3.5 w-3.5" />
                         <span>Gérer</span>
@@ -825,8 +824,8 @@ export const AdminCaControlPanel: React.FC = () => {
       </section>
 
       {/* Performance Ranking Table */}
-      <section className="overflow-hidden border border-line bg-surface">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 sm:px-5">
+      <section className="overflow-hidden rounded-2xl border border-[#e1e7f0] bg-white shadow-[0_4px_18px_rgba(11,58,143,0.05)] dark:border-slate-800/90 dark:bg-[#0d1c30] dark:shadow-none">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#eef3fa] px-5 py-3.5 dark:border-slate-800/80">
           <div>
             <h3 className="text-sm font-bold text-ink">
               Classement de performance des 14 CA
@@ -926,8 +925,8 @@ export const AdminCaControlPanel: React.FC = () => {
       </section>
 
       {/* Filterable Activity Log */}
-      <section className="overflow-hidden border border-line bg-surface">
-        <div className="flex flex-col gap-3 border-b border-line px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+      <section className="overflow-hidden rounded-2xl border border-[#e1e7f0] bg-white shadow-[0_4px_18px_rgba(11,58,143,0.05)] dark:border-slate-800/90 dark:bg-[#0d1c30] dark:shadow-none">
+        <div className="flex flex-col gap-3 border-b border-[#eef3fa] px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800/80">
           <div>
             <h3 className="flex items-center gap-2 text-sm font-bold text-ink">
               <Activity className="h-4 w-4 text-primary" />
@@ -944,7 +943,7 @@ export const AdminCaControlPanel: React.FC = () => {
                 setActivityFilter(e.target.value as CirconscriptionId | '')
               }
               aria-label="Filtrer le journal par CA"
-              className="min-h-9 border border-line bg-surface px-2.5 text-xs text-ink focus:border-primary focus:outline-none"
+              className="min-h-9 rounded-xl border border-[#dce4f0] bg-[#f6f8fb] px-3 text-xs text-[#0a192f] focus:border-[#0b3a8f] focus:outline-none dark:border-slate-700 dark:bg-[#07111f] dark:text-slate-100"
             >
               <option value="">Toutes les CA</option>
               {items.map((item) => (
@@ -957,7 +956,7 @@ export const AdminCaControlPanel: React.FC = () => {
               type="button"
               onClick={() => void loadActivity(activityFilter)}
               disabled={activityLoading}
-              className="inline-flex min-h-9 cursor-pointer items-center justify-center border border-line px-2.5 text-xs text-ink hover:bg-canvas-soft disabled:opacity-60"
+              className="inline-flex min-h-9 cursor-pointer items-center justify-center rounded-xl border border-[#dce4f0] bg-[#f6f8fb] px-3 text-xs text-[#0a192f] transition hover:bg-[#eef3fa] disabled:opacity-60 dark:border-slate-700 dark:bg-[#07111f] dark:text-slate-100 dark:hover:bg-[#132640]"
               aria-label="Actualiser le journal"
             >
               <RefreshCw
@@ -1019,10 +1018,10 @@ export const AdminCaControlPanel: React.FC = () => {
         )}
       </section>
 
-      {/* Per-CA Management Modal */}
+      {/* Per-CA Management Modal — fully dual-theme */}
       {selectedItem && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-[#07111f]/75 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) closeManageModal();
           }}
@@ -1031,13 +1030,13 @@ export const AdminCaControlPanel: React.FC = () => {
             role="dialog"
             aria-modal="true"
             aria-label={`Gestion de la CA ${selectedItem.label}`}
-            className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden border border-slate-700 bg-[#0b192b] text-slate-100 shadow-2xl"
+            className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl border border-[#e1e7f0] bg-white text-[#0a192f] shadow-2xl sm:rounded-2xl dark:border-slate-700 dark:bg-[#0b192b] dark:text-slate-100"
           >
             <div className="shrink-0">
               <CaIdentityBanner
                 circonscriptionId={selectedItem.id}
                 variant="compact"
-                darkMode={true}
+                darkMode={globalDark}
                 stats={{
                   total: selectedItem.total,
                   untreated: selectedItem.untreated,
@@ -1054,7 +1053,7 @@ export const AdminCaControlPanel: React.FC = () => {
                         closeManageModal();
                         setPreviewCircId(id);
                       }}
-                      className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 border border-white/25 bg-[#07111f]/75 px-3 text-xs font-semibold text-white backdrop-blur-xs hover:border-sky-400"
+                      className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-white/25 bg-[#07111f]/75 px-3 text-xs font-semibold text-white backdrop-blur-xs transition hover:border-sky-300"
                     >
                       <Eye className="h-3.5 w-3.5" />
                       <span>Voir comme cette CA</span>
@@ -1062,7 +1061,7 @@ export const AdminCaControlPanel: React.FC = () => {
                     <button
                       type="button"
                       onClick={closeManageModal}
-                      className="inline-flex h-9 w-9 cursor-pointer items-center justify-center border border-white/20 bg-[#07111f]/75 text-white hover:border-white/50"
+                      className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-white/20 bg-[#07111f]/75 text-white transition hover:border-white/50"
                       aria-label="Fermer"
                     >
                       <X className="h-4 w-4" />
@@ -1072,11 +1071,11 @@ export const AdminCaControlPanel: React.FC = () => {
               />
             </div>
 
-            <div className="flex-1 space-y-6 overflow-y-auto p-5">
+            <div className="flex-1 space-y-5 overflow-y-auto bg-[#f4f6fa] p-5 dark:bg-[#07111f]/40">
               {modalError && (
                 <div
                   role="alert"
-                  className="flex items-center gap-2 border border-red-500/50 bg-red-950/60 px-3.5 py-2.5 text-xs text-red-200"
+                  className="flex items-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800 dark:border-rose-500/50 dark:bg-rose-950/60 dark:text-rose-200"
                 >
                   <ShieldAlert className="h-4 w-4 shrink-0" />
                   <span>{modalError}</span>
@@ -1084,23 +1083,23 @@ export const AdminCaControlPanel: React.FC = () => {
               )}
 
               {oneTimePassword && (
-                <div className="space-y-2 border border-amber-400/50 bg-amber-950/40 p-4 text-xs">
-                  <p className="font-semibold text-amber-200">
+                <div className="space-y-2 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs dark:border-amber-400/50 dark:bg-amber-950/40">
+                  <p className="font-bold text-amber-950 dark:text-amber-200">
                     {oneTimePassword.kind === 'created'
                       ? `Compte « ${oneTimePassword.username} » créé avec succès`
                       : `Mot de passe réinitialisé pour « ${oneTimePassword.username} »`}
                   </p>
-                  <p className="text-amber-100/80">
+                  <p className="text-amber-900/85 dark:text-amber-100/80">
                     Mot de passe temporaire affiché une seule fois (changement imposé à la première connexion). Copiez-le maintenant :
                   </p>
                   <div className="flex items-center gap-2">
-                    <code className="flex-1 border border-amber-400/40 bg-[#07111f] px-3 py-2 font-mono text-sm font-bold tracking-wide text-amber-200 select-all">
+                    <code className="flex-1 rounded-xl border border-amber-300 bg-white px-3 py-2 font-mono text-sm font-bold tracking-wide text-amber-950 select-all dark:border-amber-400/40 dark:bg-[#07111f] dark:text-amber-200">
                       {oneTimePassword.password}
                     </code>
                     <button
                       type="button"
                       onClick={() => void handleCopyPassword()}
-                      className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 border border-amber-400/60 bg-amber-500/20 px-3 text-xs font-semibold text-amber-100 hover:bg-amber-500/30"
+                      className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-amber-400 bg-amber-100 px-3 text-xs font-bold text-amber-950 hover:bg-amber-200 dark:border-amber-400/60 dark:bg-amber-500/20 dark:text-amber-100 dark:hover:bg-amber-500/30"
                     >
                       {copiedPwd ? (
                         <>
@@ -1119,12 +1118,12 @@ export const AdminCaControlPanel: React.FC = () => {
               )}
 
               {/* Section 1: Single Active Account Lifecycle */}
-              <div className="space-y-3 border border-slate-700/80 bg-[#07111f]/70 p-4">
+              <div className="space-y-3 rounded-2xl border border-[#e1e7f0] bg-white p-4 shadow-xs dark:border-slate-700/80 dark:bg-[#0d1c30] dark:shadow-none">
                 <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-xs font-bold tracking-wider text-sky-300 uppercase">
+                  <h4 className="text-xs font-bold tracking-wider text-[#0b3a8f] uppercase dark:text-sky-300">
                     Compte responsable (1 actif max par CA)
                   </h4>
-                  <span className="font-mono text-[11px] text-slate-400">
+                  <span className="font-mono text-[11px] font-semibold text-[#5b6b82] dark:text-slate-400">
                     {selectedItem.activeAccount ? 'Actif' : 'Vacant'}
                   </span>
                 </div>
@@ -1133,10 +1132,10 @@ export const AdminCaControlPanel: React.FC = () => {
                   <div className="space-y-3">
                     <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                       <div>
-                        <p className="text-sm font-semibold text-white">
+                        <p className="text-sm font-bold text-[#0a192f] dark:text-white">
                           {selectedItem.activeAccount.fullName}
                         </p>
-                        <p className="mt-0.5 font-mono text-xs text-slate-400">
+                        <p className="mt-0.5 font-mono text-xs text-[#5b6b82] dark:text-slate-400">
                           {selectedItem.activeAccount.username}
                           {selectedItem.activeAccount.phone
                             ? ` · ${selectedItem.activeAccount.phone}`
@@ -1157,7 +1156,7 @@ export const AdminCaControlPanel: React.FC = () => {
                             selectedItem.activeAccount!.username
                           )
                         }
-                        className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 border border-slate-600 bg-[#0f2036] px-3 text-xs font-semibold text-slate-100 hover:border-sky-400 disabled:opacity-60"
+                        className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-[#dce4f0] bg-[#f4f6fa] px-3 text-xs font-semibold text-[#0a192f] transition hover:border-[#0b3a8f]/45 hover:bg-[#eef3fa] disabled:opacity-60 dark:border-slate-600 dark:bg-[#132640] dark:text-slate-100 dark:hover:border-sky-400"
                       >
                         <KeyRound className="h-3.5 w-3.5" />
                         <span>Réinitialiser MDP</span>
@@ -1168,7 +1167,7 @@ export const AdminCaControlPanel: React.FC = () => {
                         onClick={() =>
                           void handleRevokeSessions(selectedItem.activeAccount!.id)
                         }
-                        className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 border border-slate-600 bg-[#0f2036] px-3 text-xs font-semibold text-slate-100 hover:border-amber-400 disabled:opacity-60"
+                        className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-[#dce4f0] bg-[#f4f6fa] px-3 text-xs font-semibold text-[#0a192f] transition hover:border-amber-400 hover:bg-amber-50 disabled:opacity-60 dark:border-slate-600 dark:bg-[#132640] dark:text-slate-100 dark:hover:border-amber-400"
                       >
                         <LogOut className="h-3.5 w-3.5" />
                         <span>Déconnecter</span>
@@ -1179,7 +1178,7 @@ export const AdminCaControlPanel: React.FC = () => {
                         onClick={() =>
                           void handleSuspendAccount(selectedItem.activeAccount!.id)
                         }
-                        className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 border border-red-500/50 bg-red-950/50 px-3 text-xs font-semibold text-red-200 hover:bg-red-900/50 disabled:opacity-60"
+                        className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 text-xs font-semibold text-rose-800 transition hover:bg-rose-100 disabled:opacity-60 dark:border-rose-500/50 dark:bg-rose-950/50 dark:text-rose-200 dark:hover:bg-rose-900/50"
                       >
                         <UserX className="h-3.5 w-3.5" />
                         <span>Suspendre</span>
@@ -1188,12 +1187,12 @@ export const AdminCaControlPanel: React.FC = () => {
                   </div>
                 ) : (
                   <form onSubmit={handleCreateAccount} className="space-y-3">
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-[#5b6b82] dark:text-slate-400">
                       Aucun compte actif pour cette circonscription. Créez le compte unique de la CA ci-dessous :
                     </p>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <label className="block space-y-1">
-                        <span className="text-[11px] font-medium text-slate-300">
+                        <span className="text-[11px] font-semibold text-[#42536b] dark:text-slate-300">
                           Identifiant *
                         </span>
                         <input
@@ -1201,11 +1200,11 @@ export const AdminCaControlPanel: React.FC = () => {
                           required
                           value={newUsername}
                           onChange={(e) => setNewUsername(e.target.value)}
-                          className="min-h-9 w-full border border-slate-700 bg-[#0f2036] px-3 font-mono text-xs text-white focus:border-sky-400 focus:outline-none"
+                          className="min-h-10 w-full rounded-xl border border-[#dce4f0] bg-[#f6f8fb] px-3 font-mono text-xs text-[#0a192f] focus:border-[#0b3a8f] focus:outline-none dark:border-slate-700 dark:bg-[#07111f] dark:text-white dark:focus:border-sky-400"
                         />
                       </label>
                       <label className="block space-y-1">
-                        <span className="text-[11px] font-medium text-slate-300">
+                        <span className="text-[11px] font-semibold text-[#42536b] dark:text-slate-300">
                           Nom complet *
                         </span>
                         <input
@@ -1213,11 +1212,11 @@ export const AdminCaControlPanel: React.FC = () => {
                           required
                           value={newFullName}
                           onChange={(e) => setNewFullName(e.target.value)}
-                          className="min-h-9 w-full border border-slate-700 bg-[#0f2036] px-3 text-xs text-white focus:border-sky-400 focus:outline-none"
+                          className="min-h-10 w-full rounded-xl border border-[#dce4f0] bg-[#f6f8fb] px-3 text-xs text-[#0a192f] focus:border-[#0b3a8f] focus:outline-none dark:border-slate-700 dark:bg-[#07111f] dark:text-white dark:focus:border-sky-400"
                         />
                       </label>
                       <label className="block space-y-1">
-                        <span className="text-[11px] font-medium text-slate-300">
+                        <span className="text-[11px] font-semibold text-[#42536b] dark:text-slate-300">
                           Téléphone (optionnel)
                         </span>
                         <input
@@ -1225,11 +1224,11 @@ export const AdminCaControlPanel: React.FC = () => {
                           value={newPhone}
                           onChange={(e) => setNewPhone(e.target.value)}
                           placeholder="05 / 06 / 07..."
-                          className="min-h-9 w-full border border-slate-700 bg-[#0f2036] px-3 text-xs text-white focus:border-sky-400 focus:outline-none"
+                          className="min-h-10 w-full rounded-xl border border-[#dce4f0] bg-[#f6f8fb] px-3 text-xs text-[#0a192f] focus:border-[#0b3a8f] focus:outline-none dark:border-slate-700 dark:bg-[#07111f] dark:text-white dark:focus:border-sky-400"
                         />
                       </label>
                       <label className="block space-y-1">
-                        <span className="text-[11px] font-medium text-slate-300">
+                        <span className="text-[11px] font-semibold text-[#42536b] dark:text-slate-300">
                           Mot de passe temporaire (auto si vide)
                         </span>
                         <input
@@ -1238,14 +1237,14 @@ export const AdminCaControlPanel: React.FC = () => {
                           onChange={(e) => setNewPassword(e.target.value)}
                           placeholder="Généré automatiquement"
                           autoComplete="new-password"
-                          className="min-h-9 w-full border border-slate-700 bg-[#0f2036] px-3 text-xs text-white focus:border-sky-400 focus:outline-none"
+                          className="min-h-10 w-full rounded-xl border border-[#dce4f0] bg-[#f6f8fb] px-3 text-xs text-[#0a192f] focus:border-[#0b3a8f] focus:outline-none dark:border-slate-700 dark:bg-[#07111f] dark:text-white dark:focus:border-sky-400"
                         />
                       </label>
                     </div>
                     <button
                       type="submit"
                       disabled={modalBusy}
-                      className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 border border-sky-400/60 bg-sky-500/20 px-4 text-xs font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-60"
+                      className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl bg-[#0b3a8f] px-4 text-xs font-bold text-white transition hover:bg-[#1d4ed8] disabled:opacity-60 dark:border dark:border-sky-400/60 dark:bg-sky-500/20 dark:text-sky-100 dark:hover:bg-sky-500/30"
                     >
                       <UserPlus className="h-3.5 w-3.5" />
                       <span>Créer le compte CA</span>
@@ -1254,28 +1253,28 @@ export const AdminCaControlPanel: React.FC = () => {
                 )}
 
                 {selectedItem.inactiveAccounts.length > 0 && (
-                  <div className="border-t border-slate-800 pt-3">
-                    <p className="mb-2 text-[11px] font-semibold text-slate-400 uppercase">
+                  <div className="border-t border-[#eef3fa] pt-3 dark:border-slate-800">
+                    <p className="mb-2 text-[11px] font-bold text-[#5b6b82] uppercase dark:text-slate-400">
                       Comptes suspendus ({selectedItem.inactiveAccounts.length})
                     </p>
                     <div className="space-y-1.5">
                       {selectedItem.inactiveAccounts.map((acc) => (
                         <div
                           key={acc.id}
-                          className="flex items-center justify-between gap-2 border border-slate-800 bg-[#0f2036]/60 px-3 py-2 text-xs"
+                          className="flex items-center justify-between gap-2 rounded-xl border border-[#e1e7f0] bg-[#f6f8fb] px-3 py-2 text-xs dark:border-slate-800 dark:bg-[#07111f]/60"
                         >
                           <div className="min-w-0 truncate">
-                            <span className="font-mono text-slate-300">
+                            <span className="font-mono font-medium text-[#0a192f] dark:text-slate-300">
                               {acc.username}
                             </span>
-                            <span className="mx-1.5 text-slate-600">·</span>
-                            <span className="text-slate-400">{acc.fullName}</span>
+                            <span className="mx-1.5 opacity-45">·</span>
+                            <span className="text-[#5b6b82] dark:text-slate-400">{acc.fullName}</span>
                           </div>
                           <button
                             type="button"
                             disabled={modalBusy}
                             onClick={() => void handleReactivateAccount(acc.id)}
-                            className="shrink-0 cursor-pointer border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-60"
+                            className="shrink-0 cursor-pointer rounded-lg border border-emerald-400/60 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-300 dark:hover:bg-emerald-500/20"
                           >
                             Réactiver
                           </button>
@@ -1286,85 +1285,100 @@ export const AdminCaControlPanel: React.FC = () => {
                 )}
               </div>
 
-              {/* Section 2: Per-CA Permission Overrides */}
-              <div className="space-y-3 border border-slate-700/80 bg-[#07111f]/70 p-4">
+              {/* Section 2: Grouped Per-CA Permission Overrides */}
+              <div className="space-y-4 rounded-2xl border border-[#e1e7f0] bg-white p-4 shadow-xs dark:border-slate-700/80 dark:bg-[#0d1c30] dark:shadow-none">
                 <div>
-                  <h4 className="text-xs font-bold tracking-wider text-sky-300 uppercase">
-                    Surcharges de permissions pour {selectedItem.label}
+                  <h4 className="text-xs font-bold tracking-wider text-[#0b3a8f] uppercase dark:text-sky-300">
+                    Surcharges granulaires pour {selectedItem.label}
                   </h4>
-                  <p className="mt-0.5 text-[11px] text-slate-400">
-                    Choisissez « Défaut » pour suivre la configuration globale, ou forcez l&apos;activation / désactivation uniquement pour cette CA.
+                  <p className="mt-0.5 text-[11px] text-[#5b6b82] dark:text-slate-400">
+                    « Défaut » suit la configuration globale ; « Activé » ou « Désactivé » force le droit uniquement pour cette circonscription.
                   </p>
                 </div>
-                <div className="divide-y divide-slate-800">
-                  {PERMISSION_META.map((perm) => {
-                    const currentVal = selectedItem.overrides[perm.key] ?? null;
-                    const effective = selectedItem.effectivePermissions[perm.key];
-                    const globalVal = globalDefaults[perm.key];
-                    const isBusy = busyPermKey === perm.key;
+
+                <div className="space-y-4">
+                  {PERMISSION_GROUPS.map((grp) => {
+                    const grpPerms = PERMISSION_META.filter((p) => p.group === grp.id);
                     return (
-                      <div
-                        key={perm.key}
-                        className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
-                      >
-                        <div>
-                          <p className="text-xs font-semibold text-white">
-                            {perm.label}{' '}
-                            <span
-                              className={`ms-1.5 font-mono text-[10px] font-normal ${
-                                effective ? 'text-emerald-300' : 'text-red-300'
-                              }`}
-                            >
-                              · effectif : {effective ? 'activé' : 'désactivé'}
-                            </span>
-                          </p>
-                          <p className="text-[11px] text-slate-400">
-                            {perm.description}
-                          </p>
-                        </div>
-                        <div className="inline-flex shrink-0 border border-slate-700 bg-[#0f2036] text-[11px] font-semibold">
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() =>
-                              void handleSetOverride(selectedItem.id, perm.key, null)
-                            }
-                            className={`cursor-pointer px-2.5 py-1.5 transition disabled:opacity-60 ${
-                              currentVal === null
-                                ? 'bg-slate-600 text-white'
-                                : 'text-slate-400 hover:text-white'
-                            }`}
-                          >
-                            Défaut ({globalVal ? 'on' : 'off'})
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() =>
-                              void handleSetOverride(selectedItem.id, perm.key, true)
-                            }
-                            className={`cursor-pointer border-x border-slate-700 px-2.5 py-1.5 transition disabled:opacity-60 ${
-                              currentVal === true
-                                ? 'bg-emerald-600 text-white'
-                                : 'text-slate-400 hover:text-emerald-300'
-                            }`}
-                          >
-                            Activé
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() =>
-                              void handleSetOverride(selectedItem.id, perm.key, false)
-                            }
-                            className={`cursor-pointer px-2.5 py-1.5 transition disabled:opacity-60 ${
-                              currentVal === false
-                                ? 'bg-red-600 text-white'
-                                : 'text-slate-400 hover:text-red-300'
-                            }`}
-                          >
-                            Désactivé
-                          </button>
+                      <div key={grp.id} className="space-y-1">
+                        <p className="text-[11px] font-bold tracking-wide text-[#42536b] uppercase dark:text-slate-300">
+                          {grp.title}
+                        </p>
+                        <div className="divide-y divide-[#eef3fa] dark:divide-slate-800">
+                          {grpPerms.map((perm) => {
+                            const currentVal = selectedItem.overrides[perm.key] ?? null;
+                            const effective = selectedItem.effectivePermissions[perm.key];
+                            const globalVal = globalDefaults[perm.key];
+                            const isBusy = busyPermKey === perm.key;
+                            return (
+                              <div
+                                key={perm.key}
+                                className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
+                              >
+                                <div>
+                                  <p className="text-xs font-bold text-[#0a192f] dark:text-white">
+                                    {perm.label}{' '}
+                                    <span
+                                      className={`ms-1.5 font-mono text-[10px] font-semibold ${
+                                        effective
+                                          ? 'text-emerald-700 dark:text-emerald-300'
+                                          : 'text-rose-700 dark:text-rose-300'
+                                      }`}
+                                    >
+                                      · effectif : {effective ? 'activé' : 'désactivé'}
+                                    </span>
+                                  </p>
+                                  <p className="text-[11px] text-[#5b6b82] dark:text-slate-400">
+                                    {perm.description}
+                                  </p>
+                                </div>
+                                <div className="inline-flex shrink-0 overflow-hidden rounded-xl border border-[#dce4f0] bg-[#f4f6fa] text-[11px] font-semibold dark:border-slate-700 dark:bg-[#07111f]">
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      void handleSetOverride(selectedItem.id, perm.key, null)
+                                    }
+                                    className={`cursor-pointer px-2.5 py-1.5 transition disabled:opacity-60 ${
+                                      currentVal === null
+                                        ? 'bg-[#22344f] text-white dark:bg-slate-600'
+                                        : 'text-[#5b6b82] hover:text-[#0a192f] dark:text-slate-400 dark:hover:text-white'
+                                    }`}
+                                  >
+                                    Défaut ({globalVal ? 'on' : 'off'})
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      void handleSetOverride(selectedItem.id, perm.key, true)
+                                    }
+                                    className={`cursor-pointer border-x border-[#dce4f0] px-2.5 py-1.5 transition disabled:opacity-60 dark:border-slate-700 ${
+                                      currentVal === true
+                                        ? 'bg-emerald-600 text-white'
+                                        : 'text-[#5b6b82] hover:text-emerald-700 dark:text-slate-400 dark:hover:text-emerald-300'
+                                    }`}
+                                  >
+                                    Activé
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      void handleSetOverride(selectedItem.id, perm.key, false)
+                                    }
+                                    className={`cursor-pointer px-2.5 py-1.5 transition disabled:opacity-60 ${
+                                      currentVal === false
+                                        ? 'bg-rose-600 text-white'
+                                        : 'text-[#5b6b82] hover:text-rose-700 dark:text-slate-400 dark:hover:text-rose-300'
+                                    }`}
+                                  >
+                                    Désactivé
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
                     );
@@ -1376,15 +1390,21 @@ export const AdminCaControlPanel: React.FC = () => {
         </div>
       )}
 
-      {/* Read-only "Voir comme cette CA" Full-Screen Preview */}
-      {previewCircId && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-[#07111f]">
-          <CaApp
-            previewCirconscriptionId={previewCircId}
-            onExitPreview={() => setPreviewCircId(null)}
-          />
-        </div>
-      )}
+      {/* Read-only "Voir comme cette CA" Full-Screen Preview — mirrors theme & effective perms */}
+      {previewCircId && (() => {
+        const previewItem = items.find((i) => i.id === previewCircId);
+        return (
+          <div className="fixed inset-0 z-50 overflow-y-auto bg-[#f4f6fa] dark:bg-[#07111f]">
+            <CaApp
+              previewCirconscriptionId={previewCircId}
+              previewPermissions={previewItem?.effectivePermissions}
+              darkMode={globalDark}
+              onToggleDarkMode={() => setGlobalDark((prev) => !prev)}
+              onExitPreview={() => setPreviewCircId(null)}
+            />
+          </div>
+        );
+      })()}
     </div>
   );
 };

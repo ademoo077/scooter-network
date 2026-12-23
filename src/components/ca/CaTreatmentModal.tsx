@@ -4,8 +4,11 @@ import {
   AlertCircle,
   Camera,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   ExternalLink,
+  History,
   Image as ImageIcon,
   Info,
   MapPin,
@@ -23,11 +26,51 @@ import { AuthImg } from '../ui';
 interface CaTreatmentModalProps {
   record: AnomalyRecord;
   canTreat: boolean;
+  canViewHistory?: boolean;
   isPreview?: boolean;
   darkMode: boolean;
   lang: 'fr' | 'ar';
   onClose: () => void;
   onTreated: (updated: AnomalyRecord) => void;
+}
+
+interface TimelineEntry {
+  id: number | string;
+  eventType: string;
+  fromStatus: string | null;
+  toStatus: string | null;
+  note: string | null;
+  actorName: string;
+  actorRole: string | null;
+  createdAt: string;
+}
+
+function formatEventLabel(eventType: string, isAr: boolean): string {
+  const key = eventType.toLowerCase();
+  if (key.includes('treat') || key.includes('resolve') || key.includes('valid')) {
+    return isAr ? 'معالجة وتأكيد' : 'Traitement validé';
+  }
+  if (key.includes('create') || key.includes('report')) {
+    return isAr ? 'إنشاء التبليغ' : 'Signalement créé';
+  }
+  if (key.includes('status')) {
+    return isAr ? 'تحديث الحالة' : 'Changement de statut';
+  }
+  if (key.includes('photo')) {
+    return isAr ? 'إضافة صورة' : 'Ajout de photo';
+  }
+  if (key.includes('comment') || key.includes('note')) {
+    return isAr ? 'ملاحظة' : 'Observation ajoutée';
+  }
+  return eventType.replace(/_/g, ' ');
+}
+
+function formatStatusName(status: string | null, isAr: boolean): string {
+  if (!status) return '';
+  if (status === 'treated') return isAr ? 'معالج' : 'Traité';
+  if (status === 'in_progress') return isAr ? 'قيد المعالجة' : 'En cours';
+  if (status === 'untreated') return isAr ? 'غير معالج' : 'Non traité';
+  return status;
 }
 
 function formatFileSize(bytes: number): string {
@@ -39,6 +82,7 @@ function formatFileSize(bytes: number): string {
 export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
   record,
   canTreat,
+  canViewHistory = false,
   isPreview = false,
   darkMode,
   lang,
@@ -53,9 +97,47 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyItems, setHistoryItems] = useState<TimelineEntry[] | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setHistoryOpen(false);
+    setHistoryItems(null);
+    setHistoryError(null);
+  }, [record.id]);
+
+  const loadHistory = async () => {
+    if (!canViewHistory || isPreview) return;
+    setHistoryLoading(true);
+    setHistoryError(null);
+    try {
+      const res = await api.getCaAnomalyHistory(record.id);
+      setHistoryItems(res.timeline ?? []);
+    } catch (err) {
+      setHistoryError(
+        err instanceof ApiError
+          ? err.message
+          : isAr
+            ? 'تعذّر تحميل السجل الزمني.'
+            : "Impossible de charger l'historique."
+      );
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  const toggleHistory = () => {
+    const next = !historyOpen;
+    setHistoryOpen(next);
+    if (next && historyItems === null && !historyLoading) {
+      void loadHistory();
+    }
+  };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -146,7 +228,10 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
   const subtleCls = darkMode
     ? 'bg-[#0f2036] border-slate-700/70'
     : 'bg-slate-50 border-slate-200';
-  const borderCls = darkMode ? 'border-slate-700/80' : 'border-slate-200';
+  const borderCls = darkMode ? 'border-slate-700/80' : 'border-[#e1e7f0]';
+  const photoFrameCls = darkMode
+    ? 'border-slate-700/70 bg-slate-950'
+    : 'border-[#dce4f0] bg-[#eef2f8]';
   const mutedCls = darkMode ? 'text-slate-400' : 'text-slate-500';
   const linkCls = darkMode
     ? 'text-sky-400 hover:text-sky-300'
@@ -336,7 +421,7 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
           {record.status === 'treated' && !confirmed && (
             <div className="space-y-3">
               {record.photoBefore && record.photoAfter ? (
-                <div className="overflow-hidden rounded-xl border border-slate-700/40">
+                <div className={`overflow-hidden rounded-xl border ${photoFrameCls}`}>
                   <BeforeAfterSlider
                     beforeUrl={record.photoBefore}
                     afterUrl={record.photoAfter}
@@ -347,7 +432,7 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
               ) : (
                 <div className="grid gap-3 sm:grid-cols-2">
                   {record.photoBefore && (
-                    <div className="relative h-52 overflow-hidden rounded-xl border border-slate-700/40 bg-slate-950">
+                    <div className={`relative h-52 overflow-hidden rounded-xl border ${photoFrameCls}`}>
                       <AuthImg
                         src={record.photoBefore}
                         alt="Photo AVANT"
@@ -359,7 +444,7 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
                     </div>
                   )}
                   {record.photoAfter && (
-                    <div className="relative h-52 overflow-hidden rounded-xl border border-slate-700/40 bg-slate-950">
+                    <div className={`relative h-52 overflow-hidden rounded-xl border ${photoFrameCls}`}>
                       <AuthImg
                         src={record.photoAfter}
                         alt="Photo APRÈS"
@@ -396,7 +481,7 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
 
           {/* Read-only open record (when canTreat is false) */}
           {isOpen && !canTreat && record.photoBefore && (
-            <div className="relative h-56 overflow-hidden rounded-xl border border-slate-700/40 bg-slate-950">
+            <div className={`relative h-56 overflow-hidden rounded-xl border ${photoFrameCls}`}>
               <AuthImg
                 src={record.photoBefore}
                 alt="Photo AVANT"
@@ -496,7 +581,7 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
                   </div>
 
                   {record.photoBefore ? (
-                    <div className="overflow-hidden rounded-xl border border-slate-700/40">
+                    <div className={`overflow-hidden rounded-xl border ${photoFrameCls}`}>
                       <BeforeAfterSlider
                         beforeUrl={record.photoBefore}
                         afterUrl={previewUrl}
@@ -505,7 +590,13 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
                       />
                     </div>
                   ) : (
-                    <div className="relative h-60 overflow-hidden rounded-xl border border-emerald-500/40 bg-slate-950">
+                    <div
+                      className={`relative h-60 overflow-hidden rounded-xl border ${
+                        darkMode
+                          ? 'border-emerald-500/40 bg-slate-950'
+                          : 'border-emerald-300 bg-[#eef2f8]'
+                      }`}
+                    >
                       <img
                         src={previewUrl}
                         alt={isAr ? 'الصورة بعد المعالجة' : 'Aperçu photo APRÈS'}
@@ -536,7 +627,7 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
               ) : (
                 <>
                   {record.photoBefore && (
-                    <div className="relative h-48 overflow-hidden rounded-xl border border-slate-700/40 bg-slate-950">
+                    <div className={`relative h-48 overflow-hidden rounded-xl border ${photoFrameCls}`}>
                       <AuthImg
                         src={record.photoBefore}
                         alt="Photo AVANT"
@@ -675,6 +766,93 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
                 </div>
               )}
             </form>
+          )}
+
+          {/* Scoped Audit History Timeline */}
+          {canViewHistory && !isPreview && (
+            <div className={`overflow-hidden rounded-xl border ${subtleCls}`}>
+              <button
+                type="button"
+                onClick={toggleHistory}
+                aria-expanded={historyOpen}
+                className={`flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3 text-xs font-bold transition-colors ${
+                  darkMode ? 'hover:bg-white/[0.04]' : 'hover:bg-slate-100/80'
+                }`}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <History className={`h-4 w-4 ${linkCls}`} />
+                  <span>{isAr ? 'سجل الإجراءات والمتابعة' : 'Historique & journal'}</span>
+                </span>
+                {historyOpen ? (
+                  <ChevronUp className="h-4 w-4 opacity-70" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 opacity-70" />
+                )}
+              </button>
+              {historyOpen && (
+                <div className={`border-t px-4 py-3 ${borderCls}`}>
+                  {historyLoading ? (
+                    <p className={`text-xs ${mutedCls}`}>
+                      {isAr ? 'جاري تحميل السجل...' : "Chargement de l'historique..."}
+                    </p>
+                  ) : historyError ? (
+                    <p
+                      className={`text-xs font-medium ${
+                        darkMode ? 'text-rose-300' : 'text-rose-700'
+                      }`}
+                    >
+                      {historyError}
+                    </p>
+                  ) : !historyItems || historyItems.length === 0 ? (
+                    <p className={`text-xs ${mutedCls}`}>
+                      {isAr
+                        ? 'لا توجد أحداث مسجلة بعد لهذا التبليغ.'
+                        : 'Aucun événement enregistré pour ce signalement.'}
+                    </p>
+                  ) : (
+                    <ol className="relative space-y-3 border-s border-slate-300/70 ps-4 dark:border-slate-700">
+                      {historyItems.map((entry) => (
+                        <li key={entry.id} className="relative text-xs">
+                          <span
+                            className={`absolute -start-[21px] top-1 h-2.5 w-2.5 rounded-full border-2 ${
+                              darkMode
+                                ? 'border-[#0f2036] bg-sky-400'
+                                : 'border-slate-50 bg-[#0b3a8f]'
+                            }`}
+                          />
+                          <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <span className="font-bold">
+                              {formatEventLabel(entry.eventType, isAr)}
+                            </span>
+                            <span className={`font-mono text-[10.5px] tabular-nums ${mutedCls}`}>
+                              {new Date(entry.createdAt).toLocaleString(
+                                isAr ? 'ar-DZ' : 'fr-FR'
+                              )}
+                            </span>
+                          </div>
+                          {(entry.fromStatus || entry.toStatus) && (
+                            <p className={`mt-0.5 text-[11px] font-medium ${linkCls}`}>
+                              {entry.fromStatus ? formatStatusName(entry.fromStatus, isAr) : '—'}
+                              {' → '}
+                              {entry.toStatus ? formatStatusName(entry.toStatus, isAr) : '—'}
+                            </p>
+                          )}
+                          <p className={`mt-0.5 text-[11px] ${mutedCls}`}>
+                            {entry.actorName}
+                            {entry.actorRole ? ` · ${entry.actorRole}` : ''}
+                          </p>
+                          {entry.note && (
+                            <p className="mt-1 rounded-lg bg-slate-200/50 px-2.5 py-1.5 text-[11.5px] leading-relaxed dark:bg-slate-800/70">
+                              {entry.note}
+                            </p>
+                          )}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+              )}
+            </div>
           )}
         </div>
 

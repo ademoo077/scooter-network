@@ -13,6 +13,7 @@ import {
   isAnomalyVisibleToCa,
   isValidCirconscriptionId,
   loadAvantPhotoAnomalyIds,
+  resolveEffectiveCaPermissions,
 } from '../caScope';
 import {
   asyncHandler,
@@ -30,18 +31,30 @@ import type {
 
 const globalPermissionsPatchSchema = z.object({
   canTreat: z.boolean().optional(),
+  canRegistry: z.boolean().optional(),
   canExport: z.boolean().optional(),
+  canBulkExport: z.boolean().optional(),
+  canPrintPdf: z.boolean().optional(),
   canSynthesis: z.boolean().optional(),
+  canAiSynthesis: z.boolean().optional(),
+  canCustomizeSynthesis: z.boolean().optional(),
   canSocialPages: z.boolean().optional(),
   canMap: z.boolean().optional(),
+  canViewHistory: z.boolean().optional(),
 });
 
 const perCaPermissionsPatchSchema = z.object({
   canTreat: z.boolean().nullable().optional(),
+  canRegistry: z.boolean().nullable().optional(),
   canExport: z.boolean().nullable().optional(),
+  canBulkExport: z.boolean().nullable().optional(),
+  canPrintPdf: z.boolean().nullable().optional(),
   canSynthesis: z.boolean().nullable().optional(),
+  canAiSynthesis: z.boolean().nullable().optional(),
+  canCustomizeSynthesis: z.boolean().nullable().optional(),
   canSocialPages: z.boolean().nullable().optional(),
   canMap: z.boolean().nullable().optional(),
+  canViewHistory: z.boolean().nullable().optional(),
 });
 
 interface AnomalyLiteRow {
@@ -176,14 +189,8 @@ export function createAdminCaRouter(db: QueryableDb): Router {
           );
 
           const overrides = await getCaPermissionOverrides(db, circ.id);
-          const effectivePermissions: CaPermissions = {
-            canTreat: overrides.canTreat ?? globalDefaults.canTreat,
-            canExport: overrides.canExport ?? globalDefaults.canExport,
-            canSynthesis: overrides.canSynthesis ?? globalDefaults.canSynthesis,
-            canSocialPages:
-              overrides.canSocialPages ?? globalDefaults.canSocialPages,
-            canMap: overrides.canMap ?? globalDefaults.canMap,
-          };
+          const effectivePermissions: CaPermissions =
+            resolveEffectiveCaPermissions(globalDefaults, overrides);
 
           return {
             id: circ.id,
@@ -318,14 +325,34 @@ export function createAdminCaRouter(db: QueryableDb): Router {
           parsed.data.canTreat !== undefined
             ? parsed.data.canTreat
             : currentOverrides.canTreat,
+        canRegistry:
+          parsed.data.canRegistry !== undefined
+            ? parsed.data.canRegistry
+            : currentOverrides.canRegistry,
         canExport:
           parsed.data.canExport !== undefined
             ? parsed.data.canExport
             : currentOverrides.canExport,
+        canBulkExport:
+          parsed.data.canBulkExport !== undefined
+            ? parsed.data.canBulkExport
+            : currentOverrides.canBulkExport,
+        canPrintPdf:
+          parsed.data.canPrintPdf !== undefined
+            ? parsed.data.canPrintPdf
+            : currentOverrides.canPrintPdf,
         canSynthesis:
           parsed.data.canSynthesis !== undefined
             ? parsed.data.canSynthesis
             : currentOverrides.canSynthesis,
+        canAiSynthesis:
+          parsed.data.canAiSynthesis !== undefined
+            ? parsed.data.canAiSynthesis
+            : currentOverrides.canAiSynthesis,
+        canCustomizeSynthesis:
+          parsed.data.canCustomizeSynthesis !== undefined
+            ? parsed.data.canCustomizeSynthesis
+            : currentOverrides.canCustomizeSynthesis,
         canSocialPages:
           parsed.data.canSocialPages !== undefined
             ? parsed.data.canSocialPages
@@ -334,41 +361,53 @@ export function createAdminCaRouter(db: QueryableDb): Router {
           parsed.data.canMap !== undefined
             ? parsed.data.canMap
             : currentOverrides.canMap,
+        canViewHistory:
+          parsed.data.canViewHistory !== undefined
+            ? parsed.data.canViewHistory
+            : currentOverrides.canViewHistory,
       };
 
       await db.run(
         `INSERT INTO ca_permissions (
-          circonscription_id, can_treat, can_export, can_synthesis, can_social_pages, can_map, updated_by, updated_at
+          circonscription_id, can_treat, can_registry, can_export, can_bulk_export,
+          can_print_pdf, can_synthesis, can_ai_synthesis, can_customize_synthesis,
+          can_social_pages, can_map, can_view_history, updated_by, updated_at
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now())
         ON CONFLICT (circonscription_id) DO UPDATE SET
           can_treat = EXCLUDED.can_treat,
+          can_registry = EXCLUDED.can_registry,
           can_export = EXCLUDED.can_export,
+          can_bulk_export = EXCLUDED.can_bulk_export,
+          can_print_pdf = EXCLUDED.can_print_pdf,
           can_synthesis = EXCLUDED.can_synthesis,
+          can_ai_synthesis = EXCLUDED.can_ai_synthesis,
+          can_customize_synthesis = EXCLUDED.can_customize_synthesis,
           can_social_pages = EXCLUDED.can_social_pages,
           can_map = EXCLUDED.can_map,
+          can_view_history = EXCLUDED.can_view_history,
           updated_by = EXCLUDED.updated_by,
           updated_at = now()`,
         [
           circId,
           nextOverrides.canTreat ?? null,
+          nextOverrides.canRegistry ?? null,
           nextOverrides.canExport ?? null,
+          nextOverrides.canBulkExport ?? null,
+          nextOverrides.canPrintPdf ?? null,
           nextOverrides.canSynthesis ?? null,
+          nextOverrides.canAiSynthesis ?? null,
+          nextOverrides.canCustomizeSynthesis ?? null,
           nextOverrides.canSocialPages ?? null,
           nextOverrides.canMap ?? null,
+          nextOverrides.canViewHistory ?? null,
           req.authUser!.id,
         ]
       );
 
       const globalDefaults = await getCaDefaultPermissions(db);
-      const effectivePermissions: CaPermissions = {
-        canTreat: nextOverrides.canTreat ?? globalDefaults.canTreat,
-        canExport: nextOverrides.canExport ?? globalDefaults.canExport,
-        canSynthesis: nextOverrides.canSynthesis ?? globalDefaults.canSynthesis,
-        canSocialPages:
-          nextOverrides.canSocialPages ?? globalDefaults.canSocialPages,
-        canMap: nextOverrides.canMap ?? globalDefaults.canMap,
-      };
+      const effectivePermissions: CaPermissions =
+        resolveEffectiveCaPermissions(globalDefaults, nextOverrides);
 
       await writeAuditLog(db, {
         userId: req.authUser!.id,

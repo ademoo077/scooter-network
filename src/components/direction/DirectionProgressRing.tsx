@@ -30,24 +30,26 @@ export const DirectionProgressRing: React.FC<DirectionProgressRingProps> = React
     const dashOffset = circumference - (clamped / 100) * circumference;
 
     const strokeColor =
-      clamped >= 75
-        ? highContrastDark
-          ? '#34d399'
-          : '#059669'
-        : clamped >= 45
+      clamped <= 0
+        ? 'transparent'
+        : clamped >= 75
           ? highContrastDark
-            ? '#fbbf24'
-            : '#d97706'
-          : highContrastDark
-            ? '#fb7185'
-            : '#dc2626';
+            ? '#34d399'
+            : '#059669'
+          : clamped >= 45
+            ? highContrastDark
+              ? '#fbbf24'
+              : '#d97706'
+            : highContrastDark
+              ? '#fb7185'
+              : '#dc2626';
 
     const trackColor = highContrastDark
       ? 'rgba(255, 255, 255, 0.16)'
-      : 'rgba(11, 58, 143, 0.12)';
+      : 'rgba(11, 58, 143, 0.11)';
     const tickColor = highContrastDark
-      ? 'rgba(255, 255, 255, 0.24)'
-      : 'rgba(11, 58, 143, 0.18)';
+      ? 'rgba(255, 255, 255, 0.22)'
+      : 'rgba(11, 58, 143, 0.15)';
 
     return (
       <div
@@ -69,8 +71,8 @@ export const DirectionProgressRing: React.FC<DirectionProgressRingProps> = React
             r={innerRadius}
             fill="none"
             stroke={tickColor}
-            strokeWidth={1.5}
-            strokeDasharray="1.5 7.5"
+            strokeWidth={1.25}
+            strokeDasharray="1.5 6.5"
           />
           <circle
             cx={size / 2}
@@ -80,31 +82,37 @@ export const DirectionProgressRing: React.FC<DirectionProgressRingProps> = React
             stroke={trackColor}
             strokeWidth={strokeWidth}
           />
-          <circle
-            cx={size / 2}
-            cy={size / 2}
-            r={radius}
-            fill="none"
-            stroke={strokeColor}
-            strokeWidth={strokeWidth}
-            strokeLinecap="round"
-            strokeDasharray={circumference}
-            strokeDashoffset={dashOffset}
-            className="transition-[stroke-dashoffset] duration-300 ease-out motion-reduce:transition-none"
-          />
+          {clamped > 0 && (
+            <circle
+              cx={size / 2}
+              cy={size / 2}
+              r={radius}
+              fill="none"
+              stroke={strokeColor}
+              strokeWidth={strokeWidth}
+              strokeLinecap="round"
+              strokeDasharray={circumference}
+              strokeDashoffset={dashOffset}
+              className="transition-[stroke-dashoffset] duration-500 ease-out motion-reduce:transition-none"
+            />
+          )}
         </svg>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
           <span
-            className={`text-3xl font-bold tracking-tight tabular-nums leading-none ${
-              highContrastDark ? 'text-white' : 'text-slate-950'
+            className={`font-display text-[1.65rem] font-extrabold tracking-tight tabular-nums leading-none ${
+              highContrastDark
+                ? 'text-white'
+                : clamped <= 0
+                  ? 'text-[#0b1b33]'
+                  : 'text-slate-950'
             }`}
           >
             {Math.round(clamped)}%
           </span>
           {sublabel ? (
             <span
-              className={`mt-1 text-[11px] font-medium ${
-                highContrastDark ? 'text-slate-200/90' : 'text-slate-600'
+              className={`mt-1 text-[10.5px] font-semibold tracking-wide ${
+                highContrastDark ? 'text-slate-300' : 'text-[#5b6b82]'
               }`}
             >
               {sublabel}

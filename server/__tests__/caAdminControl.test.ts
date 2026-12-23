@@ -215,4 +215,48 @@ describe('Phase 4 — Admin 14-CA control endpoints', () => {
     const entries = act.body.entries as Array<{ action: string }>;
     expect(entries.some((e) => e.action === 'CA_PERMISSIONS_UPDATED')).toBe(true);
   });
+
+  it('supports granular tab/action permissions inheritance and per-CA overrides', async () => {
+    const patchGlobal = await request(
+      server,
+      'PATCH',
+      '/api/admin/ca/permissions',
+      {
+        token: adminToken,
+        body: {
+          canBulkExport: false,
+          canPrintPdf: false,
+          canCustomizeSynthesis: false,
+        },
+      }
+    );
+    expect(patchGlobal.status).toBe(200);
+    const g = patchGlobal.body.globalDefaults as Record<string, boolean>;
+    expect(g.canBulkExport).toBe(false);
+    expect(g.canPrintPdf).toBe(false);
+    expect(g.canCustomizeSynthesis).toBe(false);
+
+    // Override el_harrach to re-enable canPrintPdf while disabling canAiSynthesis & canViewHistory
+    const patchOne = await request(
+      server,
+      'PATCH',
+      '/api/admin/ca/el_harrach/permissions',
+      {
+        token: adminToken,
+        body: {
+          canPrintPdf: true,
+          canAiSynthesis: false,
+          canViewHistory: false,
+          canRegistry: true,
+        },
+      }
+    );
+    expect(patchOne.status).toBe(200);
+    const eff = patchOne.body.effectivePermissions as Record<string, boolean>;
+    expect(eff.canBulkExport).toBe(false); // inherited from global default
+    expect(eff.canPrintPdf).toBe(true); // overridden per CA
+    expect(eff.canAiSynthesis).toBe(false);
+    expect(eff.canViewHistory).toBe(false);
+    expect(eff.canRegistry).toBe(true);
+  });
 });

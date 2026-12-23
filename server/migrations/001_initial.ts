@@ -743,4 +743,19 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 17,
+    name: '017_granular_ca_permissions',
+    up: async (db) => {
+      await db.exec(`
+        ALTER TABLE ca_permissions
+          ADD COLUMN IF NOT EXISTS can_registry BOOLEAN NULL,
+          ADD COLUMN IF NOT EXISTS can_bulk_export BOOLEAN NULL,
+          ADD COLUMN IF NOT EXISTS can_print_pdf BOOLEAN NULL,
+          ADD COLUMN IF NOT EXISTS can_ai_synthesis BOOLEAN NULL,
+          ADD COLUMN IF NOT EXISTS can_customize_synthesis BOOLEAN NULL,
+          ADD COLUMN IF NOT EXISTS can_view_history BOOLEAN NULL;
+      `);
+    },
+  },
 ];

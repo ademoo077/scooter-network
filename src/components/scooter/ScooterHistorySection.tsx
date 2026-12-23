@@ -242,9 +242,9 @@ export const ScooterHistorySection: React.FC<ScooterHistorySectionProps> = ({
             type="button"
             aria-pressed={!mineOnly}
             onClick={() => setMineOnly(false)}
-            className={`min-h-11 shrink-0 whitespace-nowrap rounded-xl border px-3.5 text-xs font-bold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
+            className={`min-h-10 shrink-0 whitespace-nowrap rounded-full border px-4 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none cursor-pointer ${
               !mineOnly
-                ? 'border-primary bg-primary text-white'
+                ? 'scooter-chip-active shadow-xs'
                 : 'border-line bg-surface text-ink hover:bg-canvas-soft'
             }`}
           >
@@ -254,9 +254,9 @@ export const ScooterHistorySection: React.FC<ScooterHistorySectionProps> = ({
             type="button"
             aria-pressed={mineOnly}
             onClick={() => setMineOnly(true)}
-            className={`min-h-11 shrink-0 whitespace-nowrap rounded-xl border px-3.5 text-xs font-bold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
+            className={`min-h-10 shrink-0 whitespace-nowrap rounded-full border px-4 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none cursor-pointer ${
               mineOnly
-                ? 'border-primary bg-primary text-white'
+                ? 'scooter-chip-active shadow-xs'
                 : 'border-line bg-surface text-ink hover:bg-canvas-soft'
             }`}
           >

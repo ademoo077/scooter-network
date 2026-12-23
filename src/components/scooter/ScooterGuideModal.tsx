@@ -173,7 +173,7 @@ export const ScooterGuideModal: React.FC<ScooterGuideModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="flex min-h-12 w-full items-center justify-center rounded-xl bg-primary px-4 text-sm font-bold text-white hover:brightness-110 cursor-pointer"
+            className="scooter-cta-navy flex min-h-12 w-full items-center justify-center rounded-full px-4 text-sm font-extrabold cursor-pointer"
           >
             {isAr ? 'فهمت، لنبدأ' : 'Compris, fermer le guide'}
           </button>

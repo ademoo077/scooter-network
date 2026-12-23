@@ -121,15 +121,17 @@ export const CaIdentityBanner: React.FC<CaIdentityBannerProps> = ({
               }
             : undefined
         }
-        className={`group relative overflow-hidden border ${
-          darkMode ? 'border-slate-700/70 bg-[#0f2036]' : 'border-slate-200 bg-white'
+        className={`ca-card-lift group relative overflow-hidden rounded-2xl border ${
+          darkMode
+            ? 'border-slate-700/75 bg-[#0d1c30] shadow-[0_6px_22px_rgba(2,8,20,0.35)]'
+            : 'border-[#e1e7f0] bg-white shadow-[0_4px_18px_rgba(11,58,143,0.06)] hover:shadow-[0_10px_28px_rgba(11,58,143,0.12)]'
         } ${interactiveClasses} ${className}`}
       >
         <div className="relative h-44 w-full overflow-hidden">
           {bgImageLayer}
           <div className="relative z-10 flex h-full flex-col justify-between p-4">
             <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2 text-[11px] font-medium tracking-wider text-slate-200/90 uppercase">
+              <div className="flex items-center gap-2 text-[11px] font-semibold tracking-wider text-slate-200/90 uppercase">
                 <WilayaLogo size="xs" />
                 <span>Wilaya d&apos;Alger</span>
               </div>
@@ -150,10 +152,10 @@ export const CaIdentityBanner: React.FC<CaIdentityBannerProps> = ({
         </div>
         {footer && (
           <div
-            className={`border-t px-4 py-3 ${
+            className={`border-t px-4 py-3.5 ${
               darkMode
                 ? 'border-slate-700/70 bg-[#0b192b] text-slate-200'
-                : 'border-slate-200 bg-white text-slate-800'
+                : 'border-[#eef3fa] bg-white text-[#0a192f]'
             }`}
           >
             {footer}
@@ -215,45 +217,55 @@ export const CaIdentityBanner: React.FC<CaIdentityBannerProps> = ({
   }
 
   // Hero variant — monumental architectural bilingual centerpiece
+  // The unified executive cockpit floats cleanly across its bottom edge in CaDashboardView.
   return (
     <section
       className={`relative overflow-hidden border-b ${
-        darkMode ? 'border-slate-800/90' : 'border-slate-300/80'
+        darkMode ? 'border-slate-800/80' : 'border-[#0b1b33]/15'
       } ${className}`}
     >
       {bgImageLayer}
-      <div className="relative z-10 mx-auto max-w-[1440px] px-4 py-8 sm:px-6 sm:py-11 lg:px-8 lg:py-12">
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+      {/* Subtle bottom vignette to anchor the overlapping executive cockpit */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#061121]/70 via-[#061121]/25 to-transparent"
+      />
+      <div className="relative z-10 mx-auto max-w-[1440px] px-4 pt-7 pb-20 sm:px-6 sm:pt-10 sm:pb-24 lg:px-8 lg:pt-12 lg:pb-28">
+        <div className="flex flex-col gap-4 sm:gap-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-3xl">
-            <div className="flex items-center gap-2.5 text-[11px] font-semibold tracking-[0.18em] text-slate-200/90 uppercase">
-              <WilayaLogo size="sm" />
-              <span>
+            <div className="flex items-center gap-2.5 text-[10.5px] font-semibold tracking-[0.16em] text-slate-200/90 uppercase sm:text-[11px]">
+              <WilayaLogo size="xs" className="sm:hidden" />
+              <WilayaLogo size="sm" className="hidden sm:inline-flex" />
+              <span className="truncate">
                 {lang === 'ar'
                   ? 'ولاية الجزائر · متابعة البيئة والشبكات'
                   : "Wilaya d'Alger · Suivi Environnement & Réseaux"}
               </span>
             </div>
 
-            <div className="mt-5">
+            <div className="mt-4 sm:mt-5">
               <h1
                 dir="rtl"
-                className="font-['Cairo','IBM_Plex_Sans_Arabic',sans-serif] text-[clamp(2.35rem,5.4vw,4.35rem)] font-extrabold leading-[1.1] tracking-tight text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.65)]"
+                className="font-['Cairo','IBM_Plex_Sans_Arabic',sans-serif] text-[clamp(2rem,5vw,3.9rem)] font-extrabold leading-[1.42] tracking-normal text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.62)] pb-1"
               >
                 {arabicTitle}
               </h1>
-              <div
-                aria-hidden="true"
-                className="my-3 h-px w-24 opacity-85"
-                style={{ backgroundColor: photo.accentHex }}
-              />
-              <p className="text-[clamp(1.05rem,1.9vw,1.45rem)] font-semibold tracking-[-0.01em] text-slate-100/95">
-                {frenchTitle}
-              </p>
+
+              <div className="mt-2.5 flex items-center gap-3 sm:mt-3">
+                <span
+                  aria-hidden="true"
+                  className="h-[2.5px] w-10 shrink-0 rounded-full opacity-95 sm:w-12"
+                  style={{ backgroundColor: photo.accentHex }}
+                />
+                <p className="font-display text-[clamp(1rem,1.8vw,1.35rem)] font-semibold tracking-[-0.015em] text-slate-100/95">
+                  {frenchTitle}
+                </p>
+              </div>
             </div>
 
-            <p className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-medium text-slate-200/85">
-              <span className="inline-flex items-center gap-1">
-                <MapPin className="h-3.5 w-3.5 opacity-80" />
+            <p className="mt-3.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] font-medium text-slate-200/85 sm:mt-4 sm:text-[12.5px]">
+              <MapPin className="h-3.5 w-3.5 shrink-0 text-sky-300/90" />
+              <span>
                 {def.communeDetails
                   .map((c) => (lang === 'ar' ? c.nameAr : c.nameFr))
                   .join(' · ')}
@@ -263,51 +275,6 @@ export const CaIdentityBanner: React.FC<CaIdentityBannerProps> = ({
 
           {actions && <div className="shrink-0">{actions}</div>}
         </div>
-
-        {stats && (
-          <div className="mt-8 grid grid-cols-2 border border-white/15 bg-[#07111f]/75 backdrop-blur-sm sm:grid-cols-5">
-            <div className="border-b border-e border-white/10 px-4 py-3.5 sm:border-b-0">
-              <p className="text-[11px] font-medium tracking-wider text-slate-300/85 uppercase">
-                {lang === 'ar' ? 'الإجمالي' : 'Signalements'}
-              </p>
-              <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-white">
-                {stats.total}
-              </p>
-            </div>
-            <div className="border-b border-white/10 px-4 py-3.5 sm:border-b-0 sm:border-e">
-              <p className="text-[11px] font-medium tracking-wider text-red-300/90 uppercase">
-                {lang === 'ar' ? 'غير معالج' : 'Non traités'}
-              </p>
-              <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-red-300">
-                {stats.untreated}
-              </p>
-            </div>
-            <div className="border-e border-white/10 px-4 py-3.5">
-              <p className="text-[11px] font-medium tracking-wider text-sky-300/90 uppercase">
-                {lang === 'ar' ? 'قيد المعالجة' : 'En cours'}
-              </p>
-              <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-sky-300">
-                {stats.inProgress}
-              </p>
-            </div>
-            <div className="border-white/10 px-4 py-3.5 sm:border-e">
-              <p className="text-[11px] font-medium tracking-wider text-emerald-300/90 uppercase">
-                {lang === 'ar' ? 'تمت المعالجة' : 'Traités'}
-              </p>
-              <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-emerald-300">
-                {stats.treated}
-              </p>
-            </div>
-            <div className="col-span-2 border-t border-white/10 px-4 py-3.5 sm:col-span-1 sm:border-t-0">
-              <p className="text-[11px] font-medium tracking-wider text-slate-300/85 uppercase">
-                {lang === 'ar' ? 'نسبة المعالجة' : 'Taux traité'}
-              </p>
-              <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-white">
-                {Math.round(stats.rate)}%
-              </p>
-            </div>
-          </div>
-        )}
       </div>
     </section>
   );
