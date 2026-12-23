@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   ArrowRight,
@@ -8,19 +9,21 @@ import {
   Eye,
   Filter,
   Layers,
+  LayoutGrid,
   RotateCcw,
   Search,
   SlidersHorizontal,
+  Table2,
   X,
 } from 'lucide-react';
-import { CIRCONSCRIPTIONS, EPICS } from '../../data/anomaliesData';
+import { ANOMALY_TYPES, CIRCONSCRIPTIONS, EPICS } from '../../data/anomaliesData';
 import { ANOMALY_DOMAINS, ANOMALY_GROUPS } from '../../data/anomalyTaxonomy';
 import type {
   AnomalyRecord,
   AnomalyStatus,
   CirconscriptionId,
 } from '../../types/anomaly';
-import { parseFrDateToIso } from '../../utils/aggregateReport';
+import { parseFrDateToIso, resolveRecordDomainMeta } from '../../utils/aggregateReport';
 import { AuthImg } from '../ui';
 
 interface CaDashboardViewProps {
@@ -40,7 +43,8 @@ interface DrilldownState {
 }
 
 type PeriodPreset = 'all' | '7d' | '30d' | 'custom';
-type DomainSortMode = 'volume' | 'ordre' | 'rate';
+type DomainSortMode = 'volume' | 'untreated' | 'ordre' | 'rate';
+type DomainViewMode = 'grid' | 'table';
 type CrossMode = 'epic' | 'group';
 
 function getTileTone(total: number, rate: number, darkMode: boolean): string {
@@ -103,19 +107,27 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
   const [showAllEpics, setShowAllEpics] = useState(true);
   const [selectedGroupOrdre, setSelectedGroupOrdre] = useState<number | 'all'>('all');
   const [domainSearch, setDomainSearch] = useState('');
-  const [domainOnlyActive, setDomainOnlyActive] = useState(false);
+  const [domainOnlyActive, setDomainOnlyActive] = useState(true);
   const [domainSort, setDomainSort] = useState<DomainSortMode>('volume');
+  const [domainViewMode, setDomainViewMode] = useState<DomainViewMode>('grid');
   const [crossMode, setCrossMode] = useState<CrossMode>('epic');
 
   const [drilldown, setDrilldown] = useState<DrilldownState | null>(null);
+  const [drawerStatusTab, setDrawerStatusTab] = useState<'all' | AnomalyStatus>('all');
 
   useEffect(() => {
     if (!drilldown) return;
+    setDrawerStatusTab('all');
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setDrilldown(null);
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
   }, [drilldown]);
 
   const caDef = useMemo(
@@ -277,34 +289,44 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
     [epicRows]
   );
 
-  // 3. Official 70 Anomalie / Domaine stats (from ANOMALY_DOMAINS)
+  // 3. Official 70 Anomalie / Domaine stats (uses resolveRecordDomainMeta so no record is dropped)
   const allDomainStats = useMemo(() => {
     const byOrdre = new Map<number, AnomalyRecord[]>();
     for (const a of filteredAnomalies) {
-      if (typeof a.domaineOrdre === 'number') {
-        const arr = byOrdre.get(a.domaineOrdre) ?? [];
-        arr.push(a);
-        byOrdre.set(a.domaineOrdre, arr);
-      }
+      const ordre =
+        typeof a.domaineOrdre === 'number'
+          ? a.domaineOrdre
+          : resolveRecordDomainMeta(a).ordre;
+      const arr = byOrdre.get(ordre) ?? [];
+      arr.push(a);
+      byOrdre.set(ordre, arr);
     }
     const groupByOrdre = new Map(ANOMALY_GROUPS.map((g) => [g.ordre, g]));
+    const typeById = new Map(ANOMALY_TYPES.map((t) => [t.id, t]));
     return ANOMALY_DOMAINS.map((d) => {
       const items = byOrdre.get(d.ordre) ?? [];
       const total = items.length;
       const treated = items.filter((a) => a.status === 'treated').length;
+      const inProgress = items.filter((a) => a.status === 'in_progress').length;
       const untreated = items.filter((a) => a.status === 'untreated').length;
+      const openCount = untreated + inProgress;
       const group = groupByOrdre.get(d.groupeOrdre);
+      const macroMeta = typeById.get(d.macroType);
       return {
         ordre: d.ordre,
         groupeOrdre: d.groupeOrdre,
         groupLabelFr: group?.labelFr ?? `Groupe ${d.groupeOrdre}`,
         groupLabelAr: group?.labelAr ?? `مجموعة ${d.groupeOrdre}`,
         domaineAr: d.domaineAr,
+        macroLabelFr: macroMeta?.labelFr ?? '',
+        macroLabelAr: macroMeta?.labelAr ?? '',
         suggestedEpic: d.suggestedEpic,
         subTypesCount: d.types.length,
         total,
         treated,
+        inProgress,
         untreated,
+        openCount,
         rate: total > 0 ? (treated / total) * 100 : 0,
         items,
       };
@@ -312,18 +334,22 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
   }, [filteredAnomalies]);
 
   const groupCounts = useMemo(() => {
-    const map = new Map<number, { domains: number; anomalies: number }>();
+    const map = new Map<number, { domains: number; activeDomains: number; anomalies: number }>();
     for (const g of ANOMALY_GROUPS) {
-      map.set(g.ordre, { domains: 0, anomalies: 0 });
+      map.set(g.ordre, { domains: 0, activeDomains: 0, anomalies: 0 });
     }
     for (const d of allDomainStats) {
-      const cur = map.get(d.groupeOrdre) ?? { domains: 0, anomalies: 0 };
+      const cur = map.get(d.groupeOrdre) ?? { domains: 0, activeDomains: 0, anomalies: 0 };
       cur.domains += 1;
+      if (d.total > 0) cur.activeDomains += 1;
       cur.anomalies += d.total;
       map.set(d.groupeOrdre, cur);
     }
     return map;
   }, [allDomainStats]);
+
+  const effectiveOnlyActive =
+    domainOnlyActive && allDomainStats.some((d) => d.total > 0);
 
   const visibleDomains = useMemo(() => {
     const q = domainSearch.trim().toLowerCase();
@@ -331,9 +357,9 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
       if (selectedGroupOrdre !== 'all' && d.groupeOrdre !== selectedGroupOrdre) {
         return false;
       }
-      if (domainOnlyActive && d.total === 0) return false;
+      if (effectiveOnlyActive && d.total === 0) return false;
       if (q) {
-        const hay = `${d.ordre} ${d.domaineAr} ${d.groupLabelFr} ${d.groupLabelAr} ${d.suggestedEpic}`.toLowerCase();
+        const hay = `${d.ordre} ${d.domaineAr} ${d.macroLabelFr} ${d.groupLabelFr} ${d.groupLabelAr} ${d.suggestedEpic}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -341,16 +367,33 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
     if (domainSort === 'ordre') {
       return [...list].sort((a, b) => a.ordre - b.ordre);
     }
+    if (domainSort === 'untreated') {
+      return [...list].sort((a, b) => b.openCount - a.openCount || b.total - a.total || a.ordre - b.ordre);
+    }
     if (domainSort === 'rate') {
       return [...list].sort((a, b) => b.rate - a.rate || b.total - a.total || a.ordre - b.ordre);
     }
-    return [...list].sort((a, b) => b.total - a.total || a.ordre - b.ordre);
-  }, [allDomainStats, selectedGroupOrdre, domainOnlyActive, domainSearch, domainSort]);
+    return [...list].sort((a, b) => b.total - a.total || b.openCount - a.openCount || a.ordre - b.ordre);
+  }, [allDomainStats, selectedGroupOrdre, effectiveOnlyActive, domainSearch, domainSort]);
 
   const maxDomainTotal = useMemo(
     () => Math.max(1, ...allDomainStats.map((d) => d.total)),
     [allDomainStats]
   );
+
+  const domainSummary = useMemo(() => {
+    let total = 0;
+    let treated = 0;
+    let inProgress = 0;
+    let untreated = 0;
+    for (const d of allDomainStats) {
+      total += d.total;
+      treated += d.treated;
+      inProgress += d.inProgress;
+      untreated += d.untreated;
+    }
+    return { total, treated, inProgress, untreated };
+  }, [allDomainStats]);
 
   // Active domains count summary
   const activeDomainsCount = useMemo(
@@ -964,13 +1007,31 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
                     : 'Statistiques par anomalie / domaine (70 domaines)'}
                 </span>
               </h2>
-              <p className={`mt-0.5 text-xs ${mutedCls}`}>
-                <span className="font-mono font-semibold tabular-nums">{activeDomainsCount}</span>
-                {' / 70 '}
-                {isAr
-                  ? 'مجالاً نشطاً في هذه التصفية · موزعة على 9 مجموعات رسمية'
-                  : 'domaines actifs dans la sélection · répartis sur 9 groupes officiels'}
-              </p>
+              <div className={`mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs ${mutedCls}`}>
+                <span>
+                  <span className={`font-mono font-bold tabular-nums ${darkMode ? 'text-slate-100' : 'text-slate-900'}`}>
+                    {activeDomainsCount}
+                  </span>
+                  {' / 70 '}
+                  {isAr ? 'مجالاً نشطاً' : 'domaines actifs'}
+                </span>
+                {domainSummary.total > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className={`font-mono font-semibold tabular-nums ${darkMode ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                      {domainSummary.treated} {isAr ? 'معالج' : 'traité(s)'}
+                    </span>
+                    {domainSummary.inProgress > 0 && (
+                      <span className={`font-mono font-semibold tabular-nums ${darkMode ? 'text-sky-400' : 'text-sky-700'}`}>
+                        {domainSummary.inProgress} {isAr ? 'قيد المعالجة' : 'en cours'}
+                      </span>
+                    )}
+                    <span className={`font-mono font-semibold tabular-nums ${darkMode ? 'text-red-400' : 'text-red-700'}`}>
+                      {domainSummary.untreated} {isAr ? 'غير معالج' : 'non traité(s)'}
+                    </span>
+                  </>
+                )}
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -980,41 +1041,98 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
                   type="text"
                   value={domainSearch}
                   onChange={(e) => setDomainSearch(e.target.value)}
-                  placeholder={isAr ? 'ابحث ضمن الـ 70 مجالاً...' : 'Rechercher parmi les 70...'}
-                  className={`min-h-8 w-48 rounded-lg border text-[11px] focus:outline-none ${inputCls} ${
-                    isAr ? 'pr-8 pl-2.5' : 'pr-2.5 pl-8'
+                  placeholder={isAr ? 'بحث (رمز، اسم، هيئة...)' : 'Rechercher (code, nom, EPIC)...'}
+                  className={`min-h-8 w-52 rounded-lg border text-[11.5px] focus:outline-none ${inputCls} ${
+                    isAr ? 'pr-8 pl-7' : 'pr-7 pl-8'
                   }`}
                 />
+                {domainSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setDomainSearch('')}
+                    aria-label={isAr ? 'مسح' : 'Effacer'}
+                    className={`absolute top-1/2 -translate-y-1/2 cursor-pointer ${mutedCls} hover:opacity-100 ${isAr ? 'left-2' : 'right-2'}`}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
+
               <select
                 value={domainSort}
                 onChange={(e) => setDomainSort(e.target.value as DomainSortMode)}
                 aria-label="Tri des domaines"
-                className={`min-h-8 cursor-pointer rounded-lg border px-2 text-[11px] font-semibold focus:outline-none ${inputCls}`}
+                className={`min-h-8 cursor-pointer rounded-lg border px-2.5 text-[11.5px] font-semibold focus:outline-none ${inputCls}`}
               >
                 <option value="volume">{isAr ? 'ترتيب: العدد' : 'Tri : Volume'}</option>
+                <option value="untreated">{isAr ? 'ترتيب: المتبقية' : 'Tri : Non traités'}</option>
+                <option value="rate">{isAr ? 'ترتيب: نسبة المعالجة' : 'Tri : Taux %'}</option>
                 <option value="ordre">{isAr ? 'ترتيب: الرمز 1–70' : 'Tri : Code 1–70'}</option>
-                <option value="rate">{isAr ? 'ترتيب: النسبة' : 'Tri : Taux %'}</option>
               </select>
-              <button
-                type="button"
-                onClick={() => setDomainOnlyActive((v) => !v)}
-                className={`min-h-8 cursor-pointer rounded-lg border px-2.5 text-[11px] font-semibold transition ${
-                  domainOnlyActive
-                    ? darkMode
-                      ? 'border-sky-400 bg-sky-500/20 text-white'
-                      : 'border-[#0b3a8f] bg-[#0b3a8f] text-white'
-                    : subSurfaceCls
-                }`}
-              >
-                {domainOnlyActive
-                  ? isAr
-                    ? 'عرض الكل (70)'
-                    : 'Voir les 70'
-                  : isAr
-                    ? 'النشطة فقط'
-                    : 'Actifs uniquement'}
-              </button>
+
+              {/* Active / All 70 segmented toggle */}
+              <div className={`inline-flex overflow-hidden rounded-lg border p-0.5 ${subSurfaceCls}`}>
+                <button
+                  type="button"
+                  onClick={() => setDomainOnlyActive(true)}
+                  className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                    domainOnlyActive
+                      ? darkMode
+                        ? 'bg-sky-600 text-white'
+                        : 'bg-[#0b3a8f] text-white'
+                      : `${mutedCls} hover:opacity-100`
+                  }`}
+                >
+                  {isAr ? `النشطة (${activeDomainsCount})` : `Actifs (${activeDomainsCount})`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDomainOnlyActive(false)}
+                  className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                    !domainOnlyActive
+                      ? darkMode
+                        ? 'bg-sky-600 text-white'
+                        : 'bg-[#0b3a8f] text-white'
+                      : `${mutedCls} hover:opacity-100`
+                  }`}
+                >
+                  {isAr ? 'الكل (70)' : 'Tous (70)'}
+                </button>
+              </div>
+
+              {/* Grid / Table switcher */}
+              <div className={`inline-flex overflow-hidden rounded-lg border p-0.5 ${subSurfaceCls}`}>
+                <button
+                  type="button"
+                  onClick={() => setDomainViewMode('grid')}
+                  title={isAr ? 'عرض شبكة' : 'Vue grille'}
+                  aria-label={isAr ? 'عرض شبكة' : 'Vue grille'}
+                  className={`cursor-pointer rounded-md p-1.5 transition ${
+                    domainViewMode === 'grid'
+                      ? darkMode
+                        ? 'bg-sky-600 text-white'
+                        : 'bg-[#0b3a8f] text-white'
+                      : `${mutedCls} hover:opacity-100`
+                  }`}
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDomainViewMode('table')}
+                  title={isAr ? 'عرض جدول' : 'Vue tableau'}
+                  aria-label={isAr ? 'عرض جدول' : 'Vue tableau'}
+                  className={`cursor-pointer rounded-md p-1.5 transition ${
+                    domainViewMode === 'table'
+                      ? darkMode
+                        ? 'bg-sky-600 text-white'
+                        : 'bg-[#0b3a8f] text-white'
+                      : `${mutedCls} hover:opacity-100`
+                  }`}
+                >
+                  <Table2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1031,11 +1149,19 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
                   : subSurfaceCls
               }`}
             >
-              {isAr ? 'كل المجموعات · 70' : 'Tous · 70'}
+              {isAr ? 'كل المجموعات' : 'Tous les groupes'}
+              <span className="ms-1.5 font-mono text-[10px] tabular-nums opacity-80">
+                {domainSummary.total}
+              </span>
             </button>
             {ANOMALY_GROUPS.map((g) => {
-              const info = groupCounts.get(g.ordre) ?? { domains: 0, anomalies: 0 };
+              const info = groupCounts.get(g.ordre) ?? {
+                domains: 0,
+                activeDomains: 0,
+                anomalies: 0,
+              };
               const active = selectedGroupOrdre === g.ordre;
+              const hasData = info.anomalies > 0;
               return (
                 <button
                   key={g.ordre}
@@ -1048,14 +1174,26 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
                       ? darkMode
                         ? 'border-sky-400 bg-sky-500/20 text-white'
                         : 'border-[#0b3a8f] bg-[#0b3a8f] text-white'
-                      : `${subSurfaceCls} hover:border-sky-400/50`
+                      : hasData
+                        ? `${subSurfaceCls} hover:border-sky-400/60`
+                        : `${subSurfaceCls} opacity-65 hover:opacity-100`
                   }`}
                 >
                   <span>
                     {g.ordre}. {isAr ? g.labelAr : g.labelFr}
                   </span>
-                  <span className="font-mono text-[10px] tabular-nums opacity-75">
-                    {info.anomalies > 0 ? `${info.anomalies} · ` : ''}({info.domains})
+                  <span
+                    className={`rounded px-1 font-mono text-[10px] tabular-nums ${
+                      active
+                        ? 'bg-white/20 text-white'
+                        : hasData
+                          ? darkMode
+                            ? 'bg-sky-500/20 text-sky-300'
+                            : 'bg-[#0b3a8f]/10 text-[#0b3a8f]'
+                          : 'opacity-70'
+                    }`}
+                  >
+                    {hasData ? info.anomalies : info.domains}
                   </span>
                 </button>
               );
@@ -1063,19 +1201,150 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
           </div>
         </div>
 
-        {/* 70-Domain Grid */}
-        <div className="max-h-[540px] overflow-y-auto p-4 sm:p-5">
+        {/* Domains Content: Grid OR Analytical Table */}
+        <div className="max-h-[560px] overflow-y-auto p-4 sm:p-5">
           {visibleDomains.length === 0 ? (
-            <p className={`py-12 text-center text-xs ${mutedCls}`}>
-              {isAr
-                ? 'لا توجد مجالات مطابقة لهذا البحث.'
-                : 'Aucun domaine ne correspond à ce filtre.'}
-            </p>
+            <div className="py-12 text-center">
+              <p className={`text-sm font-medium ${mutedCls}`}>
+                {isAr
+                  ? 'لا توجد مجالات مطابقة لهذا البحث.'
+                  : 'Aucun domaine ne correspond à ce filtre.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setDomainSearch('');
+                  setSelectedGroupOrdre('all');
+                  setDomainOnlyActive(false);
+                }}
+                className={`mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${subSurfaceCls} hover:border-sky-400/60`}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                {isAr ? 'عرض الـ 70 مجالاً' : 'Afficher les 70 domaines'}
+              </button>
+            </div>
+          ) : domainViewMode === 'table' ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[660px] border-collapse text-xs">
+                <thead>
+                  <tr className={`border-b text-[10.5px] font-bold uppercase tracking-wide ${dividerCls} ${mutedCls}`}>
+                    <th className="px-3 py-2.5 text-start">#</th>
+                    <th className="px-3 py-2.5 text-start">{isAr ? 'المجال' : 'Domaine / Catégorie'}</th>
+                    <th className="px-3 py-2.5 text-start">{isAr ? 'المجموعة' : 'Groupe'}</th>
+                    <th className="px-3 py-2.5 text-start">EPIC</th>
+                    <th className="px-3 py-2.5 text-end font-mono">{isAr ? 'المجموع' : 'Total'}</th>
+                    <th className="px-3 py-2.5 text-end font-mono">{isAr ? 'معالج' : 'Traités'}</th>
+                    <th className="px-3 py-2.5 text-end font-mono">{isAr ? 'المتبقي' : 'Reste'}</th>
+                    <th className="w-40 px-3 py-2.5 text-start">{isAr ? 'التقدم' : 'Avancement'}</th>
+                  </tr>
+                </thead>
+                <tbody className={`divide-y ${darkMode ? 'divide-slate-800/80' : 'divide-slate-100'}`}>
+                  {visibleDomains.map((d) => {
+                    const trW = d.total > 0 ? (d.treated / d.total) * 100 : 0;
+                    const ipW = d.total > 0 ? (d.inProgress / d.total) * 100 : 0;
+                    const unW = d.total > 0 ? (d.untreated / d.total) * 100 : 0;
+                    return (
+                      <tr
+                        key={d.ordre}
+                        onClick={() =>
+                          d.total > 0
+                            ? openDrilldown(`#${d.ordre} · ${d.domaineAr}`, d.items)
+                            : setDomainFilter((prev) =>
+                                prev === String(d.ordre) ? '' : String(d.ordre)
+                              )
+                        }
+                        className={`cursor-pointer transition-colors ${hoverRowCls} ${
+                          d.total === 0 ? 'opacity-60 hover:opacity-100' : ''
+                        }`}
+                      >
+                        <td className={`px-3 py-2.5 font-mono text-[11px] font-bold tabular-nums ${mutedCls}`}>
+                          {String(d.ordre).padStart(2, '0')}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <p dir="rtl" className="font-arabic text-[13px] font-bold leading-snug text-start">
+                            {d.domaineAr}
+                          </p>
+                          {!isAr && d.macroLabelFr && (
+                            <p className={`text-[11px] ${mutedCls}`}>{d.macroLabelFr}</p>
+                          )}
+                        </td>
+                        <td className={`px-3 py-2.5 ${mutedCls}`}>
+                          {isAr ? d.groupLabelAr : d.groupLabelFr}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-[11px] font-semibold">
+                          {d.suggestedEpic}
+                        </td>
+                        <td className="px-3 py-2.5 text-end font-mono text-sm font-extrabold tabular-nums">
+                          {d.total}
+                        </td>
+                        <td
+                          className={`px-3 py-2.5 text-end font-mono font-semibold tabular-nums ${
+                            d.treated > 0
+                              ? darkMode
+                                ? 'text-emerald-400'
+                                : 'text-emerald-700'
+                              : mutedCls
+                          }`}
+                        >
+                          {d.treated}
+                        </td>
+                        <td
+                          className={`px-3 py-2.5 text-end font-mono font-semibold tabular-nums ${
+                            d.openCount > 0
+                              ? darkMode
+                                ? 'text-red-400'
+                                : 'text-red-700'
+                              : mutedCls
+                          }`}
+                        >
+                          {d.openCount}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="flex items-center gap-2">
+                            <div
+                              className={`flex h-2 flex-1 overflow-hidden rounded-full ${
+                                darkMode ? 'bg-slate-800' : 'bg-slate-200'
+                              }`}
+                            >
+                              {trW > 0 && (
+                                <div
+                                  className="h-full bg-emerald-500"
+                                  style={{ width: `${trW}%` }}
+                                />
+                              )}
+                              {ipW > 0 && (
+                                <div
+                                  className="h-full bg-sky-500"
+                                  style={{ width: `${ipW}%` }}
+                                />
+                              )}
+                              {unW > 0 && (
+                                <div
+                                  className="h-full bg-red-500"
+                                  style={{ width: `${unW}%` }}
+                                />
+                              )}
+                            </div>
+                            <span className="w-9 text-end font-mono text-[11px] font-bold tabular-nums">
+                              {d.total > 0 ? `${Math.round(d.rate)}%` : '—'}
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           ) : (
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {visibleDomains.map((d) => {
                 const isSelected = domainFilter === String(d.ordre);
-                const pct = d.total > 0 ? Math.max(5, (d.total / maxDomainTotal) * 100) : 0;
+                const trW = d.total > 0 ? (d.treated / d.total) * 100 : 0;
+                const ipW = d.total > 0 ? (d.inProgress / d.total) * 100 : 0;
+                const unW = d.total > 0 ? (d.untreated / d.total) * 100 : 0;
+                const volumePct = d.total > 0 ? (d.total / maxDomainTotal) * 100 : 0;
+
                 return (
                   <button
                     key={d.ordre}
@@ -1087,61 +1356,170 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
                             prev === String(d.ordre) ? '' : String(d.ordre)
                           )
                     }
-                    className={`ca-card-lift flex cursor-pointer flex-col justify-between rounded-xl border p-3 text-start transition ${
+                    className={`ca-card-lift flex h-full cursor-pointer flex-col justify-between rounded-xl border p-4 text-start transition ${
                       isSelected
                         ? 'border-sky-400 bg-sky-500/10 ring-1 ring-sky-400/50'
                         : d.total > 0
                           ? darkMode
-                            ? 'border-sky-500/35 bg-[#0f233b] hover:border-sky-400/70'
-                            : 'border-sky-200 bg-sky-50/50 hover:border-sky-400'
+                            ? 'border-slate-700/90 bg-[#0f233b] hover:border-sky-400/75'
+                            : 'border-slate-200 bg-white hover:border-[#0b3a8f]/60'
                           : darkMode
-                            ? 'border-slate-800/80 bg-[#081322]/90 hover:border-slate-700'
-                            : 'border-slate-200/90 bg-slate-50/70 hover:border-slate-300'
+                            ? 'border-slate-800/80 bg-[#081322]/75 opacity-75 hover:border-slate-700 hover:opacity-100'
+                            : 'border-slate-200/80 bg-slate-50/75 opacity-75 hover:border-slate-300 hover:opacity-100'
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 text-[10px] font-medium opacity-75">
-                          <span className="font-mono font-bold tabular-nums">#{d.ordre}</span>
+                    {/* Top row: Code / EPIC / Group + Big Count */}
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className={`flex flex-wrap items-center gap-1.5 text-[10.5px] font-semibold ${mutedCls}`}>
+                          <span className="font-mono font-bold tabular-nums">
+                            #{String(d.ordre).padStart(2, '0')}
+                          </span>
                           <span aria-hidden="true">·</span>
-                          <span className="truncate">{d.suggestedEpic}</span>
+                          <span className={darkMode ? 'text-sky-300' : 'text-[#0b3a8f]'}>
+                            {d.suggestedEpic}
+                          </span>
                           <span aria-hidden="true">·</span>
                           <span className="truncate">
-                            {isAr ? d.groupLabelAr : `G${d.groupeOrdre}`}
+                            {isAr ? d.groupLabelAr : d.groupLabelFr}
                           </span>
                         </div>
-                        <p dir="rtl" className="font-arabic mt-1 truncate text-sm font-bold leading-snug">
+                        <p
+                          dir="rtl"
+                          className="font-arabic text-[15px] font-bold leading-snug text-start"
+                        >
                           {d.domaineAr}
                         </p>
+                        {!isAr && d.macroLabelFr && (
+                          <p className={`truncate text-[11px] ${mutedCls}`}>
+                            {d.macroLabelFr}
+                          </p>
+                        )}
                       </div>
-                      <span
-                        className={`shrink-0 font-mono text-base font-extrabold tabular-nums ${
-                          d.total > 0
-                            ? darkMode
-                              ? 'text-sky-300'
-                              : 'text-[#0b3a8f]'
-                            : mutedCls
-                        }`}
-                      >
-                        {d.total}
-                      </span>
+
+                      <div className="shrink-0 text-end">
+                        <span
+                          className={`block font-mono text-2xl font-extrabold leading-none tabular-nums ${
+                            d.total > 0
+                              ? darkMode
+                                ? 'text-white'
+                                : 'text-[#0b1b33]'
+                              : mutedCls
+                          }`}
+                        >
+                          {d.total}
+                        </span>
+                        {d.total > 0 && (
+                          <span
+                            className={`mt-1 block font-mono text-[10.5px] font-bold tabular-nums ${
+                              d.rate >= 80
+                                ? darkMode
+                                  ? 'text-emerald-400'
+                                  : 'text-emerald-700'
+                                : d.rate >= 45
+                                  ? darkMode
+                                    ? 'text-amber-400'
+                                    : 'text-amber-700'
+                                  : darkMode
+                                    ? 'text-red-400'
+                                    : 'text-red-700'
+                            }`}
+                          >
+                            {Math.round(d.rate)}%
+                          </span>
+                        )}
+                      </div>
                     </div>
 
-                    <div className="mt-2.5">
-                      <div className={`h-1 w-full overflow-hidden rounded-full ${darkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
-                        <div
-                          className={`ca-bar-grow h-full rounded-full ${getRateBarColor(d.total, d.rate)}`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                      <div className={`mt-1.5 flex items-center justify-between font-mono text-[10px] tabular-nums ${mutedCls}`}>
-                        <span>
-                          {d.subTypesCount}{' '}
-                          {isAr ? 'نوع فرعي' : `sous-type${d.subTypesCount > 1 ? 's' : ''}`}
-                        </span>
-                        <span>
+                    {/* Stacked status bar & crisp footer */}
+                    <div className="mt-3.5 space-y-2">
+                      {d.total > 0 ? (
+                        <div className="space-y-1">
+                          <div
+                            className={`flex h-2 w-full overflow-hidden rounded-full ${
+                              darkMode ? 'bg-slate-800' : 'bg-slate-200'
+                            }`}
+                            title={`${d.treated} traité(s) · ${d.inProgress} en cours · ${d.untreated} non traité(s)`}
+                          >
+                            {trW > 0 && (
+                              <div
+                                className="h-full bg-emerald-500 transition-all duration-300"
+                                style={{ width: `${trW}%` }}
+                              />
+                            )}
+                            {ipW > 0 && (
+                              <div
+                                className="h-full bg-sky-500 transition-all duration-300"
+                                style={{ width: `${ipW}%` }}
+                              />
+                            )}
+                            {unW > 0 && (
+                              <div
+                                className="h-full bg-red-500 transition-all duration-300"
+                                style={{ width: `${unW}%` }}
+                              />
+                            )}
+                          </div>
+                          <div className={`h-0.5 w-full overflow-hidden rounded-full ${darkMode ? 'bg-slate-800/60' : 'bg-slate-100'}`}>
+                            <div
+                              className={darkMode ? 'h-full bg-sky-400/50' : 'h-full bg-[#0b3a8f]/40'}
+                              style={{ width: `${volumePct}%` }}
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <div className={`h-1.5 w-full rounded-full ${darkMode ? 'bg-slate-800' : 'bg-slate-200'}`} />
+                      )}
+
+                      <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium tabular-nums ${mutedCls}`}>
+                        {d.total > 0 ? (
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              className={`inline-flex items-center gap-1 font-mono ${
+                                d.treated > 0
+                                  ? darkMode
+                                    ? 'text-emerald-400'
+                                    : 'text-emerald-700'
+                                  : ''
+                              }`}
+                            >
+                              <CheckCircle2 className="h-3 w-3" />
+                              {d.treated}
+                            </span>
+                            {d.inProgress > 0 && (
+                              <span
+                                className={`inline-flex items-center gap-1 font-mono ${
+                                  darkMode ? 'text-sky-400' : 'text-sky-700'
+                                }`}
+                              >
+                                <Clock className="h-3 w-3" />
+                                {d.inProgress}
+                              </span>
+                            )}
+                            <span
+                              className={`inline-flex items-center gap-1 font-mono ${
+                                d.untreated > 0
+                                  ? darkMode
+                                    ? 'text-red-400'
+                                    : 'text-red-700'
+                                  : ''
+                              }`}
+                            >
+                              <AlertTriangle className="h-3 w-3" />
+                              {d.untreated}
+                            </span>
+                          </div>
+                        ) : (
+                          <span>
+                            {d.subTypesCount}{' '}
+                            {isAr ? 'نوع فرعي' : `sous-type${d.subTypesCount > 1 ? 's' : ''}`}
+                          </span>
+                        )}
+                        <span className="text-[10.5px] font-semibold">
                           {d.total > 0
-                            ? `${d.treated} tr. · ${d.untreated} n.tr. · ${Math.round(d.rate)}%`
+                            ? isAr
+                              ? 'عرض التفاصيل ←'
+                              : 'Voir le détail →'
                             : isAr
                               ? 'لا يوجد تبليغ'
                               : '0 signalement'}
@@ -1391,153 +1769,222 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
         )}
       </section>
 
-      {/* Smooth Slide-in Read-only Drilldown Drawer */}
-      {drilldown && (
-        <div
-          className="ca-backdrop-in fixed inset-0 z-50 flex justify-end bg-[#040a14]/70 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setDrilldown(null);
-          }}
-        >
-          <aside
+      {/* Viewport-anchored Drilldown Drawer via Portal (never clipped by ancestor transforms) */}
+      {drilldown &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
             dir={isAr ? 'rtl' : 'ltr'}
-            className={`ca-drawer-in flex h-full w-full max-w-lg flex-col border-s shadow-2xl ${
-              darkMode
-                ? 'border-slate-700 bg-[#0b1829] text-slate-100'
-                : 'border-slate-200 bg-white text-[#0b1b33]'
-            }`}
+            className="ca-backdrop-in print:hidden fixed inset-0 z-[100] flex justify-end bg-slate-950/55 backdrop-blur-[2px]"
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setDrilldown(null);
+            }}
           >
-            <div className={`flex items-start justify-between gap-3 border-b px-5 py-4 ${dividerCls}`}>
-              <div>
-                <h3 className="text-base font-bold">{drilldown.title}</h3>
-                <p className={`mt-0.5 text-xs ${mutedCls}`}>{drilldown.subtitle}</p>
+            <aside
+              className={`ca-drawer-in flex h-[100dvh] w-full max-w-lg flex-col border-s shadow-2xl ${
+                darkMode
+                  ? 'border-slate-700 bg-[#0b1829] text-slate-100'
+                  : 'border-slate-200 bg-white text-[#0b1b33]'
+              }`}
+            >
+              <div className={`flex items-start justify-between gap-3 border-b px-5 py-4 ${dividerCls}`}>
+                <div className="min-w-0">
+                  <h3 className="truncate text-base font-bold">{drilldown.title}</h3>
+                  <p className={`mt-0.5 text-xs ${mutedCls}`}>{drilldown.subtitle}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDrilldown(null)}
+                  aria-label={isAr ? 'إغلاق' : 'Fermer'}
+                  className={`shrink-0 cursor-pointer rounded-lg border p-2 transition ${
+                    darkMode
+                      ? 'border-slate-700 hover:bg-slate-800'
+                      : 'border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setDrilldown(null)}
-                aria-label={isAr ? 'إغلاق' : 'Fermer'}
-                className={`cursor-pointer rounded-lg border p-2 transition ${
-                  darkMode
-                    ? 'border-slate-700 hover:bg-slate-800'
-                    : 'border-slate-200 hover:bg-slate-100'
-                }`}
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
 
-            <div className="flex-1 overflow-y-auto p-4">
-              {drilldown.items.length === 0 ? (
-                <p className={`py-12 text-center text-sm ${mutedCls}`}>
-                  {isAr
-                    ? 'لا توجد تبليغات في هذا القسم.'
-                    : 'Aucun signalement dans cette sélection.'}
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {drilldown.items.map((rec) => {
-                    const actionable = rec.status === 'untreated' && canTreat;
-                    return (
-                      <article
-                        key={rec.id}
-                        className={`flex gap-3 rounded-xl border p-3 ${
-                          darkMode
-                            ? 'border-slate-800 bg-[#0f2036]'
-                            : 'border-slate-200 bg-slate-50'
+              {/* Inline quick status filter when multiple records are shown */}
+              {drilldown.items.length > 1 && (
+                <div className={`flex flex-wrap items-center gap-1.5 border-b px-4 py-2.5 ${dividerCls}`}>
+                  {(
+                    [
+                      {
+                        id: 'all',
+                        label: isAr ? 'الكل' : 'Tous',
+                        count: drilldown.items.length,
+                      },
+                      {
+                        id: 'untreated',
+                        label: isAr ? 'غير معالج' : 'Non traités',
+                        count: drilldown.items.filter((a) => a.status === 'untreated').length,
+                      },
+                      {
+                        id: 'in_progress',
+                        label: isAr ? 'قيد المعالجة' : 'En cours',
+                        count: drilldown.items.filter((a) => a.status === 'in_progress').length,
+                      },
+                      {
+                        id: 'treated',
+                        label: isAr ? 'معالج' : 'Traités',
+                        count: drilldown.items.filter((a) => a.status === 'treated').length,
+                      },
+                    ] as const
+                  )
+                    .filter((t) => t.id === 'all' || t.count > 0)
+                    .map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setDrawerStatusTab(t.id)}
+                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                          drawerStatusTab === t.id
+                            ? darkMode
+                              ? 'border-sky-400 bg-sky-600 text-white'
+                              : 'border-[#0b3a8f] bg-[#0b3a8f] text-white'
+                            : subSurfaceCls
                         }`}
                       >
-                        <div className="h-16 w-20 shrink-0 overflow-hidden rounded-lg bg-slate-900">
-                          {rec.photoBefore && (
-                            <AuthImg
-                              src={rec.photoBefore}
-                              alt={rec.reference}
-                              className="h-full w-full object-cover"
-                            />
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-[11px] font-bold tabular-nums">
-                              {rec.reference}
-                            </span>
-                            <span
-                              className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
-                                rec.status === 'treated'
-                                  ? 'text-emerald-400'
-                                  : rec.status === 'in_progress'
-                                    ? 'text-sky-400'
-                                    : 'text-red-400'
-                              }`}
-                            >
-                              {rec.status === 'treated' ? (
-                                <CheckCircle2 className="h-3 w-3" />
-                              ) : rec.status === 'in_progress' ? (
-                                <Clock className="h-3 w-3" />
-                              ) : (
-                                <AlertTriangle className="h-3 w-3" />
-                              )}
-                              {rec.status === 'treated'
-                                ? isAr
-                                  ? 'معالج'
-                                  : 'Traité'
-                                : rec.status === 'in_progress'
-                                  ? isAr
-                                    ? 'قيد المعالجة'
-                                    : 'En cours'
-                                  : isAr
-                                    ? 'غير معالج'
-                                    : 'Non traité'}
-                            </span>
-                          </div>
-                          <p className="mt-0.5 truncate text-xs font-semibold">
-                            {rec.commune} · {rec.epic}
-                          </p>
-                          <p className={`truncate text-xs ${mutedCls}`}>
-                            {rec.location}
-                          </p>
-                          <div className="mt-2 flex items-center justify-between">
-                            <span className={`font-mono text-[10px] tabular-nums ${mutedCls}`}>
-                              {rec.reportedAt}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setDrilldown(null);
-                                onOpenRecord(rec);
-                              }}
-                              className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
-                                actionable
-                                  ? 'border border-emerald-500/60 bg-emerald-600 text-white hover:bg-emerald-500'
-                                  : darkMode
-                                    ? 'border border-slate-700 text-slate-200 hover:bg-slate-800'
-                                    : 'border border-slate-300 text-slate-700 hover:bg-slate-100'
-                              }`}
-                            >
-                              {actionable ? (
-                                <>
-                                  <CheckCircle2 className="h-3 w-3" />
-                                  {isAr ? 'معالجة' : 'Traiter'}
-                                </>
-                              ) : (
-                                <>
-                                  <Eye className="h-3 w-3" />
-                                  {isAr ? 'عرض' : 'Voir'}
-                                </>
-                              )}
-                            </button>
-                          </div>
-                        </div>
-                      </article>
-                    );
-                  })}
+                        <span>{t.label}</span>
+                        <span className="font-mono text-[10px] tabular-nums opacity-85">
+                          {t.count}
+                        </span>
+                      </button>
+                    ))}
                 </div>
               )}
-            </div>
-          </aside>
-        </div>
-      )}
+
+              <div className="flex-1 overflow-y-auto p-4">
+                {(() => {
+                  const shown =
+                    drawerStatusTab === 'all'
+                      ? drilldown.items
+                      : drilldown.items.filter((r) => r.status === drawerStatusTab);
+                  if (shown.length === 0) {
+                    return (
+                      <p className={`py-12 text-center text-sm ${mutedCls}`}>
+                        {isAr
+                          ? 'لا توجد تبليغات في هذا القسم.'
+                          : 'Aucun signalement dans cette sélection.'}
+                      </p>
+                    );
+                  }
+                  return (
+                    <div className="space-y-3">
+                      {shown.map((rec) => {
+                        const actionable =
+                          (rec.status === 'untreated' || rec.status === 'in_progress') && canTreat;
+                        return (
+                          <article
+                            key={rec.id}
+                            className={`flex gap-3 rounded-xl border p-3 transition-colors ${
+                              darkMode
+                                ? 'border-slate-800 bg-[#0f2036] hover:border-slate-700'
+                                : 'border-slate-200 bg-slate-50/80 hover:border-slate-300 hover:bg-white'
+                            }`}
+                          >
+                            <div className="h-16 w-20 shrink-0 overflow-hidden rounded-lg bg-slate-900">
+                              {rec.photoBefore && (
+                                <AuthImg
+                                  src={rec.photoBefore}
+                                  alt={rec.reference}
+                                  className="h-full w-full object-cover"
+                                />
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-mono text-[11px] font-bold tabular-nums">
+                                  {rec.reference}
+                                </span>
+                                <span
+                                  className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
+                                    rec.status === 'treated'
+                                      ? darkMode
+                                        ? 'text-emerald-400'
+                                        : 'text-emerald-700'
+                                      : rec.status === 'in_progress'
+                                        ? darkMode
+                                          ? 'text-sky-400'
+                                          : 'text-sky-700'
+                                        : darkMode
+                                          ? 'text-red-400'
+                                          : 'text-red-700'
+                                  }`}
+                                >
+                                  {rec.status === 'treated' ? (
+                                    <CheckCircle2 className="h-3 w-3" />
+                                  ) : rec.status === 'in_progress' ? (
+                                    <Clock className="h-3 w-3" />
+                                  ) : (
+                                    <AlertTriangle className="h-3 w-3" />
+                                  )}
+                                  {rec.status === 'treated'
+                                    ? isAr
+                                      ? 'معالج'
+                                      : 'Traité'
+                                    : rec.status === 'in_progress'
+                                      ? isAr
+                                        ? 'قيد المعالجة'
+                                        : 'En cours'
+                                      : isAr
+                                        ? 'غير معالج'
+                                        : 'Non traité'}
+                                </span>
+                              </div>
+                              <p className="mt-0.5 truncate text-xs font-semibold">
+                                {rec.commune} · {rec.epic}
+                              </p>
+                              <p className={`truncate text-xs ${mutedCls}`}>
+                                {rec.location}
+                              </p>
+                              <div className="mt-2 flex items-center justify-between">
+                                <span className={`font-mono text-[10px] tabular-nums ${mutedCls}`}>
+                                  {rec.reportedAt}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDrilldown(null);
+                                    onOpenRecord(rec);
+                                  }}
+                                  className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                                    actionable
+                                      ? 'bg-emerald-600 text-white hover:bg-emerald-500'
+                                      : darkMode
+                                        ? 'border border-slate-700 text-slate-200 hover:bg-slate-800'
+                                        : 'border border-slate-300 text-slate-700 hover:bg-slate-100'
+                                  }`}
+                                >
+                                  {actionable ? (
+                                    <>
+                                      <CheckCircle2 className="h-3 w-3" />
+                                      {isAr ? 'معالجة' : 'Traiter'}
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Eye className="h-3 w-3" />
+                                      {isAr ? 'عرض' : 'Voir'}
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
+            </aside>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

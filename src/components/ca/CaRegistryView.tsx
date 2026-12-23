@@ -259,8 +259,26 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
 
   return (
     <div className="space-y-4">
+      {/* Print-only formal header for Registry export */}
+      <div className="hidden border-b-2 border-slate-900 pb-3 print:block">
+        <p className="text-[10px] font-bold tracking-[0.14em] text-blue-800 uppercase">
+          {lang === 'ar'
+            ? 'ولاية الجزائر · سجل التبليغات'
+            : "Wilaya d'Alger · Registre des signalements"}
+        </p>
+        <div className="mt-1 flex items-baseline justify-between gap-4">
+          <h1 className="text-lg font-extrabold text-slate-900">
+            {caDef?.label ?? circonscriptionId}
+          </h1>
+          <span className="font-mono text-xs text-slate-600">
+            {filtered.length} {lang === 'ar' ? 'تبليغ' : 'signalement(s)'} ·{' '}
+            {new Date().toLocaleDateString(lang === 'ar' ? 'ar-DZ' : 'fr-FR')}
+          </span>
+        </div>
+      </div>
+
       {/* Filter Toolbar */}
-      <div className={`border p-4 print:hidden ${panelCls}`}>
+      <div className={`rounded-2xl border p-4 print:hidden ${panelCls}`}>
         <div className="grid gap-3 md:grid-cols-12">
           <div className="relative md:col-span-4">
             <Search
@@ -479,41 +497,44 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
         </div>
       ) : (
         <>
-          {/* Desktop Table */}
-          <div className={`hidden overflow-x-auto border md:block ${panelCls}`}>
-            <table className="w-full text-start text-sm">
+          {/* Desktop Table (always printed cleanly in full width) */}
+          <div
+            className={`hidden overflow-x-auto rounded-2xl border md:block print:block print:overflow-visible print:rounded-none print:border-slate-300 print:bg-white print:text-slate-900 ${panelCls}`}
+          >
+            <table className="w-full text-start text-sm print:text-xs">
               <thead
-                className={`border-b text-[11px] font-semibold tracking-wider uppercase ${
+                className={`border-b text-[11px] font-semibold tracking-wider uppercase print:border-slate-300 print:bg-slate-100 print:text-slate-700 ${
                   darkMode
                     ? 'border-slate-700/80 bg-[#081322] text-slate-400'
                     : 'border-slate-200 bg-slate-50 text-slate-500'
                 }`}
               >
                 <tr>
-                  <th className="px-4 py-3 text-start">{lang === 'ar' ? 'الصورة' : 'Photo'}</th>
-                  <th className="px-4 py-3 text-start">{lang === 'ar' ? 'المرجع' : 'Référence'}</th>
-                  <th className="px-4 py-3 text-start">{lang === 'ar' ? 'البلدية / الموقع' : 'Commune · Localisation'}</th>
-                  <th className="px-4 py-3 text-start">{lang === 'ar' ? 'المجال / المؤسسة' : 'Domaine · EPIC'}</th>
-                  <th className="px-4 py-3 text-start">{lang === 'ar' ? 'التاريخ' : 'Date'}</th>
-                  <th className="px-4 py-3 text-start">{lang === 'ar' ? 'الحالة' : 'Statut'}</th>
+                  <th className="px-4 py-3 text-start print:px-2 print:py-2">{lang === 'ar' ? 'الصورة' : 'Photo'}</th>
+                  <th className="px-4 py-3 text-start print:px-2 print:py-2">{lang === 'ar' ? 'المرجع' : 'Référence'}</th>
+                  <th className="px-4 py-3 text-start print:px-2 print:py-2">{lang === 'ar' ? 'البلدية / الموقع' : 'Commune · Localisation'}</th>
+                  <th className="px-4 py-3 text-start print:px-2 print:py-2">{lang === 'ar' ? 'المجال / المؤسسة' : 'Domaine · EPIC'}</th>
+                  <th className="px-4 py-3 text-start print:px-2 print:py-2">{lang === 'ar' ? 'التاريخ' : 'Date'}</th>
+                  <th className="px-4 py-3 text-start print:px-2 print:py-2">{lang === 'ar' ? 'الحالة' : 'Statut'}</th>
                   <th className="px-4 py-3 text-end print:hidden">{lang === 'ar' ? 'إجراء' : 'Action'}</th>
                 </tr>
               </thead>
-              <tbody className={`divide-y ${rowDividerCls}`}>
+              <tbody className={`divide-y print:divide-slate-200 ${rowDividerCls}`}>
                 {filtered.map((rec) => {
                   const st = statusMeta(rec.status);
                   const StIcon = st.icon;
                   const typeMeta = ANOMALY_TYPES.find((t) => t.id === rec.type);
-                  const actionable = rec.status === 'untreated' && canTreat;
+                  const actionable =
+                    (rec.status === 'untreated' || rec.status === 'in_progress') && canTreat;
                   return (
                     <tr
                       key={rec.id}
-                      className={`transition-colors ${
+                      className={`transition-colors print:break-inside-avoid ${
                         darkMode ? 'hover:bg-slate-800/40' : 'hover:bg-slate-50'
                       }`}
                     >
-                      <td className="px-4 py-2.5">
-                        <div className="h-11 w-14 overflow-hidden border border-slate-700/50 bg-slate-900">
+                      <td className="px-4 py-2.5 print:px-2 print:py-1.5">
+                        <div className="h-11 w-14 overflow-hidden rounded-lg border border-slate-700/30 bg-slate-900 print:h-10 print:w-12 print:rounded-none print:border-slate-300">
                           {rec.photoBefore && (
                             <AuthImg
                               src={rec.photoBefore}
@@ -523,38 +544,42 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
                           )}
                         </div>
                       </td>
-                      <td className="px-4 py-2.5 font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
+                      <td className="px-4 py-2.5 font-mono text-xs font-semibold tabular-nums whitespace-nowrap print:px-2 print:py-1.5 print:text-slate-900">
                         {rec.reference}
                         <span
                           className={`block text-[10px] font-medium uppercase ${
                             rec.priority === 'critique'
-                              ? 'text-red-400'
+                              ? darkMode
+                                ? 'text-red-400 print:text-red-700'
+                                : 'text-red-700'
                               : rec.priority === 'haute'
-                                ? 'text-amber-400'
-                                : mutedCls
+                                ? darkMode
+                                  ? 'text-amber-400 print:text-amber-700'
+                                  : 'text-amber-700'
+                                : `${mutedCls} print:text-slate-600`
                           }`}
                         >
                           {rec.priority}
                         </span>
                       </td>
-                      <td className="px-4 py-2.5">
-                        <p className="font-semibold">{rec.commune}</p>
-                        <p className={`max-w-[260px] truncate text-xs ${mutedCls}`}>
+                      <td className="px-4 py-2.5 print:px-2 print:py-1.5">
+                        <p className="font-semibold print:text-slate-900">{rec.commune}</p>
+                        <p className={`max-w-[260px] truncate text-xs print:max-w-none print:whitespace-normal print:text-slate-600 ${mutedCls}`}>
                           {rec.location}
                         </p>
                       </td>
-                      <td className="px-4 py-2.5">
-                        <p className="text-xs font-medium">
+                      <td className="px-4 py-2.5 print:px-2 print:py-1.5">
+                        <p className="text-xs font-medium print:text-slate-900">
                           {lang === 'ar'
                             ? rec.domaineAr || typeMeta?.labelAr || rec.type
                             : typeMeta?.labelFr || rec.type}
                         </p>
-                        <p className={`font-mono text-[11px] ${mutedCls}`}>{rec.epic}</p>
+                        <p className={`font-mono text-[11px] print:text-slate-600 ${mutedCls}`}>{rec.epic}</p>
                       </td>
-                      <td className={`px-4 py-2.5 font-mono text-xs tabular-nums whitespace-nowrap ${mutedCls}`}>
+                      <td className={`px-4 py-2.5 font-mono text-xs tabular-nums whitespace-nowrap print:px-2 print:py-1.5 print:text-slate-700 ${mutedCls}`}>
                         {rec.reportedAt}
                       </td>
-                      <td className="px-4 py-2.5 whitespace-nowrap">
+                      <td className="px-4 py-2.5 whitespace-nowrap print:px-2 print:py-1.5">
                         <span className={`inline-flex items-center gap-1.5 text-xs font-semibold ${st.cls}`}>
                           <StIcon className="h-3.5 w-3.5" />
                           {st.label}
@@ -565,7 +590,7 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onOpenRecord(rec)}
-                            className="inline-flex items-center gap-1.5 border border-emerald-500/60 bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-500"
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-500"
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" />
                             {lang === 'ar' ? 'معالجة' : 'Traiter'}
@@ -574,7 +599,7 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onOpenRecord(rec)}
-                            className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
                               darkMode
                                 ? 'border-slate-700 text-slate-200 hover:bg-slate-800'
                                 : 'border-slate-300 text-slate-700 hover:bg-slate-100'
@@ -592,16 +617,17 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
             </table>
           </div>
 
-          {/* Mobile Card List */}
-          <div className="space-y-3 md:hidden">
+          {/* Mobile Card List (hidden when printing so desktop table prints cleanly) */}
+          <div className="space-y-3 md:hidden print:hidden">
             {filtered.map((rec) => {
               const st = statusMeta(rec.status);
               const StIcon = st.icon;
-              const actionable = rec.status === 'untreated' && canTreat;
+              const actionable =
+                (rec.status === 'untreated' || rec.status === 'in_progress') && canTreat;
               return (
-                <article key={rec.id} className={`border p-3.5 ${panelCls}`}>
+                <article key={rec.id} className={`rounded-2xl border p-3.5 ${panelCls}`}>
                   <div className="flex gap-3">
-                    <div className="h-16 w-20 shrink-0 overflow-hidden border border-slate-700/50 bg-slate-900">
+                    <div className="h-16 w-20 shrink-0 overflow-hidden rounded-lg border border-slate-700/30 bg-slate-900">
                       {rec.photoBefore && (
                         <AuthImg
                           src={rec.photoBefore}
@@ -627,12 +653,12 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
                       </p>
                     </div>
                   </div>
-                  <div className="mt-3 flex justify-end border-t border-slate-700/40 pt-2.5">
+                  <div className="mt-3 flex justify-end border-t border-slate-700/25 pt-2.5">
                     {actionable ? (
                       <button
                         type="button"
                         onClick={() => onOpenRecord(rec)}
-                        className="inline-flex w-full items-center justify-center gap-1.5 border border-emerald-500/60 bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"
+                        className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         {lang === 'ar' ? 'معالجة (صورة بعد)' : 'Traiter avec photo APRÈS'}
@@ -641,10 +667,10 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenRecord(rec)}
-                        className={`inline-flex w-full items-center justify-center gap-1.5 border px-3 py-2 text-xs font-semibold ${
+                        className={`inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold ${
                           darkMode
-                            ? 'border-slate-700 text-slate-200'
-                            : 'border-slate-300 text-slate-700'
+                            ? 'border-slate-700 text-slate-200 hover:bg-slate-800'
+                            : 'border-slate-300 text-slate-700 hover:bg-slate-100'
                         }`}
                       >
                         <Eye className="h-3.5 w-3.5" />

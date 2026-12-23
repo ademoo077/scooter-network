@@ -286,7 +286,7 @@ export const CaApp: React.FC<CaAppProps> = ({
   return (
     <div
       dir={lang === 'ar' ? 'rtl' : 'ltr'}
-      className={`min-h-screen transition-colors duration-200 ${canvasCls}`}
+      className={`ca-print-root min-h-screen transition-colors duration-200 print:min-h-0 print:bg-white print:text-slate-900 ${canvasCls}`}
     >
       {/* Top Institutional Navigation Bar */}
       <header className={`sticky top-0 z-30 border-b backdrop-blur-md print:hidden ${navCls}`}>
@@ -427,28 +427,48 @@ export const CaApp: React.FC<CaAppProps> = ({
         </div>
       </header>
 
-      {/* Monumental Architectural Identity Header (hidden on synthesis tab to avoid duplicate photo banner) */}
-      {activeTab !== 'synthesis' && (
-        <CaIdentityBanner
-          circonscriptionId={effectiveCircId}
-          variant={activeTab === 'overview' ? 'hero' : 'compact'}
-          lang={lang}
-          darkMode={darkMode}
-          stats={stats}
-        />
+      {/* Monumental Architectural Identity Header (hidden on synthesis, full-screen map, and print) */}
+      {activeTab !== 'synthesis' && activeTab !== 'map' && (
+        <div className="print:hidden">
+          <CaIdentityBanner
+            circonscriptionId={effectiveCircId}
+            variant={activeTab === 'overview' ? 'hero' : 'compact'}
+            lang={lang}
+            darkMode={darkMode}
+            stats={stats}
+          />
+        </div>
       )}
 
       {/* Main Content */}
-      <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8">
-        {errorMsg && (
-          <div className="mb-5 flex items-center gap-2 rounded-xl border border-red-500/50 bg-red-500/10 px-4 py-3 text-xs font-medium text-red-300">
+      <main
+        className={
+          activeTab === 'map'
+            ? 'relative w-full print:m-0 print:max-w-none print:p-0'
+            : 'mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 print:m-0 print:max-w-none print:p-0'
+        }
+      >
+        {errorMsg && activeTab !== 'map' && (
+          <div
+            className={`mb-5 flex items-center gap-2 rounded-xl border px-4 py-3 text-xs font-medium ${
+              darkMode
+                ? 'border-red-500/50 bg-red-500/10 text-red-300'
+                : 'border-red-200 bg-red-50 text-red-700'
+            }`}
+          >
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
         )}
 
         {loading ? (
-          <div className={`ca-enter rounded-2xl border p-12 text-center text-sm ${panelCls}`}>
+          <div
+            className={
+              activeTab === 'map'
+                ? `flex h-[calc(100dvh-3.5rem)] items-center justify-center text-sm ${panelCls}`
+                : `ca-enter rounded-2xl border p-12 text-center text-sm ${panelCls}`
+            }
+          >
             {lang === 'ar' ? 'جاري تحميل بيانات المقاطعة...' : 'Chargement des signalements...'}
           </div>
         ) : (
@@ -494,7 +514,13 @@ export const CaApp: React.FC<CaAppProps> = ({
                 onOpenRegistry={() => setActiveTab('registry')}
               />
             ) : activeTab === 'social' && perms.canSocialPages ? (
-              <CaSocialPagesView darkMode={darkMode} lang={lang} />
+              <CaSocialPagesView
+                circonscriptionId={effectiveCircId}
+                anomalies={anomalies}
+                isPreview={isPreview}
+                darkMode={darkMode}
+                lang={lang}
+              />
             ) : null}
           </div>
         )}
@@ -504,6 +530,7 @@ export const CaApp: React.FC<CaAppProps> = ({
         <CaTreatmentModal
           record={selectedRecord}
           canTreat={perms.canTreat}
+          isPreview={isPreview}
           darkMode={darkMode}
           lang={lang}
           onClose={() => setSelectedRecord(null)}

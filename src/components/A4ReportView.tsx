@@ -70,6 +70,10 @@ interface A4ReportViewProps {
     action: 'last_30_days' | 'all_weeks' | 'prev_week' | 'new_anomaly'
   ) => void;
   hideCreateAction?: boolean;
+  /** When set to 'communes', Section 1 renders breakdown by commune instead of Circonscription Administrative. */
+  primaryTerritoryMode?: 'circonscriptions' | 'communes';
+  /** Optional full list of communes in the territory so 0-count communes can appear when hideZeroRows is false. */
+  territoryCommunes?: string[];
 }
 
 const CIRC_EPIC_CHART_LABELS: { id: CircEpicChartType; label: string }[] = [
@@ -123,7 +127,10 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
   onOpenCustomizer,
   onQuickSwitchPeriod,
   hideCreateAction = false,
+  primaryTerritoryMode = 'circonscriptions',
+  territoryCommunes,
 }) => {
+  const isCommuneMode = primaryTerritoryMode === 'communes';
   const sheetRef = useRef<HTMLElement>(null);
   const [pdfStatus, setPdfStatus] = useState<'idle' | 'exporting' | 'error'>(
     'idle'
@@ -199,7 +206,39 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
     return filtered;
   };
 
-  const displayedCircRows = useMemo(() => {
+  const displayedCircRows = useMemo<BreakdownRow<string>[]>(() => {
+    if (isCommuneMode) {
+      const existing = metrics.byCommune ?? [];
+      let base: BreakdownRow<string>[] = existing;
+      if (territoryCommunes && territoryCommunes.length > 0 && !appearance.hideZeroRows) {
+        const byKey = new Map(existing.map((r) => [r.key, r]));
+        const merged: BreakdownRow<string>[] = [];
+        for (const communeName of territoryCommunes) {
+          const hit = byKey.get(communeName);
+          if (hit) {
+            merged.push(hit);
+            byKey.delete(communeName);
+          } else {
+            merged.push({
+              key: communeName,
+              label: communeName,
+              reported: 0,
+              treated: 0,
+              inProgress: 0,
+              untreated: 0,
+              rate: 0,
+              share: 0,
+            });
+          }
+        }
+        for (const leftover of byKey.values()) {
+          merged.push(leftover);
+        }
+        base = merged;
+      }
+      return applyMaxRows(sortBreakdownRows(base, tableSort));
+    }
+
     const active = metrics.byCirconscription.filter((r) => r.reported > 0);
     const base =
       active.length > 0 || appearance.hideZeroRows
@@ -207,7 +246,10 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
         : metrics.byCirconscription.slice(0, 5);
     return applyMaxRows(sortBreakdownRows(base, tableSort));
   }, [
+    isCommuneMode,
+    metrics.byCommune,
     metrics.byCirconscription,
+    territoryCommunes,
     tableSort,
     appearance.hideZeroRows,
     appearance.maxRowsPerTable,
@@ -297,8 +339,13 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
     appearance.maxRowsPerTable,
   ]);
 
-  const selectedCirc =
-    activeDrilldown?.kind === 'circonscription' ? activeDrilldown.value : null;
+  const selectedTerritoryKey: string | null = isCommuneMode
+    ? activeDrilldown?.kind === 'commune'
+      ? activeDrilldown.value
+      : null
+    : activeDrilldown?.kind === 'circonscription'
+      ? activeDrilldown.value
+      : null;
   const selectedEpic =
     activeDrilldown?.kind === 'epic' ? activeDrilldown.value : null;
   const selectedTypeKey = useMemo(() => {
@@ -389,11 +436,13 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
     key: 'kpis' | 'circonscriptions' | 'types' | 'epics',
     visible: boolean
   ) => {
+    const targetKey =
+      key === 'circonscriptions' && isCommuneMode ? 'communes' : key;
     onUpdateConfig?.((prev) => ({
       ...prev,
       showSections: {
         ...prev.showSections,
-        [key]: visible,
+        [targetKey]: visible,
       },
     }));
   };
@@ -441,9 +490,15 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
     key: 'kpis' | 'circonscriptions' | 'types' | 'epics';
     label: string;
   }[] = [];
+  const isTerritoryVisible = isCommuneMode
+    ? showSections.communes
+    : showSections.circonscriptions;
   if (!effectiveShowKpis) hiddenBlocks.push({ key: 'kpis', label: 'Indicateurs KPI' });
-  if (!showSections.circonscriptions)
-    hiddenBlocks.push({ key: 'circonscriptions', label: 'Circonscriptions' });
+  if (!isTerritoryVisible)
+    hiddenBlocks.push({
+      key: 'circonscriptions',
+      label: isCommuneMode ? 'Communes' : 'Circonscriptions',
+    });
   if (!showSections.types)
     hiddenBlocks.push({ key: 'types', label: "Types d'anomalie" });
   if (!showSections.epics) hiddenBlocks.push({ key: 'epics', label: 'EPIC' });
@@ -670,9 +725,14 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
     );
   };
 
+  const isSectionShown = (id: StandardSectionId) =>
+    id === 'circonscriptions' && isCommuneMode
+      ? showSections.communes
+      : showSections[id];
+
   const renderSection = (sectionId: StandardSectionId, index: number) => {
-    if (!showSections[sectionId]) return null;
-    const visibleOrder = sectionOrder.filter((id) => showSections[id]);
+    if (!isSectionShown(sectionId)) return null;
+    const visibleOrder = sectionOrder.filter((id) => isSectionShown(id));
     const visibleIdx = visibleOrder.indexOf(sectionId);
     const canMoveUp = Boolean(onReorderSections && index > 0);
     const canMoveDown = Boolean(
@@ -681,11 +741,19 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
     const layout = getSectionLayout(sectionId);
     const showTable = layout !== 'chart_only';
     const showChart = layout !== 'table_only';
+    const defaultSectionTitle =
+      sectionId === 'circonscriptions' && isCommuneMode
+        ? 'Répartition par commune'
+        : DEFAULT_SECTION_TITLES[sectionId];
     const customTitle = appearance.sectionTitles?.[sectionId];
     const effectiveTitle =
       customTitle && customTitle.trim().length > 0
-        ? customTitle
-        : DEFAULT_SECTION_TITLES[sectionId];
+        ? isCommuneMode &&
+          sectionId === 'circonscriptions' &&
+          customTitle === DEFAULT_SECTION_TITLES.circonscriptions
+          ? 'Répartition par commune'
+          : customTitle
+        : defaultSectionTitle;
 
     const renderTitleNode = () => (
       <h2
@@ -703,7 +771,7 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
         {editMode && onUpdateConfig ? (
           <input
             type="text"
-            value={customTitle ?? DEFAULT_SECTION_TITLES[sectionId]}
+            value={effectiveTitle}
             onChange={(e) => setSectionTitle(sectionId, e.target.value)}
             aria-label={`Titre du bloc ${sectionId}`}
             className="no-print text-[12.5px] font-bold bg-slate-50 border border-slate-300 rounded px-2 py-0.5 text-slate-900 min-w-[210px]"
@@ -764,7 +832,7 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
                           borderColor: appearance.borderColor,
                         }}
                       >
-                        Circonscription Administrative
+                        {isCommuneMode ? 'Commune' : 'Circonscription Administrative'}
                       </th>
                       <th
                         className={`text-right font-mono-tabular ${thTextClass} font-bold uppercase tracking-[0.04em] text-[#64748b] px-[7px] py-[6px] border-b`}
@@ -811,16 +879,22 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
                   <tbody>
                     {displayedCircRows.map((row, rIdx) => {
                       const isLast = rIdx === displayedCircRows.length - 1;
-                      const isSelected = selectedCirc === row.key;
+                      const isSelected = selectedTerritoryKey === row.key;
                       return (
                         <tr
                           key={row.key}
                           onClick={() =>
-                            onDrilldown({
-                              kind: 'circonscription',
-                              value: row.key as CirconscriptionId,
-                              title: row.label,
-                            })
+                            isCommuneMode
+                              ? onDrilldown({
+                                  kind: 'commune',
+                                  value: row.key,
+                                  title: row.label,
+                                })
+                              : onDrilldown({
+                                  kind: 'circonscription',
+                                  value: row.key as CirconscriptionId,
+                                  title: row.label,
+                                })
                           }
                           className={`cursor-pointer transition-colors hover:bg-slate-50 ${
                             isSelected ? 'bg-blue-50/70' : ''
@@ -907,7 +981,7 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
                           color: appearance.textColor,
                         }}
                       >
-                        Total Circonscriptions
+                        {isCommuneMode ? 'Total Communes' : 'Total Circonscriptions'}
                       </td>
                       <td
                         className={`px-[7px] py-[6px] text-right font-mono-tabular font-bold ${tableTextClass}`}
@@ -958,22 +1032,35 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
             {showChart && (
               <div className="flex flex-col items-center justify-center">
                 <div className="text-[9.5px] font-semibold text-[#64748b] uppercase tracking-[0.04em] mb-1.5 self-start">
-                  Volume par circonscription
+                  {isCommuneMode ? 'Volume par commune' : 'Volume par circonscription'}
                 </div>
-                <HorizontalStackedChart
+                <HorizontalStackedChart<string>
                   rows={displayedCircRows}
-                  selectedKey={selectedCirc}
+                  selectedKey={selectedTerritoryKey}
                   chartType={charts.circonscriptions}
                   treatedColor={appearance.treatedColor}
                   untreatedColor={appearance.untreatedColor}
                   accentColor={appearance.accentColor}
+                  ariaLabel={
+                    isCommuneMode
+                      ? 'Volume par commune'
+                      : 'Volume par Circonscription Administrative'
+                  }
                   onSelect={(id) => {
                     const found = displayedCircRows.find((r) => r.key === id);
-                    onDrilldown({
-                      kind: 'circonscription',
-                      value: id,
-                      title: found?.label ?? id,
-                    });
+                    if (isCommuneMode) {
+                      onDrilldown({
+                        kind: 'commune',
+                        value: id,
+                        title: found?.label ?? id,
+                      });
+                    } else {
+                      onDrilldown({
+                        kind: 'circonscription',
+                        value: id as CirconscriptionId,
+                        title: found?.label ?? id,
+                      });
+                    }
                   }}
                 />
               </div>
@@ -1023,7 +1110,7 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
                 {(
                   [
                     { id: 'macro', label: 'Macro (5)' },
-                    { id: 'domain', label: 'Domaines (ركود المياه…)' },
+                    { id: 'domain', label: 'Domaines (70)' },
                     { id: 'group', label: 'Groupes (9)' },
                     { id: 'subtype', label: 'Sous-types' },
                   ] as const
@@ -1661,7 +1748,7 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
   };
 
   return (
-    <div className="w-full overflow-x-auto pb-8">
+    <div className="w-full overflow-x-auto pb-8 print:overflow-visible print:pb-0">
       {/* Direct PDF Export + Sheet Quick Bar attached to A4ReportView */}
       <div
         className="no-print mx-auto mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600"
@@ -1829,7 +1916,10 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
                   isA5 ? 'text-[9px]' : 'text-[10.5px]'
                 }`}
               >
-                {appearance.subtitleText}
+                {isCommuneMode &&
+                appearance.subtitleText === 'Périmètre : Circonscriptions · EPIC'
+                  ? 'Périmètre : Communes · EPIC'
+                  : appearance.subtitleText}
               </div>
             </div>
           </header>
@@ -1915,7 +2005,7 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
             >
               {visibleKpis.total && (
                 <article
-                  className={`relative overflow-hidden border ${cardRadius} px-[14px] py-[12px] flex flex-col justify-between`}
+                  className={`ca-kpi-card relative overflow-hidden border ${cardRadius} px-[14px] py-[12px] flex flex-col justify-between print:overflow-visible`}
                   style={{
                     backgroundColor: appearance.cardBgColor,
                     borderColor: appearance.borderColor,
@@ -1951,8 +2041,9 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
               )}
 
               {visibleKpis.treated && (
-                <button
-                  type="button"
+                <article
+                  role="button"
+                  tabIndex={0}
                   onClick={() =>
                     onDrilldown({
                       kind: 'status',
@@ -1960,7 +2051,17 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
                       title: 'Anomalies traitées',
                     })
                   }
-                  className={`text-left relative overflow-hidden border hover:opacity-95 transition-colors ${cardRadius} px-[14px] py-[12px] flex flex-col justify-between cursor-pointer focus-visible:outline-2`}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onDrilldown({
+                        kind: 'status',
+                        value: 'treated',
+                        title: 'Anomalies traitées',
+                      });
+                    }
+                  }}
+                  className={`ca-kpi-card text-left relative overflow-hidden border hover:opacity-95 transition-colors ${cardRadius} px-[14px] py-[12px] flex flex-col justify-between cursor-pointer focus-visible:outline-2 print:overflow-visible`}
                   style={{
                     backgroundColor: appearance.cardBgColor,
                     borderColor: appearance.borderColor,
@@ -1998,12 +2099,13 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
                   <div className="mt-1.5 text-[10px] text-[#64748b]">
                     Résolues et vérifiées
                   </div>
-                </button>
+                </article>
               )}
 
               {visibleKpis.untreated && (
-                <button
-                  type="button"
+                <article
+                  role="button"
+                  tabIndex={0}
                   onClick={() =>
                     onDrilldown({
                       kind: 'status',
@@ -2011,7 +2113,17 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
                       title: 'Anomalies non traitées',
                     })
                   }
-                  className={`text-left relative overflow-hidden border hover:opacity-95 transition-colors ${cardRadius} px-[14px] py-[12px] flex flex-col justify-between cursor-pointer focus-visible:outline-2`}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onDrilldown({
+                        kind: 'status',
+                        value: 'untreated',
+                        title: 'Anomalies non traitées',
+                      });
+                    }
+                  }}
+                  className={`ca-kpi-card text-left relative overflow-hidden border hover:opacity-95 transition-colors ${cardRadius} px-[14px] py-[12px] flex flex-col justify-between cursor-pointer focus-visible:outline-2 print:overflow-visible`}
                   style={{
                     backgroundColor: appearance.cardBgColor,
                     borderColor: appearance.borderColor,
@@ -2048,12 +2160,12 @@ export const A4ReportView: React.FC<A4ReportViewProps> = ({
                       ? `${metrics.strictUntreated} en attente · ${metrics.inProgress} en cours`
                       : 'En attente ou en cours'}
                   </div>
-                </button>
+                </article>
               )}
 
               {visibleKpis.rate && (
                 <article
-                  className={`relative overflow-hidden border ${cardRadius} px-[14px] py-[12px] flex flex-col justify-between`}
+                  className={`ca-kpi-card relative overflow-hidden border ${cardRadius} px-[14px] py-[12px] flex flex-col justify-between print:overflow-visible`}
                   style={{
                     backgroundColor: appearance.cardBgColor,
                     borderColor: appearance.borderColor,

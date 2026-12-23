@@ -1808,7 +1808,7 @@ export const CustomSynthesisView: React.FC<CustomSynthesisViewProps> = ({
   };
 
   return (
-    <div className="w-full overflow-x-auto pb-8">
+    <div className="w-full overflow-x-auto pb-8 print:overflow-visible print:pb-0">
       <div
         className="no-print mx-auto mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600"
         style={{ maxWidth: `${dims.widthPx}px` }}

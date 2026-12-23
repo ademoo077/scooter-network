@@ -1,13 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
+  AlertCircle,
   Camera,
   CheckCircle2,
   Clock,
   ExternalLink,
+  Image as ImageIcon,
+  Info,
   MapPin,
+  RefreshCw,
+  Trash2,
   Upload,
   X,
-  AlertCircle,
 } from 'lucide-react';
 import { ANOMALY_TYPES } from '../../data/anomaliesData';
 import type { AnomalyRecord } from '../../types/anomaly';
@@ -18,20 +23,29 @@ import { AuthImg } from '../ui';
 interface CaTreatmentModalProps {
   record: AnomalyRecord;
   canTreat: boolean;
+  isPreview?: boolean;
   darkMode: boolean;
   lang: 'fr' | 'ar';
   onClose: () => void;
   onTreated: (updated: AnomalyRecord) => void;
 }
 
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} o`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} Ko`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} Mo`;
+}
+
 export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
   record,
   canTreat,
+  isPreview = false,
   darkMode,
   lang,
   onClose,
   onTreated,
 }) => {
+  const isAr = lang === 'ar';
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [comment, setComment] = useState('');
@@ -64,8 +78,8 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
     if (!file) return;
     if (!file.type.startsWith('image/')) {
       setErrorMsg(
-        lang === 'ar'
-          ? 'يرجى اختيار ملف صورة صالح (JPEG, PNG, WebP).'
+        isAr
+          ? 'يرجى اختيار ملف صورة صالح (JPEG، PNG، WebP).'
           : 'Veuillez sélectionner une image valide (JPEG, PNG ou WebP).'
       );
       return;
@@ -87,7 +101,7 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
     e.preventDefault();
     if (!selectedFile) {
       setErrorMsg(
-        lang === 'ar'
+        isAr
           ? 'الصورة بعد المعالجة إلزامية لتأكيد الإنهاء.'
           : 'La photo APRÈS traitement est obligatoire.'
       );
@@ -101,13 +115,13 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
       onTreated(res.anomaly);
       window.setTimeout(() => {
         onClose();
-      }, 900);
+      }, 950);
     } catch (err) {
       if (err instanceof ApiError) {
         setErrorMsg(err.message);
       } else {
         setErrorMsg(
-          lang === 'ar'
+          isAr
             ? 'تعذّر تسجيل المعالجة. يرجى المحاولة مجدداً.'
             : "Impossible d'enregistrer le traitement. Veuillez réessayer."
         );
@@ -118,7 +132,8 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
   };
 
   const typeMeta = ANOMALY_TYPES.find((t) => t.id === record.type);
-  const canSubmitTreatment = record.status === 'untreated' && canTreat && !confirmed;
+  const isOpen = record.status === 'untreated' || record.status === 'in_progress';
+  const canSubmitTreatment = isOpen && canTreat && !confirmed;
   const isTreated = record.status === 'treated' || confirmed;
 
   const mapsUrl = record.coordinates
@@ -131,11 +146,60 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
   const subtleCls = darkMode
     ? 'bg-[#0f2036] border-slate-700/70'
     : 'bg-slate-50 border-slate-200';
+  const borderCls = darkMode ? 'border-slate-700/80' : 'border-slate-200';
   const mutedCls = darkMode ? 'text-slate-400' : 'text-slate-500';
+  const linkCls = darkMode
+    ? 'text-sky-400 hover:text-sky-300'
+    : 'text-[#0b3a8f] hover:text-sky-800';
 
-  return (
+  const statusBadge = () => {
+    if (record.status === 'treated' || confirmed) {
+      return (
+        <span
+          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+            darkMode
+              ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+              : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+          }`}
+        >
+          <CheckCircle2 className="h-3 w-3" />
+          {isAr ? 'معالج' : 'Traité'}
+        </span>
+      );
+    }
+    if (record.status === 'in_progress') {
+      return (
+        <span
+          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+            darkMode
+              ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
+              : 'border-sky-200 bg-sky-50 text-sky-800'
+          }`}
+        >
+          <Clock className="h-3 w-3" />
+          {isAr ? 'قيد المعالجة' : 'En cours'}
+        </span>
+      );
+    }
+    return (
+      <span
+        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+          darkMode
+            ? 'border-red-500/40 bg-red-500/15 text-red-300'
+            : 'border-red-200 bg-red-50 text-red-700'
+        }`}
+      >
+        <AlertCircle className="h-3 w-3" />
+        {isAr ? 'غير معالج' : 'Non traité'}
+      </span>
+    );
+  };
+
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#040a14]/80 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+      className="ca-backdrop-in fixed inset-0 z-[110] flex items-end justify-center bg-slate-950/55 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="ca-treat-title"
@@ -144,29 +208,28 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
       }}
     >
       <div
-        dir={lang === 'ar' ? 'rtl' : 'ltr'}
-        className={`flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden border shadow-2xl ${surfaceCls}`}
+        dir={isAr ? 'rtl' : 'ltr'}
+        className={`ca-enter flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border shadow-2xl sm:rounded-2xl ${surfaceCls}`}
       >
         {/* Header */}
-        <div
-          className={`flex items-start justify-between gap-4 border-b px-5 py-4 ${
-            darkMode ? 'border-slate-700/80' : 'border-slate-200'
-          }`}
-        >
-          <div className="min-w-0">
-            <p className={`font-mono text-[11px] font-semibold tracking-wider uppercase ${mutedCls}`}>
-              {record.reference} · {record.commune} · {record.epic}
-            </p>
-            <h2 id="ca-treat-title" className="mt-1 text-lg font-bold tracking-tight">
+        <div className={`flex items-start justify-between gap-4 border-b px-5 py-4 ${borderCls}`}>
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={`font-mono text-[11px] font-bold tracking-wide tabular-nums ${mutedCls}`}>
+                {record.reference} · {record.commune} · {record.epic}
+              </span>
+              {statusBadge()}
+            </div>
+            <h2 id="ca-treat-title" className="text-lg font-bold tracking-tight">
               {isTreated
-                ? lang === 'ar'
+                ? isAr
                   ? 'تفاصيل التبليغ المعالج'
                   : 'Détail du signalement traité'
-                : record.status === 'untreated' && canTreat
-                  ? lang === 'ar'
-                    ? 'معالجة التبليغ (الصورة بعد المعالجة)'
+                : canSubmitTreatment
+                  ? isAr
+                    ? 'معالجة التبليغ وإضافة صورة بعد التدخل'
                     : 'Traiter le signalement'
-                  : lang === 'ar'
+                  : isAr
                     ? 'عرض التبليغ (قراءة فقط)'
                     : 'Consultation du signalement'}
             </h2>
@@ -175,8 +238,8 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
             type="button"
             onClick={onClose}
             disabled={submitting}
-            aria-label={lang === 'ar' ? 'إغلاق' : 'Fermer'}
-            className={`border p-2 transition-colors ${
+            aria-label={isAr ? 'إغلاق' : 'Fermer'}
+            className={`cursor-pointer rounded-lg border p-2 transition-colors ${
               darkMode
                 ? 'border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white'
                 : 'border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
@@ -187,20 +250,40 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
+        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5">
+          {/* Preview read-only notice */}
+          {isPreview && isOpen && (
+            <div
+              className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${
+                darkMode
+                  ? 'border-amber-400/40 bg-amber-500/10 text-amber-200'
+                  : 'border-amber-300 bg-amber-50 text-amber-900'
+              }`}
+            >
+              <Info className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                {isAr
+                  ? 'وضع المعاينة الإداري (قراءة فقط). يمكن لمسؤول المقاطعة الإدارية إضافة صورة بعد المعالجة وإغلاق هذا التبليغ.'
+                  : "Mode aperçu administrateur (lecture seule). Le compte Responsable CA peut ajouter la photo APRÈS et clôturer ce signalement."}
+              </span>
+            </div>
+          )}
+
           {/* Read-only metadata */}
-          <div className={`grid gap-3 border p-4 text-sm sm:grid-cols-2 ${subtleCls}`}>
+          <div className={`grid gap-3 rounded-xl border p-4 text-sm sm:grid-cols-2 ${subtleCls}`}>
             <div>
-              <p className={`text-[11px] font-medium uppercase ${mutedCls}`}>
-                {lang === 'ar' ? 'الموقع' : 'Localisation'}
+              <p className={`text-[11px] font-semibold uppercase tracking-wide ${mutedCls}`}>
+                {isAr ? 'الموقع' : 'Localisation'}
               </p>
-              <p className="mt-0.5 font-medium">{record.location}</p>
+              <p className="mt-0.5 font-medium leading-snug">
+                {record.location || '—'}
+              </p>
               {mapsUrl && (
                 <a
                   href={mapsUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="mt-1 inline-flex items-center gap-1 font-mono text-xs text-sky-400 hover:underline"
+                  className={`mt-1 inline-flex items-center gap-1 font-mono text-xs tabular-nums hover:underline ${linkCls}`}
                 >
                   <MapPin className="h-3 w-3" />
                   {record.coordinates!.lat.toFixed(5)}, {record.coordinates!.lng.toFixed(5)}
@@ -209,11 +292,11 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
               )}
             </div>
             <div>
-              <p className={`text-[11px] font-medium uppercase ${mutedCls}`}>
-                {lang === 'ar' ? 'المجال / التاريخ' : 'Domaine · Date'}
+              <p className={`text-[11px] font-semibold uppercase tracking-wide ${mutedCls}`}>
+                {isAr ? 'المجال · التاريخ' : 'Domaine · Date'}
               </p>
-              <p className="mt-0.5 font-medium">
-                {lang === 'ar'
+              <p className="mt-0.5 font-medium leading-snug">
+                {isAr
                   ? record.domaineAr || typeMeta?.labelAr || record.type
                   : typeMeta?.labelFr || record.type}
               </p>
@@ -222,9 +305,9 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
               </p>
             </div>
             {record.notes && (
-              <div className="sm:col-span-2">
-                <p className={`text-[11px] font-medium uppercase ${mutedCls}`}>
-                  {lang === 'ar' ? 'ملاحظات ميدانية' : 'Observations'}
+              <div className={`border-t pt-2.5 sm:col-span-2 ${borderCls}`}>
+                <p className={`text-[11px] font-semibold uppercase tracking-wide ${mutedCls}`}>
+                  {isAr ? 'ملاحظات ميدانية' : 'Observations'}
                 </p>
                 <p className="mt-0.5 text-sm leading-relaxed opacity-90">{record.notes}</p>
               </div>
@@ -233,10 +316,16 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
 
           {/* Confirmed banner */}
           {confirmed && (
-            <div className="flex items-center gap-2.5 border border-emerald-500/50 bg-emerald-500/15 px-4 py-3 text-sm font-medium text-emerald-300">
+            <div
+              className={`flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm font-semibold ${
+                darkMode
+                  ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+                  : 'border-emerald-300 bg-emerald-50 text-emerald-800'
+              }`}
+            >
               <CheckCircle2 className="h-4 w-4 shrink-0" />
               <span>
-                {lang === 'ar'
+                {isAr
                   ? 'تم تسجيل المعالجة واعتمادها نهائياً.'
                   : 'Traitement enregistré et validé définitivement.'}
               </span>
@@ -247,121 +336,214 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
           {record.status === 'treated' && !confirmed && (
             <div className="space-y-3">
               {record.photoBefore && record.photoAfter ? (
-                <BeforeAfterSlider
-                  beforeUrl={record.photoBefore}
-                  afterUrl={record.photoAfter}
-                  beforeLabel={lang === 'ar' ? 'قبل' : 'AVANT'}
-                  afterLabel={lang === 'ar' ? 'بعد' : 'APRÈS'}
-                />
+                <div className="overflow-hidden rounded-xl border border-slate-700/40">
+                  <BeforeAfterSlider
+                    beforeUrl={record.photoBefore}
+                    afterUrl={record.photoAfter}
+                    beforeLabel={isAr ? 'قبل' : 'AVANT'}
+                    afterLabel={isAr ? 'بعد' : 'APRÈS'}
+                  />
+                </div>
               ) : (
-                record.photoBefore && (
-                  <div className="relative h-56 overflow-hidden border border-slate-700/60 bg-slate-950">
-                    <AuthImg
-                      src={record.photoBefore}
-                      alt="Photo AVANT"
-                      className="h-full w-full object-cover"
-                    />
-                  </div>
-                )
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {record.photoBefore && (
+                    <div className="relative h-52 overflow-hidden rounded-xl border border-slate-700/40 bg-slate-950">
+                      <AuthImg
+                        src={record.photoBefore}
+                        alt="Photo AVANT"
+                        className="h-full w-full object-cover"
+                      />
+                      <span className="absolute start-2.5 top-2.5 rounded bg-slate-950/80 px-2 py-0.5 text-[10px] font-bold tracking-wider text-white uppercase">
+                        {isAr ? 'قبل' : 'AVANT'}
+                      </span>
+                    </div>
+                  )}
+                  {record.photoAfter && (
+                    <div className="relative h-52 overflow-hidden rounded-xl border border-slate-700/40 bg-slate-950">
+                      <AuthImg
+                        src={record.photoAfter}
+                        alt="Photo APRÈS"
+                        className="h-full w-full object-cover"
+                      />
+                      <span className="absolute start-2.5 top-2.5 rounded bg-emerald-700/90 px-2 py-0.5 text-[10px] font-bold tracking-wider text-white uppercase">
+                        {isAr ? 'بعد' : 'APRÈS'}
+                      </span>
+                    </div>
+                  )}
+                </div>
               )}
-              <div className={`border px-4 py-3 text-sm ${subtleCls}`}>
-                <div className="flex items-center gap-2 font-semibold text-emerald-400">
+              <div className={`rounded-xl border px-4 py-3 text-sm ${subtleCls}`}>
+                <div
+                  className={`flex items-center gap-2 font-semibold ${
+                    darkMode ? 'text-emerald-400' : 'text-emerald-700'
+                  }`}
+                >
                   <CheckCircle2 className="h-4 w-4" />
-                  <span>
-                    {lang === 'ar'
-                      ? 'تمت المعالجة والاعتماد'
-                      : 'Traité et validé'}
-                  </span>
+                  <span>{isAr ? 'تمت المعالجة والاعتماد' : 'Traité et validé'}</span>
                 </div>
                 <p className={`mt-1 text-xs ${mutedCls}`}>
                   {record.resolvedAt ? `${record.resolvedAt}` : ''}
                   {record.treatedByName ? ` · ${record.treatedByName}` : ''}
                 </p>
                 {record.validationComment && (
-                  <p className="mt-2 text-sm opacity-90">{record.validationComment}</p>
+                  <p className="mt-2 text-sm leading-relaxed opacity-90">
+                    {record.validationComment}
+                  </p>
                 )}
               </div>
             </div>
           )}
 
-          {/* In-progress read-only notice */}
-          {record.status === 'in_progress' && (
-            <div className="space-y-3">
-              {record.photoBefore && (
-                <div className="relative h-56 overflow-hidden border border-slate-700/60 bg-slate-950">
-                  <AuthImg
-                    src={record.photoBefore}
-                    alt="Photo AVANT"
-                    className="h-full w-full object-cover"
-                  />
-                  <span className="absolute start-2.5 top-2.5 bg-slate-950/80 px-2 py-0.5 text-[10px] font-bold tracking-wider text-white uppercase">
-                    {lang === 'ar' ? 'قبل' : 'AVANT'}
-                  </span>
-                </div>
-              )}
-              <div className="flex items-start gap-2.5 border border-sky-500/40 bg-sky-500/10 px-4 py-3 text-xs leading-relaxed text-sky-300">
-                <Clock className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>
-                  {lang === 'ar'
-                    ? 'هذا التبليغ قيد المعالجة من طرف الفرق الميدانية. لا يمكن غلقه عبر فضاء المقاطعة (المعالجة تخص التبليغات غير المعالجة فقط).'
-                    : 'Ce signalement est actuellement en cours de prise en charge. Le traitement direct depuis l’espace CA s’applique uniquement aux signalements non traités.'}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* Read-only untreated (when canTreat is false) */}
-          {record.status === 'untreated' && !canTreat && record.photoBefore && (
-            <div className="relative h-56 overflow-hidden border border-slate-700/60 bg-slate-950">
+          {/* Read-only open record (when canTreat is false) */}
+          {isOpen && !canTreat && record.photoBefore && (
+            <div className="relative h-56 overflow-hidden rounded-xl border border-slate-700/40 bg-slate-950">
               <AuthImg
                 src={record.photoBefore}
                 alt="Photo AVANT"
                 className="h-full w-full object-cover"
               />
-              <span className="absolute start-2.5 top-2.5 bg-slate-950/80 px-2 py-0.5 text-[10px] font-bold tracking-wider text-white uppercase">
-                {lang === 'ar' ? 'قبل' : 'AVANT'}
+              <span className="absolute start-2.5 top-2.5 rounded bg-slate-950/80 px-2 py-0.5 text-[10px] font-bold tracking-wider text-white uppercase">
+                {isAr ? 'قبل' : 'AVANT'}
               </span>
             </div>
           )}
 
-          {/* Treatment Form (strictly untreated + canTreat) */}
+          {/* Treatment Form (untreated OR in_progress + canTreat) */}
           {canSubmitTreatment && (
-            <form id="ca-treat-form" onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-              {/* Show Before/After slider live once photo APRÈS is chosen; otherwise show Photo AVANT */}
-              {record.photoBefore && previewUrl ? (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className={`text-xs font-semibold uppercase ${mutedCls}`}>
-                      {lang === 'ar'
-                        ? 'معاينة قبل / بعد'
-                        : 'Aperçu comparatif AVANT / APRÈS'}
+            <form
+              id="ca-treat-form"
+              onSubmit={(e) => void handleSubmit(e)}
+              className="space-y-4"
+            >
+              {/* 2-step compact indicator */}
+              <div className={`flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-xs ${subtleCls}`}>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold ${
+                      selectedFile
+                        ? 'bg-emerald-600 text-white'
+                        : darkMode
+                          ? 'bg-sky-500/20 text-sky-300'
+                          : 'bg-[#0b3a8f] text-white'
+                    }`}
+                  >
+                    {selectedFile ? '✓' : '1'}
+                  </span>
+                  <span className="font-semibold">
+                    {isAr ? 'إضافة صورة بعد المعالجة' : 'Photo APRÈS'}
+                  </span>
+                </div>
+                <div className={`h-px flex-1 ${darkMode ? 'bg-slate-700' : 'bg-slate-300'}`} />
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold ${
+                      selectedFile
+                        ? darkMode
+                          ? 'bg-emerald-500/25 text-emerald-300'
+                          : 'bg-emerald-600 text-white'
+                        : darkMode
+                          ? 'bg-slate-800 text-slate-400'
+                          : 'bg-slate-200 text-slate-500'
+                    }`}
+                  >
+                    2
+                  </span>
+                  <span className={`font-semibold ${selectedFile ? '' : mutedCls}`}>
+                    {isAr ? 'تأكيد وإغلاق' : 'Validation immédiate'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Chosen Preview (fixed: renders even when photoBefore is missing!) */}
+              {previewUrl && selectedFile ? (
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className={`text-xs font-semibold uppercase tracking-wide ${mutedCls}`}>
+                      {record.photoBefore
+                        ? isAr
+                          ? 'معاينة قبل / بعد'
+                          : 'Aperçu comparatif AVANT / APRÈS'
+                        : isAr
+                          ? 'معاينة الصورة بعد المعالجة'
+                          : 'Aperçu de la photo APRÈS'}
                     </span>
-                    <button
-                      type="button"
-                      onClick={handleClearFile}
-                      className="text-xs font-medium text-sky-400 hover:underline"
-                    >
-                      {lang === 'ar' ? 'تغيير الصورة' : 'Changer la photo'}
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                          darkMode
+                            ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                            : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        {isAr ? 'تغيير' : 'Remplacer'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleClearFile}
+                        className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                          darkMode
+                            ? 'border-red-500/40 bg-red-500/10 text-red-300 hover:bg-red-500/20'
+                            : 'border-red-200 bg-red-50 text-red-700 hover:bg-red-100'
+                        }`}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        {isAr ? 'حذف' : 'Retirer'}
+                      </button>
+                    </div>
                   </div>
-                  <BeforeAfterSlider
-                    beforeUrl={record.photoBefore}
-                    afterUrl={previewUrl}
-                    beforeLabel={lang === 'ar' ? 'قبل' : 'AVANT'}
-                    afterLabel={lang === 'ar' ? 'بعد' : 'APRÈS'}
-                  />
+
+                  {record.photoBefore ? (
+                    <div className="overflow-hidden rounded-xl border border-slate-700/40">
+                      <BeforeAfterSlider
+                        beforeUrl={record.photoBefore}
+                        afterUrl={previewUrl}
+                        beforeLabel={isAr ? 'قبل' : 'AVANT'}
+                        afterLabel={isAr ? 'بعد' : 'APRÈS'}
+                      />
+                    </div>
+                  ) : (
+                    <div className="relative h-60 overflow-hidden rounded-xl border border-emerald-500/40 bg-slate-950">
+                      <img
+                        src={previewUrl}
+                        alt={isAr ? 'الصورة بعد المعالجة' : 'Aperçu photo APRÈS'}
+                        className="h-full w-full object-cover"
+                      />
+                      <span className="absolute start-2.5 top-2.5 rounded bg-emerald-700/90 px-2 py-0.5 text-[10px] font-bold tracking-wider text-white uppercase">
+                        {isAr ? 'بعد' : 'APRÈS'}
+                      </span>
+                    </div>
+                  )}
+
+                  <div
+                    className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+                      darkMode
+                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                        : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                    }`}
+                  >
+                    <span className="inline-flex min-w-0 items-center gap-2 font-medium">
+                      <ImageIcon className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{selectedFile.name}</span>
+                    </span>
+                    <span className="shrink-0 font-mono tabular-nums opacity-80">
+                      {formatFileSize(selectedFile.size)}
+                    </span>
+                  </div>
                 </div>
               ) : (
                 <>
                   {record.photoBefore && (
-                    <div className="relative h-52 overflow-hidden border border-slate-700/60 bg-slate-950">
+                    <div className="relative h-48 overflow-hidden rounded-xl border border-slate-700/40 bg-slate-950">
                       <AuthImg
                         src={record.photoBefore}
                         alt="Photo AVANT"
                         className="h-full w-full object-cover"
                       />
-                      <span className="absolute start-2.5 top-2.5 bg-slate-950/80 px-2 py-0.5 text-[10px] font-bold tracking-wider text-white uppercase">
-                        {lang === 'ar' ? 'الصورة قبل (للقراءة فقط)' : 'Photo AVANT (lecture seule)'}
+                      <span className="absolute start-2.5 top-2.5 rounded bg-slate-950/80 px-2 py-0.5 text-[10px] font-bold tracking-wider text-white uppercase">
+                        {isAr ? 'الصورة قبل (للقراءة فقط)' : 'Photo AVANT'}
                       </span>
                     </div>
                   )}
@@ -378,45 +560,53 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
                       setIsDragging(false);
                       handleFileChosen(e.dataTransfer.files?.[0]);
                     }}
-                    className={`border border-dashed p-5 text-center transition-colors ${
+                    className={`rounded-xl border-2 border-dashed p-6 text-center transition-colors ${
                       isDragging
-                        ? 'border-emerald-400 bg-emerald-500/10'
+                        ? darkMode
+                          ? 'border-emerald-400 bg-emerald-500/10'
+                          : 'border-emerald-600 bg-emerald-50'
                         : darkMode
-                          ? 'border-slate-600 bg-[#0f2036]/70'
-                          : 'border-slate-300 bg-slate-50'
+                          ? 'border-slate-600 bg-[#0f2036]/70 hover:border-slate-500'
+                          : 'border-slate-300 bg-slate-50 hover:border-slate-400'
                     }`}
                   >
-                    <Upload className={`mx-auto h-6 w-6 ${mutedCls}`} />
-                    <p className="mt-2 text-sm font-semibold">
-                      {lang === 'ar'
+                    <div
+                      className={`mx-auto flex h-11 w-11 items-center justify-center rounded-full ${
+                        darkMode ? 'bg-slate-800 text-emerald-400' : 'bg-white text-emerald-700 shadow-xs'
+                      }`}
+                    >
+                      <Camera className="h-5 w-5" />
+                    </div>
+                    <p className="mt-3 text-sm font-bold">
+                      {isAr
                         ? 'أضف الصورة بعد المعالجة (إلزامية) *'
-                        : 'Ajouter la photo APRÈS traitement (obligatoire) *'}
+                        : 'Ajouter la photo APRÈS traitement *'}
                     </p>
                     <p className={`mt-1 text-xs ${mutedCls}`}>
-                      {lang === 'ar'
-                        ? 'صيغ مقبولة: JPEG, PNG, WebP'
-                        : 'Formats acceptés : JPEG, PNG, WebP — validation immédiate'}
+                      {isAr
+                        ? 'اسحب وأفلت الصورة هنا أو اختر أحد الخيارات (JPEG، PNG، WebP)'
+                        : 'Glissez-déposez une image ici ou utilisez un bouton ci-dessous (JPEG, PNG, WebP)'}
                     </p>
                     <div className="mt-4 flex flex-wrap justify-center gap-2.5">
                       <button
                         type="button"
                         onClick={() => cameraInputRef.current?.click()}
-                        className="inline-flex items-center gap-2 border border-emerald-500/60 bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-500"
+                        className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg bg-emerald-600 px-4 text-xs font-bold text-white transition-colors hover:bg-emerald-500"
                       >
-                        <Camera className="h-3.5 w-3.5" />
-                        {lang === 'ar' ? 'التقاط صورة' : 'Prendre une photo'}
+                        <Camera className="h-4 w-4" />
+                        {isAr ? 'التقاط صورة' : 'Prendre une photo'}
                       </button>
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className={`inline-flex items-center gap-2 border px-3.5 py-2 text-xs font-semibold transition-colors ${
+                        className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-4 text-xs font-semibold transition-colors ${
                           darkMode
-                            ? 'border-slate-600 bg-slate-800/80 text-slate-100 hover:bg-slate-700'
+                            ? 'border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700'
                             : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
                         }`}
                       >
-                        <Upload className="h-3.5 w-3.5" />
-                        {lang === 'ar' ? 'اختيار من الجهاز' : 'Importer une image'}
+                        <Upload className="h-4 w-4" />
+                        {isAr ? 'اختيار من الجهاز' : 'Importer une image'}
                       </button>
                     </div>
                   </div>
@@ -441,14 +631,17 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
 
               {/* Optional Comment */}
               <div>
-                <label
-                  htmlFor="ca-treat-comment"
-                  className={`block text-xs font-semibold uppercase ${mutedCls}`}
-                >
-                  {lang === 'ar'
-                    ? 'تعليق (اختياري)'
-                    : 'Commentaire (facultatif)'}
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="ca-treat-comment"
+                    className={`text-xs font-semibold uppercase tracking-wide ${mutedCls}`}
+                  >
+                    {isAr ? 'تعليق (اختياري)' : 'Commentaire (facultatif)'}
+                  </label>
+                  <span className={`font-mono text-[10px] tabular-nums ${mutedCls}`}>
+                    {comment.length}/500
+                  </span>
+                </div>
                 <textarea
                   id="ca-treat-comment"
                   rows={2}
@@ -456,11 +649,11 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
                   value={comment}
                   onChange={(e) => setComment(e.target.value)}
                   placeholder={
-                    lang === 'ar'
+                    isAr
                       ? 'تفاصيل التدخل المنجز...'
                       : "Précisions sur l'intervention réalisée..."
                   }
-                  className={`mt-1.5 w-full border px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none ${
+                  className={`mt-1.5 w-full rounded-xl border px-3.5 py-2.5 text-sm transition focus:border-emerald-500 focus:outline-none ${
                     darkMode
                       ? 'border-slate-700 bg-[#0f2036] text-slate-100 placeholder:text-slate-500'
                       : 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400'
@@ -469,7 +662,14 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
               </div>
 
               {errorMsg && (
-                <div className="flex items-start gap-2 border border-red-500/50 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-300">
+                <div
+                  role="alert"
+                  className={`flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
+                    darkMode
+                      ? 'border-red-500/50 bg-red-500/10 text-red-300'
+                      : 'border-red-200 bg-red-50 text-red-700'
+                  }`}
+                >
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>{errorMsg}</span>
                 </div>
@@ -480,43 +680,42 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
 
         {/* Footer */}
         <div
-          className={`flex items-center justify-end gap-2.5 border-t px-5 py-3.5 ${
-            darkMode
-              ? 'border-slate-700/80 bg-[#081322]'
-              : 'border-slate-200 bg-slate-50'
+          className={`flex items-center justify-end gap-2.5 border-t px-5 py-3.5 ${borderCls} ${
+            darkMode ? 'bg-[#081322]' : 'bg-slate-50'
           }`}
         >
           <button
             type="button"
             onClick={onClose}
             disabled={submitting}
-            className={`border px-4 py-2 text-xs font-semibold transition-colors ${
+            className={`min-h-10 cursor-pointer rounded-lg border px-4 text-xs font-semibold transition-colors ${
               darkMode
                 ? 'border-slate-700 text-slate-200 hover:bg-slate-800'
-                : 'border-slate-300 text-slate-700 hover:bg-slate-100'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
             }`}
           >
-            {lang === 'ar' ? 'إغلاق' : 'Fermer'}
+            {isAr ? 'إغلاق' : 'Fermer'}
           </button>
           {canSubmitTreatment && (
             <button
               type="submit"
               form="ca-treat-form"
               disabled={!selectedFile || submitting}
-              className="inline-flex items-center gap-2 border border-emerald-500/60 bg-emerald-600 px-5 py-2 text-xs font-bold text-white transition-colors hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-45"
+              className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg bg-emerald-600 px-5 text-xs font-bold text-white transition-colors hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-45"
             >
               <CheckCircle2 className="h-4 w-4" />
               {submitting
-                ? lang === 'ar'
+                ? isAr
                   ? 'جاري التسجيل...'
                   : 'Enregistrement...'
-                : lang === 'ar'
+                : isAr
                   ? 'تأكيد المعالجة'
                   : 'Marquer traité'}
             </button>
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

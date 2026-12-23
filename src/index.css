@@ -252,7 +252,7 @@
   .dark .force-light-paper .hover\:bg-slate-100:hover,
   .dark .ca-light-mode .hover\:bg-slate-100:hover { background-color: #eef3fa !important; }
 
-  /* Keep the floating A4 toolbar meta label legible against the dark #07111f canvas */
+  /* Keep the floating A4 toolbar legible and cohesive against the dark #07111f canvas */
   .dark .ca-synthesis-dark-meta .no-print.text-slate-600,
   .dark .ca-synthesis-dark-meta .no-print.text-slate-600 .font-medium.text-slate-700,
   .dark .ca-synthesis-dark-meta .no-print.text-slate-600 .font-mono-tabular {
@@ -260,6 +260,16 @@
   }
   .dark .ca-synthesis-dark-meta .no-print.text-slate-600 .text-slate-400 {
     color: #64748b !important;
+  }
+  .dark .ca-synthesis-dark-meta .no-print.text-slate-600 button.bg-white {
+    background-color: #0d1d31 !important;
+    border-color: #334155 !important;
+    color: #e2e8f0 !important;
+  }
+  .dark .ca-synthesis-dark-meta .no-print.text-slate-600 button.bg-white:hover {
+    background-color: #162a45 !important;
+    border-color: #38bdf8 !important;
+    color: #ffffff !important;
   }
 }
 
@@ -699,15 +709,15 @@ html[lang='ar'] .tabular-nums:not(.font-mono-tabular) {
 }
 
 .ca-tab-panel {
-  animation: ca-fade-up 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ca-fade-up 340ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .ca-enter {
-  animation: ca-fade-up 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ca-fade-up 380ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .ca-stagger > * {
-  animation: ca-fade-up 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ca-fade-up 360ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 .ca-stagger > *:nth-child(1) { animation-delay: 20ms; }
 .ca-stagger > *:nth-child(2) { animation-delay: 55ms; }
@@ -769,14 +779,20 @@ html[lang='ar'] .tabular-nums:not(.font-mono-tabular) {
 }
 
 @media print {
-  :root, :root.dark {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+
+  :root,
+  :root.dark {
     color-scheme: light;
     --color-canvas: #ffffff;
-    --color-canvas-soft: #ffffff;
+    --color-canvas-soft: #f8fafc;
     --color-surface: #ffffff;
     --color-ink: #0b1b33;
     --color-muted: #5b6b82;
-    --color-line: #e3e9f2;
+    --color-line: #cbd5e1;
     --color-slate-50: #f8fafc;
     --color-slate-100: #f1f5f9;
     --color-slate-200: #e2e8f0;
@@ -790,43 +806,97 @@ html[lang='ar'] .tabular-nums:not(.font-mono-tabular) {
   }
 
   html,
-  body {
+  body,
+  #root,
+  .ca-print-root {
     width: 100% !important;
+    min-height: 0 !important;
     height: auto !important;
     overflow: visible !important;
     background: #ffffff !important;
     background-image: none !important;
+    color: #0b1b33 !important;
     margin: 0 !important;
     padding: 0 !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
 
-  *, *::before, *::after {
+  *,
+  *::before,
+  *::after {
     box-shadow: none !important;
     animation: none !important;
     transition: none !important;
     backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  .ca-tab-panel,
+  .ca-enter,
+  .ca-stagger > *,
+  .ca-bar-grow,
+  .ca-drawer-in,
+  .ca-card-lift {
+    transform: none !important;
+    opacity: 1 !important;
+    animation: none !important;
   }
 
   .no-print {
     display: none !important;
   }
 
+  .ca-print-root main,
+  .ca-print-root .force-light-paper {
+    overflow: visible !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    background: #ffffff !important;
+  }
+
+  .ca-print-cover {
+    border-radius: 0 !important;
+    border: none !important;
+    margin-bottom: 10px !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .ca-print-cover img {
+    transform: none !important;
+  }
+
   .print-only-sheet {
     box-shadow: none !important;
     border: none !important;
-    margin: 0 auto !important;
-    min-height: auto !important;
+    border-radius: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
     max-width: 100% !important;
+    min-height: 0 !important;
+    background: #ffffff !important;
+    gap: 12px !important;
+    overflow: visible !important;
   }
 
   .print-only-sheet header,
   .print-only-sheet footer,
+  .print-only-sheet section,
   .print-only-sheet article,
-  .print-only-sheet tr {
-    break-inside: avoid;
-    page-break-inside: avoid;
+  .print-only-sheet tr,
+  .print-only-sheet .ca-kpi-card {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .print-only-sheet svg {
+    overflow: visible !important;
+    max-width: 100% !important;
   }
 
   .print-only-sheet thead {

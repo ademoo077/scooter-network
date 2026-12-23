@@ -563,7 +563,7 @@ describe('Phase 1 — responsable_ca RBAC, Isolation, Treatment & Permissions', 
     ).toBe(403);
   });
 
-  it('validates strict treatment rules: mandatory photo APRÈS, no extra fields, untreated->treated only, immediate validation', async () => {
+  it('validates strict treatment rules: mandatory photo APRÈS, no extra fields, open->treated only, immediate validation', async () => {
     // 1. CA A cannot treat CA B item -> 404
     const fdCross = new FormData();
     fdCross.append('photo', new Blob([PNG_1X1], { type: 'image/png' }), 'apres.png');
@@ -601,18 +601,18 @@ describe('Phase 1 — responsable_ca RBAC, Isolation, Treatment & Permissions', 
     );
     expect(badFileRes.status).toBe(403);
 
-    // 5. Cannot treat in_progress or already treated -> 409
-    const fdInProg = new FormData();
-    fdInProg.append('photo', new Blob([PNG_1X1], { type: 'image/png' }), 'apres.png');
-    expect(
-      (await caAClient.request(`/api/anomalies/${ids.caAValidInProgress}/treat`, { method: 'POST', formData: fdInProg })).status
-    ).toBe(409);
-
+    // 5. Already treated cannot be reopened -> 409; in_progress can be closed with photo APRÈS -> 200
     const fdTreated = new FormData();
     fdTreated.append('photo', new Blob([PNG_1X1], { type: 'image/png' }), 'apres.png');
     expect(
       (await caAClient.request(`/api/anomalies/${ids.caAValidTreated}/treat`, { method: 'POST', formData: fdTreated })).status
     ).toBe(409);
+
+    const fdInProg = new FormData();
+    fdInProg.append('photo', new Blob([PNG_1X1], { type: 'image/png' }), 'apres.png');
+    const inProgRes = await caAClient.request(`/api/anomalies/${ids.caAValidInProgress}/treat`, { method: 'POST', formData: fdInProg });
+    expect(inProgRes.status).toBe(200);
+    expect((await inProgRes.json()).anomaly.status).toBe('treated');
 
     // 6. Valid treatment succeeds with immediate validation despite global validationRequired = true
     const fdOk = new FormData();

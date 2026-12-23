@@ -596,6 +596,7 @@ export interface BreakdownRow<T extends string = string> {
 
 export type FilterDimension =
   | { kind: 'circonscription'; value: CirconscriptionId; title: string }
+  | { kind: 'commune'; value: string; title: string }
   | { kind: 'type'; value: AnomalyTypeId; title: string }
   | { kind: 'domain'; value: number; title: string }
   | { kind: 'group'; value: number; title: string }

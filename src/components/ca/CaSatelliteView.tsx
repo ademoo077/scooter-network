@@ -1,14 +1,24 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
   Clock,
   Crosshair,
   ExternalLink,
   Layers,
+  List,
   MapPin,
+  Maximize2,
+  Minimize2,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { ANOMALY_TYPES, CIRCONSCRIPTIONS } from '../../data/anomaliesData';
@@ -64,7 +74,7 @@ function buildClusterSvgIcon(group: ClusterGroup): L.DivIcon {
   const html = `
     <div class="ca-marker-enter" style="position:relative;width:46px;height:46px;display:flex;align-items:center;justify-content:center;cursor:pointer;">
       <svg width="46" height="46" viewBox="0 0 46 46">
-        <circle cx="23" cy="23" r="18" fill="rgba(7,17,31,0.9)" stroke="rgba(148,163,184,0.28)" stroke-width="5"></circle>
+        <circle cx="23" cy="23" r="18" fill="rgba(7,17,31,0.92)" stroke="rgba(148,163,184,0.28)" stroke-width="5"></circle>
         ${untreated > 0 ? `<circle cx="23" cy="23" r="18" fill="none" stroke="#ef4444" stroke-width="5" stroke-dasharray="${lenRed} ${c}" stroke-dashoffset="0" transform="rotate(-90 23 23)"></circle>` : ''}
         ${inProgress > 0 ? `<circle cx="23" cy="23" r="18" fill="none" stroke="#38bdf8" stroke-width="5" stroke-dasharray="${lenBlue} ${c}" stroke-dashoffset="${-lenRed}" transform="rotate(-90 23 23)"></circle>` : ''}
         ${treated > 0 ? `<circle cx="23" cy="23" r="18" fill="none" stroke="#10b981" stroke-width="5" stroke-dasharray="${lenGreen} ${c}" stroke-dashoffset="${-(lenRed + lenBlue)}" transform="rotate(-90 23 23)"></circle>` : ''}
@@ -83,13 +93,15 @@ function buildClusterSvgIcon(group: ClusterGroup): L.DivIcon {
 
 function buildSingleMarkerIcon(rec: AnomalyRecord, isSelected: boolean): L.DivIcon {
   const large = rec.status === 'untreated' && (rec.priority === 'critique' || isOverdue(rec));
-  const size = large ? 40 : 32;
-  const ringScale = isSelected ? 'box-shadow:0 0 0 3px #ffffff,0 6px 16px rgba(0,0,0,0.45);' : 'box-shadow:0 4px 12px rgba(0,0,0,0.4);';
+  const size = isSelected ? Math.max(38, large ? 44 : 38) : large ? 40 : 32;
+  const ringScale = isSelected
+    ? 'box-shadow:0 0 0 3px #ffffff,0 0 0 6px rgba(14,165,233,0.75),0 6px 18px rgba(0,0,0,0.48);'
+    : 'box-shadow:0 4px 12px rgba(0,0,0,0.4);';
 
   let svg = '';
   if (rec.status === 'treated') {
     svg = `
-      <div class="ca-marker-enter" style="width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;border-radius:999px;background:#059669;border:2px solid #ffffff;${ringScale}cursor:pointer;transition:transform 200ms ease;">
+      <div class="ca-marker-enter" style="width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;border-radius:999px;background:#059669;border:2px solid #ffffff;${ringScale}cursor:pointer;transition:transform 180ms ease;">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="20 6 9 17 4 12"></polyline>
         </svg>
@@ -97,7 +109,7 @@ function buildSingleMarkerIcon(rec: AnomalyRecord, isSelected: boolean): L.DivIc
     `;
   } else if (rec.status === 'in_progress') {
     svg = `
-      <div class="ca-marker-enter" style="width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;border-radius:999px;background:#0284c7;border:2px solid #ffffff;${ringScale}cursor:pointer;transition:transform 200ms ease;">
+      <div class="ca-marker-enter" style="width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;border-radius:999px;background:#0284c7;border:2px solid #ffffff;${ringScale}cursor:pointer;transition:transform 180ms ease;">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="9"></circle>
           <polyline points="12 7 12 12 15 14"></polyline>
@@ -108,7 +120,7 @@ function buildSingleMarkerIcon(rec: AnomalyRecord, isSelected: boolean): L.DivIc
     svg = `
       <div class="ca-marker-enter" style="position:relative;width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;cursor:pointer;">
         <span class="ca-alert-pulse-ring" style="position:absolute;inset:2px;border-radius:999px;background:rgba(239,68,68,0.45);pointer-events:none;"></span>
-        <svg width="${size}" height="${size}" viewBox="0 0 36 36" style="position:relative;filter:drop-shadow(0 3px 6px rgba(0,0,0,0.45));">
+        <svg width="${size}" height="${size}" viewBox="0 0 36 36" style="position:relative;filter:drop-shadow(0 3px 6px rgba(0,0,0,0.48));">
           <path d="M18 3 L34 31 L2 31 Z" fill="#dc2626" stroke="${isSelected ? '#fde047' : '#ffffff'}" stroke-width="2.4" stroke-linejoin="round"></path>
           <line x1="18" y1="13" x2="18" y2="21" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round"></line>
           <circle cx="18" cy="26" r="1.8" fill="#ffffff"></circle>
@@ -133,6 +145,8 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
   lang,
   onTreatRecord,
 }) => {
+  const isAr = lang === 'ar';
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markerLayerRef = useRef<L.LayerGroup | null>(null);
@@ -142,9 +156,14 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
   const planLayerRef = useRef<L.TileLayer | null>(null);
 
   const [tileMode, setTileMode] = useState<TileMode>('hybrid');
+  const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | AnomalyStatus>('all');
   const [communeFilter, setCommuneFilter] = useState<string>('');
+  const [epicFilter, setEpicFilter] = useState<string>('');
   const [critiqueOnly, setCritiqueOnly] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(true);
+  const [listOpen, setListOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [zoomLevel, setZoomLevel] = useState(12);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const didInitialFitRef = useRef(false);
@@ -154,22 +173,118 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
     [circonscriptionId]
   );
 
+  const geoAnomalies = useMemo(
+    () =>
+      anomalies.filter(
+        (a) =>
+          Boolean(a.coordinates) &&
+          Number.isFinite(a.coordinates!.lat) &&
+          Number.isFinite(a.coordinates!.lng) &&
+          !(a.coordinates!.lat === 0 && a.coordinates!.lng === 0)
+      ),
+    [anomalies]
+  );
+
+  const unlocatedCount = anomalies.length - geoAnomalies.length;
+
+  const availableEpics = useMemo(() => {
+    const set = new Set<string>();
+    for (const a of geoAnomalies) {
+      if (a.epic) set.add(a.epic);
+    }
+    return Array.from(set).sort();
+  }, [geoAnomalies]);
+
+  const statusCounts = useMemo(() => {
+    const untreated = geoAnomalies.filter((a) => a.status === 'untreated').length;
+    const inProgress = geoAnomalies.filter((a) => a.status === 'in_progress').length;
+    const treated = geoAnomalies.filter((a) => a.status === 'treated').length;
+    return {
+      all: geoAnomalies.length,
+      untreated,
+      in_progress: inProgress,
+      treated,
+    };
+  }, [geoAnomalies]);
+
   const filtered = useMemo(() => {
-    return anomalies.filter((a) => {
-      if (!a.coordinates || !Number.isFinite(a.coordinates.lat) || !Number.isFinite(a.coordinates.lng)) {
-        return false;
-      }
+    const q = searchQuery.trim().toLowerCase();
+    return geoAnomalies.filter((a) => {
       if (statusFilter !== 'all' && a.status !== statusFilter) return false;
       if (communeFilter && a.commune !== communeFilter) return false;
+      if (epicFilter && a.epic !== epicFilter) return false;
       if (critiqueOnly && a.priority !== 'critique') return false;
+      if (q) {
+        const hay = `${a.reference} ${a.commune} ${a.location ?? ''} ${a.epic} ${a.domaineAr ?? ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
       return true;
     });
-  }, [anomalies, statusFilter, communeFilter, critiqueOnly]);
+  }, [geoAnomalies, statusFilter, communeFilter, epicFilter, critiqueOnly, searchQuery]);
+
+  const activeFilterCount =
+    (statusFilter !== 'all' ? 1 : 0) +
+    (communeFilter ? 1 : 0) +
+    (epicFilter ? 1 : 0) +
+    (critiqueOnly ? 1 : 0) +
+    (searchQuery.trim() ? 1 : 0);
+
+  const resetFilters = () => {
+    setSearchQuery('');
+    setStatusFilter('all');
+    setCommuneFilter('');
+    setEpicFilter('');
+    setCritiqueOnly(false);
+  };
+
+  const selectedIndex = useMemo(
+    () => (selectedId ? filtered.findIndex((a) => a.id === selectedId) : -1),
+    [filtered, selectedId]
+  );
 
   const selectedRecord = useMemo(
     () => (selectedId ? anomalies.find((a) => a.id === selectedId) ?? null : null),
     [anomalies, selectedId]
   );
+
+  const focusOnRecord = useCallback((rec: AnomalyRecord) => {
+    setSelectedId(rec.id);
+    if (mapRef.current && rec.coordinates) {
+      const targetZoom = Math.max(mapRef.current.getZoom(), 16);
+      mapRef.current.flyTo([rec.coordinates.lat, rec.coordinates.lng], targetZoom, {
+        duration: 0.45,
+      });
+    }
+  }, []);
+
+  const handleNavigate = (dir: -1 | 1) => {
+    if (filtered.length === 0) return;
+    const nextIdx =
+      selectedIndex < 0
+        ? 0
+        : (selectedIndex + dir + filtered.length) % filtered.length;
+    focusOnRecord(filtered[nextIdx]);
+  };
+
+  // Track browser fullscreen state
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+      window.setTimeout(() => mapRef.current?.invalidateSize(), 150);
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const toggleFullscreen = () => {
+    const el = rootRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.();
+    } else {
+      void el.requestFullscreen?.();
+    }
+  };
 
   // Initialize Leaflet map once
   useEffect(() => {
@@ -180,9 +295,12 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
       zoom: 12,
       minZoom: 9,
       maxZoom: 19,
-      zoomControl: true,
+      zoomControl: false,
       attributionControl: true,
     });
+
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
+    L.control.scale({ imperial: false, metric: true, position: 'bottomright' }).addTo(map);
 
     satelliteLayerRef.current = L.tileLayer(
       'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
@@ -212,17 +330,22 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
     );
 
     markerLayerRef.current = L.layerGroup().addTo(map);
-    L.control.scale({ imperial: false, metric: true, position: 'bottomright' }).addTo(map);
 
     map.on('zoomend', () => {
       setZoomLevel(map.getZoom());
     });
 
     mapRef.current = map;
-    const resizeTimer = window.setTimeout(() => map.invalidateSize(), 150);
+
+    const resizeObserver = new ResizeObserver(() => {
+      map.invalidateSize();
+    });
+    resizeObserver.observe(containerRef.current);
+    const resizeTimer = window.setTimeout(() => map.invalidateSize(), 180);
 
     return () => {
       window.clearTimeout(resizeTimer);
+      resizeObserver.disconnect();
       map.remove();
       mapRef.current = null;
       markerLayerRef.current = null;
@@ -257,20 +380,24 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
     }
   }, [tileMode]);
 
-  // Fit bounds to CA points on initial load
-  const fitAllPoints = () => {
+  const fitAllPoints = useCallback(() => {
     const map = mapRef.current;
     if (!map || filtered.length === 0) return;
     if (filtered.length === 1) {
       const p = filtered[0].coordinates!;
-      map.setView([p.lat, p.lng], 15, { animate: true });
+      map.setView([p.lat, p.lng], 16, { animate: true });
       return;
     }
     const bounds = L.latLngBounds(
       filtered.map((a) => [a.coordinates!.lat, a.coordinates!.lng] as [number, number])
     );
-    map.fitBounds(bounds, { padding: [48, 48], maxZoom: 16, animate: true });
-  };
+    map.fitBounds(bounds, {
+      paddingTopLeft: [340, 64],
+      paddingBottomRight: [64, 84],
+      maxZoom: 16,
+      animate: true,
+    });
+  }, [filtered]);
 
   useEffect(() => {
     if (didInitialFitRef.current) return;
@@ -278,10 +405,9 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
       didInitialFitRef.current = true;
       fitAllPoints();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filtered.length]);
+  }, [filtered.length, fitAllPoints]);
 
-  // Zoom-aware pixel proximity clustering & markers render
+  // Render zoom-aware clusters and markers
   useEffect(() => {
     const map = mapRef.current;
     const layer = markerLayerRef.current;
@@ -295,7 +421,14 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
         const pos = rec.coordinates!;
         const marker = L.marker([pos.lat, pos.lng], {
           icon: buildSingleMarkerIcon(rec, rec.id === selectedId),
-          zIndexOffset: rec.status === 'untreated' ? 200 : rec.status === 'in_progress' ? 100 : 0,
+          zIndexOffset:
+            rec.id === selectedId
+              ? 400
+              : rec.status === 'untreated'
+                ? 200
+                : rec.status === 'in_progress'
+                  ? 100
+                  : 0,
         });
         marker.on('click', () => {
           setSelectedId(rec.id);
@@ -338,7 +471,14 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
         const rec = g.items[0];
         const marker = L.marker([g.lat, g.lng], {
           icon: buildSingleMarkerIcon(rec, rec.id === selectedId),
-          zIndexOffset: rec.status === 'untreated' ? 200 : rec.status === 'in_progress' ? 100 : 0,
+          zIndexOffset:
+            rec.id === selectedId
+              ? 400
+              : rec.status === 'untreated'
+                ? 200
+                : rec.status === 'in_progress'
+                  ? 100
+                  : 0,
         });
         marker.on('click', () => setSelectedId(rec.id));
         marker.addTo(layer);
@@ -351,274 +491,546 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
           const bounds = L.latLngBounds(
             g.items.map((a) => [a.coordinates!.lat, a.coordinates!.lng] as [number, number])
           );
-          map.fitBounds(bounds, { padding: [56, 56], maxZoom: 17, animate: true });
+          map.fitBounds(bounds, { padding: [72, 72], maxZoom: 17, animate: true });
         });
         marker.addTo(layer);
       }
     }
   }, [filtered, zoomLevel, selectedId]);
 
-  const panelCls = darkMode
-    ? 'border-slate-800 bg-[#0f2036] text-slate-100'
-    : 'border-slate-200 bg-white text-slate-900';
+  const glassCls = darkMode
+    ? 'border-white/15 bg-[#07111f]/82 text-slate-100 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.65)] backdrop-blur-md'
+    : 'border-slate-300/80 bg-white/88 text-[#0b1b33] shadow-[0_12px_28px_-10px_rgba(11,27,51,0.28)] backdrop-blur-md';
   const inputCls = darkMode
-    ? 'border-slate-700 bg-[#07111f] text-slate-100 focus:border-sky-400'
-    : 'border-slate-300 bg-white text-slate-900 focus:border-sky-600';
-  const mutedCls = darkMode ? 'text-slate-400' : 'text-slate-500';
+    ? 'border-slate-700/80 bg-[#0d1d31]/90 text-slate-100 placeholder:text-slate-400 focus:border-sky-400'
+    : 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:border-[#0b3a8f]';
+  const dividerCls = darkMode ? 'border-white/10' : 'border-slate-200';
+  const mutedCls = darkMode ? 'text-slate-300/80' : 'text-slate-600';
+  const btnIdleCls = darkMode
+    ? 'border-slate-700/80 bg-[#0d1d31]/75 text-slate-200 hover:bg-slate-800/90 hover:text-white'
+    : 'border-slate-200 bg-white/90 text-slate-700 hover:bg-slate-100 hover:text-slate-900';
 
   const typeMeta = selectedRecord
     ? ANOMALY_TYPES.find((t) => t.id === selectedRecord.type)
     : null;
 
   return (
-    <div className="space-y-4">
-      {/* Compact Toolbar */}
-      <div className={`flex flex-wrap items-center justify-between gap-3 border p-3.5 ${panelCls}`}>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className={`flex border ${darkMode ? 'border-slate-700 bg-[#07111f]' : 'border-slate-300 bg-slate-50'}`}>
-            {(
-              [
-                { id: 'all', label: lang === 'ar' ? 'الكل' : 'Tous' },
-                { id: 'untreated', label: lang === 'ar' ? 'غير معالج' : 'Non traités' },
-                { id: 'in_progress', label: lang === 'ar' ? 'قيد المعالجة' : 'En cours' },
-                { id: 'treated', label: lang === 'ar' ? 'معالج' : 'Traités' },
-              ] as const
-            ).map((opt) => (
+    <div
+      ref={rootRef}
+      dir={isAr ? 'rtl' : 'ltr'}
+      className={`relative w-full overflow-hidden bg-[#0b1829] ${
+        isFullscreen ? 'h-screen' : 'h-[calc(100dvh-3.5rem)] min-h-[520px]'
+      }`}
+    >
+      {/* Edge-to-edge full-screen Leaflet Map */}
+      <div ref={containerRef} className="h-full w-full" />
+
+      {/* FLOATING TOP-START HUD: CA Title + Collapsible Filter Panel */}
+      <div className="pointer-events-none absolute start-3 top-3 z-[400] flex max-w-[calc(100%-5.5rem)] flex-col gap-2 sm:w-[320px]">
+        <div className={`pointer-events-auto rounded-2xl border ${glassCls}`}>
+          {/* Compact header bar */}
+          <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+            <div className="min-w-0">
+              <p className="truncate text-xs font-extrabold tracking-tight">
+                {caDef?.label ?? circonscriptionId}
+              </p>
+              <p className={`font-mono text-[11px] font-medium tabular-nums ${mutedCls}`}>
+                {filtered.length}/{geoAnomalies.length}{' '}
+                {isAr ? 'نقطة محددة' : 'point(s) géolocalisé(s)'}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {activeFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  title={isAr ? 'إعادة ضبط' : 'Réinitialiser'}
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[10.5px] font-semibold transition ${
+                    darkMode
+                      ? 'border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                      : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                  }`}
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span className="font-mono tabular-nums">{activeFilterCount}</span>
+                </button>
+              )}
               <button
-                key={opt.id}
                 type="button"
-                onClick={() => setStatusFilter(opt.id)}
-                className={`px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  statusFilter === opt.id
-                    ? 'bg-sky-600 text-white'
-                    : darkMode
-                      ? 'text-slate-300 hover:text-white'
-                      : 'text-slate-600 hover:text-slate-900'
-                }`}
+                onClick={() => setFiltersOpen((v) => !v)}
+                aria-expanded={filtersOpen}
+                aria-label={isAr ? 'تصفية الخريطة' : 'Afficher ou masquer les filtres'}
+                className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${btnIdleCls}`}
               >
-                {opt.label}
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{isAr ? 'تصفية' : 'Filtres'}</span>
+                {filtersOpen ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
               </button>
-            ))}
+            </div>
           </div>
 
-          <select
-            value={communeFilter}
-            onChange={(e) => setCommuneFilter(e.target.value)}
-            aria-label={lang === 'ar' ? 'البلدية' : 'Commune'}
-            className={`border px-2.5 py-1.5 text-xs focus:outline-none ${inputCls}`}
-          >
-            <option value="">{lang === 'ar' ? 'كل البلديات' : 'Toutes communes'}</option>
-            {(caDef?.communeDetails ?? []).map((c) => (
-              <option key={c.nameFr} value={c.nameFr}>
-                {lang === 'ar' ? c.nameAr : c.nameFr}
-              </option>
-            ))}
-          </select>
+          {/* Collapsible Floating Filter Body */}
+          {filtersOpen && (
+            <div className={`space-y-2.5 border-t px-3.5 py-3 ${dividerCls}`}>
+              {/* Search */}
+              <div className="relative">
+                <Search className={`pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 ${mutedCls}`} />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={
+                    isAr
+                      ? 'بحث (مرجع، بلدية، موقع...)'
+                      : 'Rechercher (réf., commune, lieu...)'
+                  }
+                  className={`w-full rounded-lg border py-1.5 pe-7 ps-8 text-xs focus:outline-none ${inputCls}`}
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label={isAr ? 'مسح' : 'Effacer'}
+                    className={`absolute end-2 top-1/2 -translate-y-1/2 cursor-pointer ${mutedCls} hover:opacity-100`}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
 
-          <button
-            type="button"
-            onClick={() => setCritiqueOnly((p) => !p)}
-            className={`border px-3 py-1.5 text-xs font-semibold transition-colors ${
-              critiqueOnly
-                ? 'border-red-500 bg-red-600 text-white'
-                : darkMode
-                  ? 'border-slate-700 text-slate-300 hover:bg-slate-800'
-                  : 'border-slate-300 text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            {lang === 'ar' ? 'حرجة فقط' : 'Critiques'}
-          </button>
+              {/* Status segmented grid with counts */}
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    {
+                      id: 'all',
+                      label: isAr ? 'الكل' : 'Tous',
+                      count: statusCounts.all,
+                      activeCls: 'border-sky-500 bg-sky-600 text-white',
+                    },
+                    {
+                      id: 'untreated',
+                      label: isAr ? 'غير معالج' : 'Non traités',
+                      count: statusCounts.untreated,
+                      activeCls: 'border-red-500 bg-red-600 text-white',
+                    },
+                    {
+                      id: 'in_progress',
+                      label: isAr ? 'قيد المعالجة' : 'En cours',
+                      count: statusCounts.in_progress,
+                      activeCls: 'border-sky-500 bg-sky-700 text-white',
+                    },
+                    {
+                      id: 'treated',
+                      label: isAr ? 'معالج' : 'Traités',
+                      count: statusCounts.treated,
+                      activeCls: 'border-emerald-500 bg-emerald-600 text-white',
+                    },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setStatusFilter(opt.id)}
+                    className={`flex cursor-pointer items-center justify-between gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                      statusFilter === opt.id ? opt.activeCls : btnIdleCls
+                    }`}
+                  >
+                    <span className="truncate">{opt.label}</span>
+                    <span className="font-mono text-[10.5px] tabular-nums opacity-90">
+                      {opt.count}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              {/* Commune & EPIC dropdowns */}
+              <div className="grid grid-cols-2 gap-1.5">
+                <select
+                  value={communeFilter}
+                  onChange={(e) => setCommuneFilter(e.target.value)}
+                  aria-label={isAr ? 'البلدية' : 'Commune'}
+                  className={`rounded-lg border px-2 py-1.5 text-[11px] font-medium focus:outline-none ${inputCls}`}
+                >
+                  <option value="">{isAr ? 'كل البلديات' : 'Communes'}</option>
+                  {(caDef?.communeDetails ?? []).map((c) => (
+                    <option key={c.nameFr} value={c.nameFr}>
+                      {isAr ? c.nameAr : c.nameFr}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={epicFilter}
+                  onChange={(e) => setEpicFilter(e.target.value)}
+                  aria-label="EPIC"
+                  className={`rounded-lg border px-2 py-1.5 text-[11px] font-medium focus:outline-none ${inputCls}`}
+                >
+                  <option value="">{isAr ? 'كل الهيئات' : 'Tous EPIC'}</option>
+                  {availableEpics.map((ep) => (
+                    <option key={ep} value={ep}>
+                      {ep}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Critical toggle + quick list button */}
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setCritiqueOnly((p) => !p)}
+                  className={`flex-1 cursor-pointer rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                    critiqueOnly
+                      ? 'border-red-500 bg-red-600 text-white'
+                      : btnIdleCls
+                  }`}
+                >
+                  {isAr ? 'حرجة فقط' : 'Critiques uniquement'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setListOpen((p) => !p)}
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                    listOpen
+                      ? 'border-sky-500 bg-sky-600 text-white'
+                      : btnIdleCls
+                  }`}
+                >
+                  <List className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'القائمة' : 'Liste'}</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className={`inline-flex items-center border ${darkMode ? 'border-slate-700 bg-[#07111f]' : 'border-slate-300 bg-slate-50'}`}>
-            <Layers className="mx-2 h-3.5 w-3.5 opacity-70" />
-            {(
-              [
-                { id: 'hybrid', label: lang === 'ar' ? 'هجين' : 'Hybride' },
-                { id: 'satellite', label: lang === 'ar' ? 'قمر اصطناعي' : 'Satellite' },
-                { id: 'plan', label: lang === 'ar' ? 'خريطة' : 'Plan' },
-              ] as const
-            ).map((m) => (
+        {/* Floating Quick Jump List */}
+        {listOpen && (
+          <div className={`pointer-events-auto max-h-[42dvh] overflow-hidden rounded-2xl border ${glassCls}`}>
+            <div className={`flex items-center justify-between border-b px-3.5 py-2 ${dividerCls}`}>
+              <span className="text-[11px] font-bold">
+                {isAr ? `النقاط الظاهرة (${filtered.length})` : `Points affichés (${filtered.length})`}
+              </span>
               <button
-                key={m.id}
                 type="button"
-                onClick={() => setTileMode(m.id)}
-                className={`px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
-                  tileMode === m.id
-                    ? 'bg-slate-700 text-white'
-                    : darkMode
-                      ? 'text-slate-400 hover:text-white'
-                      : 'text-slate-600 hover:text-slate-900'
-                }`}
+                onClick={() => setListOpen(false)}
+                aria-label={isAr ? 'إغلاق القائمة' : 'Fermer la liste'}
+                className={`cursor-pointer rounded p-1 ${mutedCls} hover:opacity-100`}
               >
-                {m.label}
+                <X className="h-3.5 w-3.5" />
               </button>
-            ))}
+            </div>
+            <div className="max-h-[34dvh] divide-y divide-white/10 overflow-y-auto">
+              {filtered.length === 0 ? (
+                <p className={`px-3.5 py-6 text-center text-xs ${mutedCls}`}>
+                  {isAr ? 'لا توجد نقاط مطابقة.' : 'Aucun point correspondant.'}
+                </p>
+              ) : (
+                filtered.map((rec) => {
+                  const active = rec.id === selectedId;
+                  return (
+                    <button
+                      key={rec.id}
+                      type="button"
+                      onClick={() => focusOnRecord(rec)}
+                      className={`flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-start transition ${
+                        active
+                          ? darkMode
+                            ? 'bg-sky-500/20'
+                            : 'bg-sky-50'
+                          : darkMode
+                            ? 'hover:bg-white/5'
+                            : 'hover:bg-slate-100/80'
+                      }`}
+                    >
+                      <span
+                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                          rec.status === 'treated'
+                            ? 'bg-emerald-500'
+                            : rec.status === 'in_progress'
+                              ? 'bg-sky-500'
+                              : 'bg-red-500'
+                        }`}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-mono text-[11px] font-bold tabular-nums">
+                          {rec.reference} · {rec.epic}
+                        </p>
+                        <p className={`truncate text-[11px] ${mutedCls}`}>
+                          {rec.commune} — {rec.location}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
           </div>
-
-          <button
-            type="button"
-            onClick={fitAllPoints}
-            className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-xs font-semibold ${
-              darkMode
-                ? 'border-slate-700 text-slate-200 hover:bg-slate-800'
-                : 'border-slate-300 text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            <Crosshair className="h-3.5 w-3.5" />
-            {lang === 'ar' ? 'توسيط' : 'Recentrer'}
-          </button>
-        </div>
+        )}
       </div>
 
-      {/* Map + Side Inspector Layout */}
-      <div className="grid gap-4 lg:grid-cols-12">
-        <div
-          className={`relative overflow-hidden border ${
-            selectedRecord ? 'lg:col-span-8' : 'lg:col-span-12'
-          } ${darkMode ? 'border-slate-800' : 'border-slate-300'}`}
-        >
-          <div
-            ref={containerRef}
-            className="h-[62vh] min-h-[420px] w-full bg-[#0b1829]"
-          />
-
-          {/* Compact Map Legend */}
-          <div className="pointer-events-none absolute bottom-3 start-3 z-[400] flex flex-wrap items-center gap-3 border border-white/15 bg-[#07111f]/85 px-3 py-1.5 text-[11px] font-medium text-slate-100 backdrop-blur-sm">
-            <span className="inline-flex items-center gap-1.5">
-              <AlertTriangle className="h-3 w-3 text-red-400" />
-              {lang === 'ar' ? 'غير معالج' : 'Non traité'}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <Clock className="h-3 w-3 text-sky-400" />
-              {lang === 'ar' ? 'قيد المعالجة' : 'En cours'}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <CheckCircle2 className="h-3 w-3 text-emerald-400" />
-              {lang === 'ar' ? 'معالج' : 'Traité'}
-            </span>
-            <span className="font-mono tabular-nums text-slate-300">
-              {filtered.length} pt(s)
-            </span>
-          </div>
-        </div>
-
-        {/* Read-only Inspector Panel with BeforeAfterSlider + Direct Treat Action */}
-        {selectedRecord && (
-          <aside className={`flex flex-col border lg:col-span-4 ${panelCls}`}>
-            <div
-              className={`flex items-start justify-between gap-2 border-b px-4 py-3.5 ${
-                darkMode ? 'border-slate-800' : 'border-slate-200'
+      {/* FLOATING TOP-END CONTROLS: Layer Switcher + Recenter + Fullscreen */}
+      <div className="absolute end-3 top-3 z-[400] flex flex-wrap items-center justify-end gap-1.5">
+        <div className={`inline-flex items-center overflow-hidden rounded-xl border p-0.5 ${glassCls}`}>
+          <Layers className="mx-1.5 hidden h-3.5 w-3.5 opacity-70 sm:block" />
+          {(
+            [
+              { id: 'hybrid', label: isAr ? 'هجين' : 'Hybride' },
+              { id: 'satellite', label: isAr ? 'قمر' : 'Satellite' },
+              { id: 'plan', label: isAr ? 'خريطة' : 'Plan' },
+            ] as const
+          ).map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setTileMode(m.id)}
+              className={`cursor-pointer rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                tileMode === m.id
+                  ? 'bg-sky-600 text-white'
+                  : darkMode
+                    ? 'text-slate-300 hover:bg-white/10 hover:text-white'
+                    : 'text-slate-700 hover:bg-slate-200/70 hover:text-slate-900'
               }`}
             >
-              <div className="min-w-0">
+              {m.label}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          onClick={fitAllPoints}
+          title={isAr ? 'توسيط على كل النقاط' : 'Recentrer sur tous les points'}
+          aria-label={isAr ? 'توسيط' : 'Recentrer'}
+          className={`inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border transition ${glassCls}`}
+        >
+          <Crosshair className="h-4 w-4" />
+        </button>
+
+        <button
+          type="button"
+          onClick={toggleFullscreen}
+          title={isFullscreen ? 'Quitter le plein écran' : 'Plein écran'}
+          aria-label={isFullscreen ? 'Quitter le plein écran' : 'Plein écran'}
+          className={`inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border transition ${glassCls}`}
+        >
+          {isFullscreen ? (
+            <Minimize2 className="h-4 w-4" />
+          ) : (
+            <Maximize2 className="h-4 w-4" />
+          )}
+        </button>
+      </div>
+
+      {/* FLOATING BOTTOM-START LEGEND */}
+      <div
+        className={`pointer-events-none absolute bottom-4 start-3 z-[400] hidden flex-wrap items-center gap-3 rounded-xl border px-3 py-1.5 text-[11px] font-semibold sm:flex ${glassCls}`}
+      >
+        <span className="inline-flex items-center gap-1.5">
+          <AlertTriangle className="h-3 w-3 text-red-500" />
+          {isAr ? 'غير معالج' : 'Non traité'}
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <Clock className="h-3 w-3 text-sky-500" />
+          {isAr ? 'قيد المعالجة' : 'En cours'}
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <CheckCircle2 className="h-3 w-3 text-emerald-500" />
+          {isAr ? 'معالج' : 'Traité'}
+        </span>
+        {unlocatedCount > 0 && (
+          <span className={`font-mono text-[10.5px] tabular-nums ${mutedCls}`}>
+            · +{unlocatedCount} {isAr ? 'دون إحداثيات' : 'sans GPS'}
+          </span>
+        )}
+      </div>
+
+      {/* Empty state floating notice */}
+      {filtered.length === 0 && (
+        <div className="pointer-events-none absolute inset-x-0 top-1/2 z-[390] flex -translate-y-1/2 justify-center px-4">
+          <div className={`pointer-events-auto max-w-sm rounded-2xl border px-5 py-4 text-center ${glassCls}`}>
+            <p className="text-sm font-bold">
+              {isAr
+                ? 'لا توجد نقاط مطابقة للتصفية'
+                : 'Aucun signalement géolocalisé'}
+            </p>
+            <p className={`mt-1 text-xs ${mutedCls}`}>
+              {isAr
+                ? 'جرّب تعديل معايير البحث أو إعادة ضبط التصفية.'
+                : 'Ajustez vos filtres ou réinitialisez la vue pour afficher tous les points.'}
+            </p>
+            {activeFilterCount > 0 && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-500"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                {isAr ? 'إعادة ضبط الفلاتر' : 'Réinitialiser les filtres'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* FLOATING OVERLAY INSPECTOR (never resizes/squishes the map) */}
+      {selectedRecord && (
+        <aside
+          className={`ca-enter absolute inset-x-3 bottom-3 z-[450] flex max-h-[60dvh] flex-col overflow-hidden rounded-2xl border sm:inset-x-auto sm:bottom-auto sm:end-3 sm:top-16 sm:max-h-[calc(100%-5rem)] sm:w-[356px] ${glassCls}`}
+        >
+          <div className={`flex items-start justify-between gap-2 border-b px-4 py-3 ${dividerCls}`}>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <p className="font-mono text-xs font-bold tabular-nums">
                   {selectedRecord.reference} · {selectedRecord.epic}
                 </p>
-                <p className="mt-0.5 text-sm font-bold">{selectedRecord.commune}</p>
+                {selectedIndex >= 0 && filtered.length > 1 && (
+                  <span className={`font-mono text-[10.5px] tabular-nums ${mutedCls}`}>
+                    {selectedIndex + 1}/{filtered.length}
+                  </span>
+                )}
               </div>
+              <p className="mt-0.5 truncate text-sm font-bold">{selectedRecord.commune}</p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              {filtered.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate(-1)}
+                    aria-label={isAr ? 'السابق' : 'Précédent'}
+                    className={`cursor-pointer rounded-lg border p-1.5 transition ${btnIdleCls}`}
+                  >
+                    <ChevronLeft className={`h-3.5 w-3.5 ${isAr ? 'rotate-180' : ''}`} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate(1)}
+                    aria-label={isAr ? 'التالي' : 'Suivant'}
+                    className={`cursor-pointer rounded-lg border p-1.5 transition ${btnIdleCls}`}
+                  >
+                    <ChevronRight className={`h-3.5 w-3.5 ${isAr ? 'rotate-180' : ''}`} />
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => setSelectedId(null)}
-                aria-label={lang === 'ar' ? 'إغلاق' : 'Fermer'}
-                className={`border p-1.5 ${
-                  darkMode ? 'border-slate-700 hover:bg-slate-800' : 'border-slate-200 hover:bg-slate-100'
-                }`}
+                aria-label={isAr ? 'إغلاق' : 'Fermer'}
+                className={`cursor-pointer rounded-lg border p-1.5 transition ${btnIdleCls}`}
               >
-                <X className="h-4 w-4" />
+                <X className="h-3.5 w-3.5" />
               </button>
             </div>
+          </div>
 
-            <div className="flex-1 space-y-4 overflow-y-auto p-4">
-              {selectedRecord.photoBefore && selectedRecord.photoAfter ? (
+          <div className="flex-1 space-y-3 overflow-y-auto p-4">
+            {selectedRecord.photoBefore && selectedRecord.photoAfter ? (
+              <div className="overflow-hidden rounded-xl border border-white/10">
                 <BeforeAfterSlider
                   beforeUrl={selectedRecord.photoBefore}
                   afterUrl={selectedRecord.photoAfter}
-                  beforeLabel={lang === 'ar' ? 'قبل' : 'AVANT'}
-                  afterLabel={lang === 'ar' ? 'بعد' : 'APRÈS'}
+                  beforeLabel={isAr ? 'قبل' : 'AVANT'}
+                  afterLabel={isAr ? 'بعد' : 'APRÈS'}
                 />
-              ) : (
-                selectedRecord.photoBefore && (
-                  <div className="relative h-52 overflow-hidden bg-slate-950">
-                    <AuthImg
-                      src={selectedRecord.photoBefore}
-                      alt={selectedRecord.reference}
-                      className="h-full w-full object-cover"
-                    />
-                    <span className="absolute start-2 top-2 bg-slate-950/80 px-2 py-0.5 text-[10px] font-bold text-white uppercase">
-                      {lang === 'ar' ? 'قبل' : 'AVANT'}
-                    </span>
-                  </div>
-                )
-              )}
-
-              <div className="space-y-2 text-xs">
-                <p className="font-medium">{selectedRecord.location}</p>
-                <p className={mutedCls}>
-                  {lang === 'ar'
-                    ? selectedRecord.domaineAr || typeMeta?.labelAr || selectedRecord.type
-                    : typeMeta?.labelFr || selectedRecord.type}{' '}
-                  · {selectedRecord.reportedAt} · {selectedRecord.priority}
-                </p>
-                {selectedRecord.coordinates && (
-                  <a
-                    href={`https://www.google.com/maps?q=${selectedRecord.coordinates.lat},${selectedRecord.coordinates.lng}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 font-mono text-sky-400 hover:underline"
-                  >
-                    <MapPin className="h-3.5 w-3.5" />
-                    {selectedRecord.coordinates.lat.toFixed(5)},{' '}
-                    {selectedRecord.coordinates.lng.toFixed(5)}
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                )}
               </div>
+            ) : (
+              selectedRecord.photoBefore && (
+                <div className="relative h-44 overflow-hidden rounded-xl bg-slate-950">
+                  <AuthImg
+                    src={selectedRecord.photoBefore}
+                    alt={selectedRecord.reference}
+                    className="h-full w-full object-cover"
+                  />
+                  <span className="absolute start-2 top-2 rounded bg-slate-950/80 px-2 py-0.5 text-[10px] font-bold text-white uppercase">
+                    {isAr ? 'قبل' : 'AVANT'}
+                  </span>
+                </div>
+              )
+            )}
 
-              <div className={`border-t pt-3 ${darkMode ? 'border-slate-800' : 'border-slate-200'}`}>
-                {selectedRecord.status === 'untreated' && canTreat ? (
+            <div className="space-y-1.5 text-xs">
+              <p className="font-semibold leading-snug">{selectedRecord.location}</p>
+              <p className={mutedCls}>
+                {isAr
+                  ? selectedRecord.domaineAr || typeMeta?.labelAr || selectedRecord.type
+                  : typeMeta?.labelFr || selectedRecord.type}{' '}
+                · {selectedRecord.reportedAt} · {selectedRecord.priority}
+              </p>
+              {selectedRecord.coordinates && (
+                <a
+                  href={`https://www.google.com/maps?q=${selectedRecord.coordinates.lat},${selectedRecord.coordinates.lng}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`inline-flex items-center gap-1 font-mono tabular-nums hover:underline ${
+                    darkMode ? 'text-sky-400' : 'text-[#0b3a8f]'
+                  }`}
+                >
+                  <MapPin className="h-3.5 w-3.5" />
+                  {selectedRecord.coordinates.lat.toFixed(5)},{' '}
+                  {selectedRecord.coordinates.lng.toFixed(5)}
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+            </div>
+
+            <div className={`border-t pt-3 ${dividerCls}`}>
+              {(selectedRecord.status === 'untreated' ||
+                selectedRecord.status === 'in_progress') &&
+              canTreat ? (
+                <button
+                  type="button"
+                  onClick={() => onTreatRecord(selectedRecord)}
+                  className="inline-flex min-h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white transition-colors hover:bg-emerald-500"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  {isAr
+                    ? 'معالجة (إضافة صورة بعد)'
+                    : 'Traiter (ajouter photo APRÈS)'}
+                </button>
+              ) : (
+                <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                  {selectedRecord.status === 'treated' ? (
+                    <span
+                      className={`inline-flex items-center gap-1.5 ${
+                        darkMode ? 'text-emerald-400' : 'text-emerald-700'
+                      }`}
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      {isAr ? 'معالج ومعتمد' : 'Traité et validé'}
+                    </span>
+                  ) : selectedRecord.status === 'in_progress' ? (
+                    <span
+                      className={`inline-flex items-center gap-1.5 ${
+                        darkMode ? 'text-sky-400' : 'text-sky-700'
+                      }`}
+                    >
+                      <Clock className="h-4 w-4" />
+                      {isAr ? 'قيد المعالجة' : 'En cours'}
+                    </span>
+                  ) : (
+                    <span className={`inline-flex items-center gap-1.5 ${mutedCls}`}>
+                      <AlertTriangle className="h-4 w-4 text-red-500" />
+                      {isAr ? 'قراءة فقط' : 'Consultation seule'}
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={() => onTreatRecord(selectedRecord)}
-                    className="inline-flex w-full items-center justify-center gap-2 border border-emerald-500/60 bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-emerald-500"
+                    className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${btnIdleCls}`}
                   >
-                    <CheckCircle2 className="h-4 w-4" />
-                    {lang === 'ar'
-                      ? 'معالجة (إضافة صورة بعد)'
-                      : 'Traiter ce signalement'}
+                    {isAr ? 'تفاصيل' : 'Détails'}
                   </button>
-                ) : (
-                  <div className="flex items-center gap-2 text-xs font-semibold">
-                    {selectedRecord.status === 'treated' ? (
-                      <>
-                        <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                        <span className="text-emerald-400">
-                          {lang === 'ar' ? 'معالج ومعتمد' : 'Traité et validé'}
-                        </span>
-                      </>
-                    ) : selectedRecord.status === 'in_progress' ? (
-                      <>
-                        <Clock className="h-4 w-4 text-sky-400" />
-                        <span className="text-sky-400">
-                          {lang === 'ar' ? 'قيد المعالجة' : 'En cours de traitement'}
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <AlertTriangle className="h-4 w-4 text-red-400" />
-                        <span className={mutedCls}>
-                          {lang === 'ar' ? 'قراءة فقط' : 'Consultation seule'}
-                        </span>
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
+                </div>
+              )}
             </div>
-          </aside>
-        )}
-      </div>
+          </div>
+        </aside>
+      )}
     </div>
   );
 };

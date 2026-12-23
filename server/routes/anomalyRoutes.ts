@@ -2317,11 +2317,11 @@ export function createAnomalyRouter(
         return;
       }
 
-      if (row.status !== 'untreated') {
+      if (row.status !== 'untreated' && row.status !== 'in_progress') {
         res.status(409).json({
           code: 'INVALID_STATUS_TRANSITION',
           error:
-            'Seul un signalement non traité peut être marqué comme traité.',
+            'Ce signalement est déjà traité et ne peut pas être traité à nouveau.',
         });
         return;
       }
@@ -2405,7 +2405,7 @@ export function createAnomalyRouter(
           anomalyId: row.id,
           userId: user.id,
           event: 'status_changed',
-          fromValue: 'untreated',
+          fromValue: row.status,
           toValue: 'treated',
           comment,
         });
