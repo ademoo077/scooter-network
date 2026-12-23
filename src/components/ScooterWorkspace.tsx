@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   AlertTriangle,
+  ArrowRight,
   ArrowUpDown,
   BatteryCharging,
   BatteryFull,
@@ -20,6 +21,7 @@ import {
   ExternalLink,
   Hammer,
   History,
+  Inbox,
   Info,
   Layers,
   Lightbulb,
@@ -1712,11 +1714,6 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     selectedAnomaly?.photoAfter ||
     null;
 
-  const ringRadius = 18;
-  const ringCircumference = 2 * Math.PI * ringRadius;
-  const ringOffset =
-    ringCircumference - (counts.rate / 100) * ringCircumference;
-
   const navItems: {
     id: ScooterTab;
     label: string;
@@ -1766,17 +1763,17 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 type="button"
                 aria-current={isActive ? 'page' : undefined}
                 onClick={() => setTab(item.id)}
-                className={`inline-flex min-h-10 shrink-0 whitespace-nowrap items-center gap-2 rounded-xl px-3.5 text-xs font-semibold transition-colors duration-150 motion-reduce:transition-none cursor-pointer ${
+                className={`inline-flex min-h-10 shrink-0 whitespace-nowrap items-center gap-2 rounded-full px-4 text-xs font-bold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
                   isActive
-                    ? 'bg-primary/10 text-primary'
+                    ? 'bg-[var(--scooter-nav-pill)] text-[var(--scooter-nav-active-ink)]'
                     : 'text-muted hover:bg-canvas-soft hover:text-ink'
                 }`}
               >
-                <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                <Icon className="h-4 w-4 shrink-0" strokeWidth={isActive ? 2.2 : 1.75} />
                 <span>{item.label}</span>
                 {typeof item.badge === 'number' && item.badge > 0 && (
-                  <span className="font-mono-tabular text-[11px] font-bold text-ruby">
-                    ({item.badge})
+                  <span className="tabular-nums rounded-full bg-ruby/12 px-1.5 py-0.5 text-[10px] font-extrabold text-ruby">
+                    {item.badge}
                   </span>
                 )}
               </button>
@@ -1788,9 +1785,9 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
           type="button"
           onClick={openCreateSheet}
           disabled={!canCreate}
-          className="inline-flex min-h-10 shrink-0 whitespace-nowrap items-center gap-2 rounded-xl bg-gradient-to-br from-emerald to-primary-solid-bright px-4 text-xs font-bold text-white shadow-sm transition-[filter,transform] duration-150 hover:brightness-110 active:scale-[0.98] disabled:opacity-45 motion-reduce:transition-none cursor-pointer"
+          className="scooter-fab inline-flex min-h-11 shrink-0 whitespace-nowrap items-center gap-2 rounded-full px-5 text-xs font-extrabold disabled:opacity-45 cursor-pointer"
         >
-          <Plus className="h-4 w-4 shrink-0" strokeWidth={2} />
+          <Camera className="h-4 w-4 shrink-0" strokeWidth={2.1} />
           <span>
             {canCreate
               ? t('reportNew').replace('+ ', '')
@@ -2024,6 +2021,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
           onRequestGps={() => activateLiveGps()}
           onOpenAnomaly={(id) => setSelectedId(id)}
           onTreatAnomaly={(id) => setExpertTreatmentId(id)}
+          onQuickCapture={openCreateSheet}
           onAssignCoordinates={async (id, nextCoords, nextPlaceId, street) => {
             const target = anomalies.find((a) => a.id === id);
             const shouldFillStreet =
@@ -2109,7 +2107,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 <span
                   className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
                     online
-                      ? 'bg-primary text-white'
+                      ? 'scooter-cta-navy'
                       : 'bg-amber/20 text-amber'
                   }`}
                 >
@@ -2143,7 +2141,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   type="button"
                   disabled={isSyncing}
                   onClick={() => void triggerSync()}
-                  className="inline-flex min-h-12 shrink-0 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-white shadow-xs hover:brightness-110 disabled:opacity-60 cursor-pointer"
+                  className="scooter-cta-navy inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full px-4 text-sm font-bold shadow-xs disabled:opacity-60 cursor-pointer"
                 >
                   <Send className="h-4 w-4" />
                   <span>{isAr ? 'إرسال الكل' : 'Envoyer maintenant'}</span>
@@ -2152,320 +2150,311 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
             </div>
           )}
 
-          {/* Organized 4-Stage Field Workflow Cards */}
-          <section className="ui-card p-3.5 sm:p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex items-center gap-3 min-w-0">
-                <div
-                  role="img"
-                  aria-label={`${counts.rate}%`}
-                  className="relative flex h-11 w-11 shrink-0 items-center justify-center"
-                >
-                  <svg className="h-11 w-11 -rotate-90" viewBox="0 0 44 44" aria-hidden="true">
-                    <circle
-                      cx="22"
-                      cy="22"
-                      r={ringRadius}
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="4"
-                      className="text-line"
-                    />
-                    <circle
-                      cx="22"
-                      cy="22"
-                      r={ringRadius}
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="4"
-                      strokeLinecap="round"
-                      strokeDasharray={ringCircumference}
-                      strokeDashoffset={ringOffset}
-                      className="text-emerald transition-[stroke-dashoffset] duration-500 motion-reduce:transition-none"
-                    />
-                  </svg>
-                  <span className="font-mono-tabular absolute text-[10px] font-extrabold text-ink">
-                    {counts.rate}%
-                  </span>
-                </div>
+          {/* Hero Card with Algiers Scooter Photo Background & Lightweight Directional Scrim */}
+          <section className="scooter-hero scooter-panel-in">
+            <img
+              src="/assets/aistudio/Gemini_Generated_Image_5a9bc837dd09042c_7bbc9696.jpeg"
+              alt=""
+              aria-hidden="true"
+              loading="eager"
+              decoding="async"
+              fetchPriority="high"
+              className="pointer-events-none absolute inset-0 h-full w-full select-none object-cover object-[72%_28%]"
+            />
+            <div
+              aria-hidden="true"
+              className="scooter-hero-scrim pointer-events-none absolute inset-0"
+            />
+
+            <div className="relative z-10 p-4.5 sm:p-5.5 space-y-3.5">
+              <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="text-sm font-extrabold text-ink">
-                    {isAr
-                      ? 'تنظيم العمل الميداني'
-                      : 'Organisation terrain'}
+                  <div className="text-[13px] font-bold tracking-tight text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]">
+                    {isAr ? 'تنظيم العمل الميداني' : 'Organisation terrain'}
                   </div>
-                  <div className="truncate font-mono-tabular text-xs text-muted">
-                    {isAr
-                      ? `${counts.todo} قيد الانتظار · ${counts.treated} منتهية`
-                      : `${counts.todo} à faire · ${counts.treated} traités · ${scope?.communes.length || 0} com.`}
+                  <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
+                    <span className="font-display text-[38px] sm:text-[44px] font-extrabold leading-none tracking-tight tabular-nums text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]">
+                      {counts.rate}%
+                    </span>
+                    <span className="tabular-nums text-[13px] font-semibold text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]">
+                      {isAr
+                        ? `${counts.todo} قيد الانتظار · ${counts.treated} منتهية`
+                        : `${counts.todo} à faire · ${counts.treated} traités`}
+                    </span>
                   </div>
                 </div>
-              </div>
 
-              <div
-                role="group"
-                aria-label={
-                  isAr ? 'تصفية حسب الأسبوع' : 'Filtrer par semaine'
-                }
-                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-line bg-canvas-soft p-1"
-              >
-                <button
-                  type="button"
-                  aria-pressed={weekScope === 'current'}
-                  onClick={() => setWeekScope('current')}
-                  className={`min-h-10 shrink-0 whitespace-nowrap rounded-lg px-3 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
-                    weekScope === 'current'
-                      ? 'bg-primary text-white shadow-2xs'
-                      : 'text-muted hover:text-ink'
-                  }`}
+                <div
+                  role="group"
+                  aria-label={isAr ? 'تصفية حسب الأسبوع' : 'Filtrer par semaine'}
+                  className="scooter-hero-pill-group inline-flex shrink-0 items-center gap-0.5 rounded-full p-1"
                 >
-                  {isAr
-                    ? `أسبوع ${currentCalendarWeek}`
-                    : `Semaine ${currentCalendarWeek}`}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={weekScope === 'all'}
-                  onClick={() => setWeekScope('all')}
-                  className={`min-h-10 shrink-0 whitespace-nowrap rounded-lg px-3 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
-                    weekScope === 'all'
-                      ? 'bg-primary text-white shadow-2xs'
-                      : 'text-muted hover:text-ink'
-                  }`}
-                >
-                  {isAr
-                    ? `الكل (${anomalies.length})`
-                    : `Tout (${anomalies.length})`}
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-              {/* 1. Point capté dans les réseaux */}
-              <button
-                type="button"
-                aria-pressed={
-                  (tab === 'todo' || tab === 'mine') &&
-                  effectiveStage === 'captured'
-                }
-                onClick={() => {
-                  if (tab === 'mine') setTab('todo');
-                  setStage('captured');
-                }}
-                className={`flex min-h-[82px] flex-col justify-between rounded-2xl border p-3 text-start transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
-                  (tab === 'todo' || tab === 'mine') &&
-                  effectiveStage === 'captured'
-                    ? 'border-amber bg-amber/18 ring-2 ring-amber/30'
-                    : 'border-amber/25 bg-amber/8 hover:bg-amber/14'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono-tabular text-2xl font-extrabold leading-tight text-amber">
-                    {counts.interceptions}
-                  </span>
-                  <Share2 className="h-4 w-4 shrink-0 text-amber" />
-                </div>
-                <div>
-                  <div className="text-xs font-extrabold text-ink">
-                    {isAr ? '1. مرصود من الشبكات' : '1. Capté réseaux'}
-                  </div>
-                  <div className="text-[11px] font-medium text-muted">
-                    {isAr ? 'صورة قبل + GPS' : 'À capter sur place'}
-                  </div>
-                </div>
-              </button>
-
-              {/* 2. Point signalé (non traité) */}
-              <button
-                type="button"
-                aria-pressed={
-                  (tab === 'todo' || tab === 'mine') &&
-                  effectiveStage === 'reported'
-                }
-                onClick={() => {
-                  if (tab === 'mine') setTab('todo');
-                  setStage('reported');
-                }}
-                className={`flex min-h-[82px] flex-col justify-between rounded-2xl border p-3 text-start transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
-                  (tab === 'todo' || tab === 'mine') &&
-                  effectiveStage === 'reported'
-                    ? 'border-ruby bg-ruby/18 ring-2 ring-ruby/30'
-                    : 'border-ruby/25 bg-ruby/8 hover:bg-ruby/14'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono-tabular text-2xl font-extrabold leading-tight text-ruby">
-                    {counts.readyTodo}
-                  </span>
-                  <Camera className="h-4 w-4 shrink-0 text-ruby" />
-                </div>
-                <div>
-                  <div className="text-xs font-extrabold text-ink">
-                    {isAr ? '2. مبلّغ (غير معالج)' : '2. Signalé (non traité)'}
-                  </div>
-                  <div className="text-[11px] font-medium text-muted">
-                    {isAr ? 'جاهز للمعالجة' : 'Prêt à clôturer'}
-                  </div>
-                </div>
-              </button>
-
-              {/* 3. Point traité */}
-              <button
-                type="button"
-                aria-pressed={
-                  (tab === 'todo' || tab === 'mine') &&
-                  effectiveStage === 'treated'
-                }
-                onClick={() => {
-                  setTreatedMineOnly(false);
-                  if (tab === 'mine') setTab('todo');
-                  setStage('treated');
-                }}
-                className={`flex min-h-[82px] flex-col justify-between rounded-2xl border p-3 text-start transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
-                  (tab === 'todo' || tab === 'mine') &&
-                  effectiveStage === 'treated'
-                    ? 'border-emerald bg-emerald/18 ring-2 ring-emerald/30'
-                    : 'border-emerald/25 bg-emerald/8 hover:bg-emerald/14'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono-tabular text-2xl font-extrabold leading-tight text-emerald">
-                    {counts.treated}
-                  </span>
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald" />
-                </div>
-                <div>
-                  <div className="text-xs font-extrabold text-ink">
-                    {isAr ? '3. نقطة معالجة' : '3. Point traité'}
-                  </div>
-                  <div className="text-[11px] font-medium text-muted">
-                    {isAr
-                      ? `${counts.myTreated} من إنجازي`
-                      : `${counts.myTreated} par moi`}
-                  </div>
-                </div>
-              </button>
-
-              {/* 4. Historique du traitement */}
-              <button
-                type="button"
-                aria-pressed={
-                  (tab === 'todo' || tab === 'mine') &&
-                  effectiveStage === 'history'
-                }
-                onClick={() => {
-                  if (tab === 'mine') setTab('todo');
-                  setStage('history');
-                }}
-                className={`flex min-h-[82px] flex-col justify-between rounded-2xl border p-3 text-start transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
-                  (tab === 'todo' || tab === 'mine') &&
-                  effectiveStage === 'history'
-                    ? 'border-primary bg-primary/15 ring-2 ring-primary/30'
-                    : 'border-primary/25 bg-primary/8 hover:bg-primary/14'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <History className="h-6 w-6 text-primary" />
-                  <span className="font-mono-tabular text-xs font-extrabold text-primary">
-                    {isAr ? 'السجل' : 'Journal'}
-                  </span>
-                </div>
-                <div>
-                  <div className="text-xs font-extrabold text-ink">
-                    {isAr ? '4. سجل المعالجة' : '4. Historique'}
-                  </div>
-                  <div className="text-[11px] font-medium text-muted">
-                    {isAr ? 'تتبع كل التدخلات' : 'Suivi des traitements'}
-                  </div>
-                </div>
-              </button>
-            </div>
-
-            {/* Compact Readiness Strip (only shows offline status when disconnected) */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5 text-xs text-muted">
-              <div className="flex flex-wrap items-center gap-3 font-medium">
-                {!online && (
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-amber">
-                    <WifiOff className="h-3.5 w-3.5" />
-                    {t('offline')}
-                  </span>
-                )}
-
-                <span
-                  className={`inline-flex items-center gap-1.5 ${
-                    deviceTelemetry.lat !== null || userGps
-                      ? 'text-emerald'
-                      : isInsecureGpsContext
-                        ? 'text-amber'
-                        : deviceTelemetry.gpsStatus === 'denied'
-                          ? 'text-ruby'
-                          : 'text-muted'
-                  }`}
-                >
-                  <Compass className="h-3.5 w-3.5" />
-                  {deviceTelemetry.lat !== null || userGps
-                    ? t('gpsActive')
-                    : isInsecureGpsContext
-                      ? isAr
-                        ? 'يتطلب HTTPS'
-                        : 'HTTPS requis'
-                      : deviceTelemetry.gpsStatus === 'denied'
-                        ? isAr
-                          ? 'GPS مرفوض'
-                          : 'GPS bloqué'
-                        : isAr
-                          ? 'GPS غير مفعّل'
-                          : 'GPS inactif'}
-                </span>
-
-                {deviceTelemetry.batteryLevel !== null && (
-                  <span
-                    className={`inline-flex items-center gap-1 font-mono-tabular ${
-                      deviceTelemetry.batteryLevel <= lowBatteryAlertPct &&
-                      !deviceTelemetry.isCharging
-                        ? 'text-ruby font-bold'
-                        : 'text-muted'
+                  <button
+                    type="button"
+                    aria-pressed={weekScope === 'current'}
+                    onClick={() => setWeekScope('current')}
+                    className={`min-h-8 shrink-0 whitespace-nowrap rounded-full px-3 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none cursor-pointer ${
+                      weekScope === 'current'
+                        ? 'scooter-hero-pill-active'
+                        : 'text-white/90 hover:text-white'
                     }`}
                   >
-                    {deviceTelemetry.isCharging ? (
-                      <BatteryCharging className="h-3.5 w-3.5 text-primary" />
-                    ) : deviceTelemetry.batteryLevel <= lowBatteryAlertPct ? (
-                      <BatteryLow className="h-3.5 w-3.5 text-ruby" />
-                    ) : (
-                      <BatteryFull className="h-3.5 w-3.5 text-emerald" />
-                    )}
-                    {deviceTelemetry.batteryLevel}%
-                  </span>
-                )}
+                    {isAr
+                      ? currentCalendarWeek.replace(/^S/i, 'أ')
+                      : currentCalendarWeek}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={weekScope === 'all'}
+                    onClick={() => setWeekScope('all')}
+                    className={`min-h-8 shrink-0 whitespace-nowrap rounded-full px-3 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none cursor-pointer ${
+                      weekScope === 'all'
+                        ? 'scooter-hero-pill-active'
+                        : 'text-white/90 hover:text-white'
+                    }`}
+                  >
+                    {isAr ? 'الكل' : 'Tout'}
+                  </button>
+                </div>
               </div>
 
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setShowGuide(true)}
-                  className="inline-flex min-h-9 shrink-0 whitespace-nowrap items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer"
-                >
-                  <BookOpen className="h-3.5 w-3.5" />
-                  <span>{isAr ? 'شرح' : 'Aide'}</span>
-                </button>
+              {/* Linear Progress Bar */}
+              <div
+                role="progressbar"
+                aria-valuenow={counts.rate}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                className="h-2 w-full overflow-hidden rounded-full bg-black/30 ring-1 ring-white/15"
+              >
+                <div
+                  className="h-full rounded-full bg-[#34d399] transition-[width] duration-500 ease-out motion-reduce:transition-none"
+                  style={{ width: `${Math.max(0, Math.min(100, counts.rate))}%` }}
+                />
+              </div>
+
+              {/* Compact Readiness Footer inside Hero */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs">
+                <div className="flex flex-wrap items-center gap-3.5 font-bold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]">
+                  {!online && (
+                    <span className="inline-flex items-center gap-1.5 text-[#fcd34d]">
+                      <WifiOff className="h-3.5 w-3.5" />
+                      {t('offline')}
+                    </span>
+                  )}
+
+                  <span
+                    className={`inline-flex items-center gap-1.5 ${
+                      deviceTelemetry.lat !== null || userGps
+                        ? 'text-white'
+                        : isInsecureGpsContext
+                          ? 'text-[#fcd34d]'
+                          : deviceTelemetry.gpsStatus === 'denied'
+                            ? 'text-[#fca5a5]'
+                            : 'text-white/85'
+                    }`}
+                  >
+                    <Compass className="h-3.5 w-3.5 text-[#6ee7b7]" />
+                    {deviceTelemetry.lat !== null || userGps
+                      ? isAr
+                        ? 'GPS جاهز'
+                        : 'GPS prêt'
+                      : isInsecureGpsContext
+                        ? isAr
+                          ? 'يتطلب HTTPS'
+                          : 'HTTPS requis'
+                        : deviceTelemetry.gpsStatus === 'denied'
+                          ? isAr
+                            ? 'GPS مرفوض'
+                            : 'GPS bloqué'
+                          : isAr
+                            ? 'GPS غير مفعّل'
+                            : 'GPS inactif'}
+                  </span>
+
+                  {deviceTelemetry.batteryLevel !== null && (
+                    <span
+                      className={`inline-flex items-center gap-1 tabular-nums ${
+                        deviceTelemetry.batteryLevel <= lowBatteryAlertPct &&
+                        !deviceTelemetry.isCharging
+                          ? 'font-extrabold text-[#fca5a5]'
+                          : 'text-white/95'
+                      }`}
+                    >
+                      {deviceTelemetry.isCharging ? (
+                        <BatteryCharging className="h-3.5 w-3.5 text-[#93c5fd]" />
+                      ) : deviceTelemetry.batteryLevel <= lowBatteryAlertPct ? (
+                        <BatteryLow className="h-3.5 w-3.5 text-[#fca5a5]" />
+                      ) : (
+                        <BatteryFull className="h-3.5 w-3.5 text-[#6ee7b7]" />
+                      )}
+                      {deviceTelemetry.batteryLevel}%
+                    </span>
+                  )}
+                </div>
+
                 <button
                   type="button"
                   onClick={() => void activateLiveGps()}
                   disabled={gpsBusy || deviceTelemetry.gpsRequesting}
-                  className="inline-flex min-h-9 shrink-0 whitespace-nowrap items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-primary hover:bg-primary/10 cursor-pointer"
+                  className="scooter-hero-action inline-flex min-h-8 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full px-3.5 text-xs font-extrabold transition-[background-color,transform] duration-150 active:scale-95 disabled:opacity-60 motion-reduce:transition-none cursor-pointer"
                 >
-                  {gpsBusy || deviceTelemetry.gpsRequesting
-                    ? t('gpsLocating')
-                    : deviceTelemetry.lat !== null || userGps
-                      ? isAr
-                        ? 'تحديث GPS'
-                        : 'Actualiser GPS'
+                  <Crosshair className={`h-3.5 w-3.5 ${gpsBusy || deviceTelemetry.gpsRequesting ? 'animate-spin' : ''}`} />
+                  <span>
+                    {gpsBusy || deviceTelemetry.gpsRequesting
+                      ? t('gpsLocating')
                       : isAr
-                        ? 'تفعيل GPS'
-                        : 'Activer GPS'}
+                        ? 'تحديث'
+                        : 'Actualiser'}
+                  </span>
                 </button>
               </div>
             </div>
+          </section>
+
+          {/* 2×2 Crisp White / Midnight Bento Stage Cards */}
+          <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {/* 1. Capté réseaux */}
+            <button
+              type="button"
+              aria-pressed={
+                (tab === 'todo' || tab === 'mine') && effectiveStage === 'captured'
+              }
+              onClick={() => {
+                if (tab === 'mine') setTab('todo');
+                setStage('captured');
+              }}
+              className={`scooter-tile flex min-h-[124px] flex-col justify-between p-4 text-start cursor-pointer ${
+                (tab === 'todo' || tab === 'mine') && effectiveStage === 'captured'
+                  ? 'border-amber/60 ring-2 ring-amber/30'
+                  : ''
+              }`}
+            >
+              <div className="flex w-full items-center justify-between gap-2">
+                <span className="scooter-well-amber inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full">
+                  <Share2 className="h-[19px] w-[19px]" strokeWidth={2} />
+                </span>
+                <span className="font-display text-[28px] font-extrabold leading-none tabular-nums text-ink">
+                  {counts.interceptions}
+                </span>
+              </div>
+              <div className="mt-3">
+                <div className="text-[15px] font-extrabold leading-tight text-ink">
+                  {isAr ? 'مرصود الشبكات' : 'Capté réseaux'}
+                </div>
+                <div className="mt-0.5 text-xs font-medium text-muted">
+                  {isAr ? 'صورة قبل + GPS' : 'À capter sur place'}
+                </div>
+              </div>
+            </button>
+
+            {/* 2. Signalé */}
+            <button
+              type="button"
+              aria-pressed={
+                (tab === 'todo' || tab === 'mine') && effectiveStage === 'reported'
+              }
+              onClick={() => {
+                if (tab === 'mine') setTab('todo');
+                setStage('reported');
+              }}
+              className={`scooter-tile flex min-h-[124px] flex-col justify-between p-4 text-start cursor-pointer ${
+                (tab === 'todo' || tab === 'mine') && effectiveStage === 'reported'
+                  ? 'border-ruby/60 ring-2 ring-ruby/30'
+                  : ''
+              }`}
+            >
+              <div className="flex w-full items-center justify-between gap-2">
+                <span className="scooter-well-coral inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full">
+                  <Camera className="h-[19px] w-[19px]" strokeWidth={2} />
+                </span>
+                <span className="font-display text-[28px] font-extrabold leading-none tabular-nums text-ink">
+                  {counts.readyTodo}
+                </span>
+              </div>
+              <div className="mt-3">
+                <div className="text-[15px] font-extrabold leading-tight text-ink">
+                  {isAr ? 'مبلّغ' : 'Signalé'}
+                </div>
+                <div className="mt-0.5 text-xs font-medium text-muted">
+                  {isAr ? 'جاهز للمعالجة' : 'Prêt à clôturer'}
+                </div>
+              </div>
+            </button>
+
+            {/* 3. Point traité */}
+            <button
+              type="button"
+              aria-pressed={
+                (tab === 'todo' || tab === 'mine') && effectiveStage === 'treated'
+              }
+              onClick={() => {
+                setTreatedMineOnly(false);
+                if (tab === 'mine') setTab('todo');
+                setStage('treated');
+              }}
+              className={`scooter-tile flex min-h-[124px] flex-col justify-between p-4 text-start cursor-pointer ${
+                (tab === 'todo' || tab === 'mine') && effectiveStage === 'treated'
+                  ? 'border-emerald/60 ring-2 ring-emerald/30'
+                  : ''
+              }`}
+            >
+              <div className="flex w-full items-center justify-between gap-2">
+                <span className="scooter-well-mint inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full">
+                  <CheckCircle2 className="h-[19px] w-[19px]" strokeWidth={2} />
+                </span>
+                <span className="font-display text-[28px] font-extrabold leading-none tabular-nums text-ink">
+                  {counts.treated}
+                </span>
+              </div>
+              <div className="mt-3">
+                <div className="text-[15px] font-extrabold leading-tight text-ink">
+                  {isAr ? 'نقطة معالجة' : 'Point traité'}
+                </div>
+                <div className="mt-0.5 text-xs font-medium text-muted">
+                  {isAr ? `${counts.myTreated} من إنجازي` : `${counts.myTreated} par moi`}
+                </div>
+              </div>
+            </button>
+
+            {/* 4. Historique */}
+            <button
+              type="button"
+              aria-pressed={
+                (tab === 'todo' || tab === 'mine') && effectiveStage === 'history'
+              }
+              onClick={() => {
+                if (tab === 'mine') setTab('todo');
+                setStage('history');
+              }}
+              className={`scooter-tile flex min-h-[124px] flex-col justify-between p-4 text-start cursor-pointer ${
+                (tab === 'todo' || tab === 'mine') && effectiveStage === 'history'
+                  ? 'border-primary/50 ring-2 ring-primary/25'
+                  : ''
+              }`}
+            >
+              <div className="flex w-full items-center justify-between gap-2">
+                <span className="scooter-well-blue inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full">
+                  <History className="h-[19px] w-[19px]" strokeWidth={2} />
+                </span>
+                <ArrowRight className={`h-5 w-5 text-muted ${isAr ? 'rotate-180' : ''}`} />
+              </div>
+              <div className="mt-3">
+                <div className="text-[15px] font-extrabold leading-tight text-ink">
+                  {isAr ? 'السجل' : 'Historique'}
+                </div>
+                <div className="mt-0.5 text-xs font-medium text-muted">
+                  {isAr ? 'تتبع كل التدخلات' : 'Journal terrain'}
+                </div>
+              </div>
+            </button>
+          </section>
+
+          {/* GPS Guidance & Low Battery Notices (only shown when actionable) */}
+          {(user?.role === 'scooter' && deviceTelemetry.lat === null && !userGps) ||
+          (deviceTelemetry.batteryLevel !== null &&
+            !deviceTelemetry.isCharging &&
+            deviceTelemetry.batteryLevel <= lowBatteryAlertPct) ? (
+            <div className="space-y-2.5">
 
             {user?.role === 'scooter' &&
               deviceTelemetry.lat === null &&
@@ -2527,10 +2516,10 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                           type="button"
                           onClick={() => void activateLiveGps({ sortByNearest: true })}
                           disabled={gpsBusy || deviceTelemetry.gpsRequesting}
-                          className={`inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-bold text-white hover:brightness-110 disabled:opacity-60 cursor-pointer ${
+                          className={`inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-full px-3.5 text-xs font-bold hover:brightness-110 disabled:opacity-60 cursor-pointer ${
                             deviceTelemetry.gpsStatus === 'denied'
-                              ? 'bg-ruby'
-                              : 'bg-primary'
+                              ? 'bg-ruby text-white'
+                              : 'scooter-cta-navy'
                           }`}
                         >
                           {gpsBusy || deviceTelemetry.gpsRequesting ? (
@@ -2595,7 +2584,8 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   </span>
                 </div>
               )}
-          </section>
+            </div>
+          ) : null}
 
           {/* Rejection Alerts Banner */}
           {rejectedAlerts.length > 0 && (
@@ -2721,11 +2711,11 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
             </section>
           )}
 
-          {/* Big Search + Sort Nearest + Simple Filter Strip */}
+          {/* Big Pill Search + Sort Nearest + Simple Filter Pills */}
           <div className="space-y-2.5">
             <div className="flex items-center gap-2">
               <div className="relative min-w-0 flex-1">
-                <Search className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+                <Search className="pointer-events-none absolute start-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
                 <input
                   type="search"
                   value={search}
@@ -2733,8 +2723,8 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   placeholder={
                     isAr ? 'ابحث عن شارع أو بلدية…' : 'Chercher rue, commune…'
                   }
-                  className={`w-full min-h-12 rounded-xl border border-line bg-surface ps-10 text-sm text-ink placeholder:text-muted/70 focus:border-primary-bright focus:outline-none ${
-                    search ? 'pe-10' : 'pe-3'
+                  className={`w-full min-h-12 rounded-full border border-line bg-surface ps-11 text-sm text-ink shadow-[0_1px_4px_rgba(8,32,63,0.04)] placeholder:text-muted/75 focus:border-primary/50 focus:outline-none ${
+                    search ? 'pe-11' : 'pe-4'
                   }`}
                 />
                 {search && (
@@ -2742,7 +2732,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     type="button"
                     onClick={() => setSearch('')}
                     aria-label={isAr ? 'مسح البحث' : 'Effacer la recherche'}
-                    className="absolute end-1 top-1/2 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer"
+                    className="absolute end-1.5 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -2759,7 +2749,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   }
                 }}
                 disabled={gpsBusy}
-                className={`inline-flex min-h-12 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border px-3 sm:px-3.5 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
+                className={`inline-flex min-h-12 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full border px-4 text-xs font-extrabold shadow-[0_1px_4px_rgba(8,32,63,0.04)] transition-[colors,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none cursor-pointer ${
                   sortMode === 'nearest' && userGps
                     ? 'border-emerald bg-emerald text-white'
                     : 'border-line bg-surface text-ink hover:bg-canvas-soft'
@@ -2770,7 +2760,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 ) : sortMode === 'nearest' && userGps ? (
                   <ArrowUpDown className="h-4 w-4" />
                 ) : (
-                  <Navigation className="h-4 w-4 text-emerald" />
+                  <Navigation className="h-3.5 w-3.5 text-emerald" />
                 )}
                 <span>
                   {gpsBusy
@@ -2783,7 +2773,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
             </div>
 
             {gpsNotice && (
-              <p className="text-xs font-medium text-amber">{gpsNotice}</p>
+              <p className="px-1 text-xs font-medium text-amber">{gpsNotice}</p>
             )}
 
             {/* Context-Aware Sub-Filters per Organized Section */}
@@ -2795,27 +2785,27 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                       type="button"
                       aria-pressed={!reportedUrgentOnly}
                       onClick={() => setReportedUrgentOnly(false)}
-                      className={`min-h-11 shrink-0 whitespace-nowrap rounded-xl border px-3.5 text-xs font-bold transition-colors duration-150 motion-reduce:transition-none cursor-pointer ${
+                      className={`min-h-10 shrink-0 whitespace-nowrap rounded-full border px-4 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none cursor-pointer ${
                         !reportedUrgentOnly
-                          ? 'border-ruby bg-ruby text-white'
+                          ? 'scooter-chip-active shadow-xs'
                           : 'border-line bg-surface text-ink hover:bg-canvas-soft'
                       }`}
                     >
                       {isAr
-                        ? `كل المبلغ عنها (${counts.readyTodo})`
-                        : `Tous signalés (${counts.readyTodo})`}
+                        ? `الكل (${counts.readyTodo})`
+                        : `Tous (${counts.readyTodo})`}
                     </button>
                     <button
                       type="button"
                       aria-pressed={reportedUrgentOnly}
                       onClick={() => setReportedUrgentOnly(true)}
-                      className={`min-h-11 shrink-0 whitespace-nowrap rounded-xl border px-3.5 text-xs font-bold transition-colors duration-150 motion-reduce:transition-none cursor-pointer ${
+                      className={`min-h-10 shrink-0 whitespace-nowrap rounded-full border px-4 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none cursor-pointer ${
                         reportedUrgentOnly
-                          ? 'border-ruby bg-ruby text-white'
+                          ? 'border-ruby bg-ruby text-white shadow-xs'
                           : 'border-line bg-surface text-ink hover:bg-canvas-soft'
                       }`}
                     >
-                      {isAr ? 'المستعجلة فقط' : 'Urgents uniquement'}
+                      {isAr ? 'المستعجلة فقط' : 'Urgents'}
                     </button>
                   </>
                 )}
@@ -2830,29 +2820,29 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                         setTreatedMineOnly(false);
                         if (tab === 'mine') setTab('todo');
                       }}
-                      className={`min-h-11 shrink-0 whitespace-nowrap rounded-xl border px-3.5 text-xs font-bold transition-colors duration-150 motion-reduce:transition-none cursor-pointer ${
+                      className={`min-h-10 shrink-0 whitespace-nowrap rounded-full border px-4 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none cursor-pointer ${
                         !treatedMineOnly && tab !== 'mine'
-                          ? 'border-emerald bg-emerald text-white'
+                          ? 'scooter-chip-active shadow-xs'
                           : 'border-line bg-surface text-ink hover:bg-canvas-soft'
                       }`}
                     >
                       {isAr
                         ? `كل المعالجة (${counts.treated})`
-                        : `Tous traités (${counts.treated})`}
+                        : `Tous (${counts.treated})`}
                     </button>
                     <button
                       type="button"
                       aria-pressed={treatedMineOnly || tab === 'mine'}
                       onClick={() => setTreatedMineOnly(true)}
-                      className={`min-h-11 shrink-0 whitespace-nowrap rounded-xl border px-3.5 text-xs font-bold transition-colors duration-150 motion-reduce:transition-none cursor-pointer ${
+                      className={`min-h-10 shrink-0 whitespace-nowrap rounded-full border px-4 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none cursor-pointer ${
                         treatedMineOnly || tab === 'mine'
-                          ? 'border-emerald bg-emerald text-white'
+                          ? 'border-emerald bg-emerald text-white shadow-xs'
                           : 'border-line bg-surface text-ink hover:bg-canvas-soft'
                       }`}
                     >
                       {isAr
                         ? `معالجاتي (${counts.myTreated})`
-                        : `Mes traitements (${counts.myTreated})`}
+                        : `Par moi (${counts.myTreated})`}
                     </button>
                   </>
                 )}
@@ -2870,9 +2860,9 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     type="button"
                     aria-pressed={natureFilter === opt.id}
                     onClick={() => setNatureFilter(opt.id)}
-                    className={`min-h-11 shrink-0 whitespace-nowrap rounded-xl border px-3.5 text-xs font-bold transition-colors duration-150 motion-reduce:transition-none cursor-pointer ${
+                    className={`min-h-10 shrink-0 whitespace-nowrap rounded-full border px-4 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none cursor-pointer ${
                       natureFilter === opt.id
-                        ? 'border-primary bg-primary text-white'
+                        ? 'scooter-chip-active shadow-xs'
                         : 'border-line bg-surface text-ink hover:bg-canvas-soft'
                     }`}
                   >
@@ -3019,28 +3009,37 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
               onOpenAnomaly={(id) => setSelectedId(id)}
             />
           ) : visibleAnomalies.length === 0 ? (
-            <div className="ui-card p-8 text-center space-y-3">
-              <CheckCircle2 className="mx-auto h-10 w-10 text-emerald" />
-              <p className="text-base font-bold text-ink">
+            <div className="scooter-panel-in px-5 py-10 text-center space-y-2.5">
+              <Inbox className="mx-auto h-9 w-9 text-ink/70" strokeWidth={1.6} />
+              <p className="font-display text-lg font-extrabold tracking-tight text-ink">
                 {effectiveStage === 'captured'
                   ? isAr
-                    ? 'لا توجد نقاط مرصودة من الشبكات حالياً.'
-                    : 'Aucun point capté dans les réseaux en attente.'
+                    ? 'لا توجد نقاط مرصودة من الشبكات'
+                    : 'Aucun signalement actif'
                   : effectiveStage === 'reported'
                     ? isAr
-                      ? 'لا توجد نقاط مبلغ عنها غير معالجة.'
-                      : 'Aucun point signalé non traité en attente.'
+                      ? 'لا توجد نقاط مبلغ عنها غير معالجة'
+                      : 'Aucun signalement actif'
                     : effectiveStage === 'treated'
                       ? isAr
-                        ? 'لا توجد نقاط معالجة بعد.'
-                        : 'Aucun point traité pour ce filtre.'
+                        ? 'لا توجد نقاط معالجة بعد'
+                        : 'Aucun point traité'
                       : t('noAnomalies')}
+              </p>
+              <p className="mx-auto max-w-xs text-[13px] font-medium text-muted">
+                {effectiveStage === 'treated'
+                  ? isAr
+                    ? 'ستظهر هنا النقاط التي تم إنهاؤها مع صور قبل/بعد.'
+                    : 'Vos interventions clôturées apparaîtront ici.'
+                  : isAr
+                    ? 'اضغط على التقاط لتسجيل نقطة GPS جديدة.'
+                    : 'Appuyez sur Capturer pour enregistrer un point GPS.'}
               </p>
               {weekScope === 'current' && anomalies.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setWeekScope('all')}
-                  className="inline-flex min-h-11 items-center justify-center rounded-xl border border-primary/30 bg-primary/8 px-4 text-xs font-extrabold text-primary hover:bg-primary/14 cursor-pointer"
+                  className="mt-2 inline-flex min-h-10 items-center justify-center rounded-full border border-line bg-surface px-4 text-xs font-extrabold text-ink shadow-2xs hover:bg-canvas-soft cursor-pointer"
                 >
                   {isAr
                     ? `عرض كل الأسابيع (${anomalies.length})`
@@ -3293,29 +3292,30 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Floating Camera CTA in Thumb Zone (mobile only, hidden on profile & pages tabs) */}
-      {tab !== 'profile' && tab !== 'pages' && (
+      {/* Floating Terracotta Pill FAB (mobile only, hidden on profile, pages & map) */}
+      {tab !== 'profile' && tab !== 'pages' && tab !== 'map' && (
         <button
           type="button"
           onClick={openCreateSheet}
           aria-label={t('quickReport')}
-          className={`no-print fixed end-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 flex h-13 w-13 items-center justify-center rounded-2xl text-white shadow-lg transition-transform duration-150 active:scale-95 motion-reduce:transition-none cursor-pointer lg:hidden ${
+          className={`no-print fixed end-4 bottom-[calc(5.15rem+env(safe-area-inset-bottom))] z-40 inline-flex h-13 items-center gap-2 rounded-full px-5 text-sm font-extrabold cursor-pointer lg:hidden ${
             canCreate
-              ? 'bg-gradient-to-br from-emerald to-primary-solid-bright'
-              : 'bg-muted/70 opacity-80'
+              ? 'scooter-fab'
+              : 'bg-muted/80 text-white opacity-80 shadow-md'
           }`}
         >
-          <Camera className="h-5 w-5" strokeWidth={2} />
+          <Camera className="h-[19px] w-[19px] shrink-0" strokeWidth={2.2} />
+          <span>{isAr ? 'التقاط' : 'Capturer'}</span>
         </button>
       )}
 
-      {/* Mobile Fixed 5-Tab Bottom Thumb-Zone Dock (strictly <= 15% combined sticky height) */}
+      {/* Mobile Fixed 5-Tab Bottom Thumb-Zone Dock with Active Rounded Pill */}
       <nav
         aria-label="Navigation scooter"
-        className="no-print fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] lg:hidden"
+        className="no-print fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/96 backdrop-blur-md pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
         <div
-          className={`mx-auto grid h-16 max-w-xl ${mobileGridClass} items-center px-1`}
+          className={`mx-auto grid h-[68px] max-w-xl ${mobileGridClass} items-center px-1.5`}
         >
           {navItems.map((navItem) => {
             const Icon = navItem.icon;
@@ -3331,28 +3331,32 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     : navItem.label
                 }
                 onClick={() => setTab(navItem.id)}
-                className={`relative flex min-w-0 min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 transition-colors duration-150 motion-reduce:transition-none cursor-pointer ${
-                  active ? 'text-primary' : 'text-muted'
+                className={`relative flex min-w-0 min-h-12 flex-col items-center justify-center gap-1 rounded-xl px-0.5 transition-[colors,transform] duration-150 active:scale-95 motion-reduce:transition-none cursor-pointer ${
+                  active
+                    ? 'text-[var(--scooter-nav-active-ink)]'
+                    : 'text-muted hover:text-ink'
                 }`}
               >
-                {active && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-0.5 h-0.5 w-6 rounded-full bg-primary"
-                  />
-                )}
-                <div className="relative">
+                <span
+                  className={`relative inline-flex items-center justify-center rounded-full px-4 py-1 transition-colors duration-150 motion-reduce:transition-none ${
+                    active ? 'bg-[var(--scooter-nav-pill)]' : ''
+                  }`}
+                >
                   <Icon
-                    className="h-[21px] w-[21px]"
-                    strokeWidth={active ? 2.2 : 1.75}
+                    className="h-[20px] w-[20px]"
+                    strokeWidth={active ? 2.25 : 1.75}
                   />
                   {typeof navItem.badge === 'number' && navItem.badge > 0 && (
-                    <span className="font-mono-tabular absolute -end-2.5 -top-1 rounded-full bg-ruby px-1 text-[9px] font-bold leading-4 text-white">
+                    <span className="tabular-nums absolute -end-0.5 -top-0.5 min-w-[16px] rounded-full bg-ruby px-1 text-[9px] font-extrabold leading-4 text-white">
                       {navItem.badge > 99 ? '99+' : navItem.badge}
                     </span>
                   )}
-                </div>
-                <span className="max-w-full truncate text-[10px] font-semibold leading-tight tracking-tight">
+                </span>
+                <span
+                  className={`max-w-full truncate text-[11px] leading-none tracking-tight ${
+                    active ? 'font-extrabold' : 'font-semibold'
+                  }`}
+                >
                   {navItem.label}
                 </span>
               </button>
@@ -3419,9 +3423,9 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   type="button"
                   aria-pressed={createStep === 1}
                   onClick={() => setCreateStep(1)}
-                  className={`flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-xl border px-2 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer sm:px-3 ${
+                  className={`flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-full border px-3 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
                     createStep === 1
-                      ? 'border-primary bg-primary text-white'
+                      ? 'scooter-chip-active'
                       : 'border-line bg-canvas-soft text-ink'
                   }`}
                 >
@@ -3436,9 +3440,9 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   type="button"
                   aria-pressed={createStep === 2}
                   onClick={() => setCreateStep(2)}
-                  className={`flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-xl border px-2 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer sm:px-3 ${
+                  className={`flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-full border px-3 text-xs font-extrabold transition-[colors,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer ${
                     createStep === 2
-                      ? 'border-primary bg-primary text-white'
+                      ? 'scooter-chip-active'
                       : 'border-line bg-canvas-soft text-ink'
                   }`}
                 >
@@ -3747,7 +3751,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                         type="button"
                         onClick={locateForCreate}
                         disabled={createGpsBusy}
-                        className="inline-flex min-h-11 w-full min-w-0 items-center justify-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-extrabold text-white shadow-2xs hover:brightness-110 cursor-pointer sm:w-auto sm:shrink-0"
+                        className="scooter-cta-navy inline-flex min-h-11 w-full min-w-0 items-center justify-center gap-1.5 rounded-full px-4 text-xs font-extrabold shadow-2xs cursor-pointer sm:w-auto sm:shrink-0"
                       >
                         {createGpsBusy ? (
                           <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
@@ -4003,7 +4007,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                             <span
                               className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
                                 active
-                                  ? 'bg-primary text-white'
+                                  ? 'scooter-cta-navy'
                                   : 'bg-surface text-primary'
                               }`}
                             >
@@ -4230,7 +4234,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                     setCreateError(null);
                     setCreateStep(2);
                   }}
-                  className="flex min-h-12 w-full min-w-0 items-center justify-center gap-2 rounded-xl bg-primary px-3 text-sm font-extrabold text-white shadow-sm transition-[filter,transform] duration-150 hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none cursor-pointer sm:px-4"
+                  className="scooter-cta-navy flex min-h-12 w-full min-w-0 items-center justify-center gap-2 rounded-full px-4 text-sm font-extrabold shadow-sm disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
                 >
                   <span className="truncate">
                     {isAr

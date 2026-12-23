@@ -1805,20 +1805,30 @@ export default function App() {
                 : t('tabProfile');
 
     return (
-      <div className="min-h-dvh w-full min-w-0 overflow-x-clip bg-canvas text-ink">
-        <header className="no-print sticky top-0 z-40 border-b border-line bg-surface/94 backdrop-blur-md pt-[env(safe-area-inset-top)]">
-          <div className="mx-auto flex h-[52px] max-w-6xl items-center justify-between gap-2 px-3 sm:px-5">
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              {canSwitchChefValidation && chefViewMode === 'validation' ? (
-                <WilayaLogo size="sm" className="shrink-0" />
-              ) : (
-                <ScooterLogo size="sm" className="shrink-0" />
-              )}
+      <div className="scooter-shell min-h-dvh w-full min-w-0 overflow-x-clip bg-canvas text-ink transition-colors duration-200 motion-reduce:transition-none">
+        <header className="no-print sticky top-0 z-40 border-b border-line/70 bg-canvas/92 backdrop-blur-md pt-[env(safe-area-inset-top)] transition-colors duration-200 motion-reduce:transition-none">
+          <div className="mx-auto flex h-[60px] max-w-6xl items-center justify-between gap-2.5 px-3.5 sm:px-5">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
+              <div className="relative shrink-0">
+                {canSwitchChefValidation && chefViewMode === 'validation' ? (
+                  <WilayaLogo size="md" className="shrink-0" />
+                ) : (
+                  <ScooterLogo
+                    size="sm"
+                    shape="circle"
+                    className="h-10 w-10 ring-1 ring-line"
+                  />
+                )}
+                <span
+                  aria-hidden="true"
+                  className="absolute -bottom-0.5 -end-0.5 h-3 w-3 rounded-full border-2 border-canvas bg-emerald"
+                />
+              </div>
               <div className="min-w-0 flex-1">
-                <div className="truncate font-display text-[15px] font-bold leading-tight text-ink">
+                <div className="truncate font-display text-[20px] font-extrabold tracking-tight leading-tight text-ink sm:text-[22px]">
                   {mobileHeaderTitle}
                 </div>
-                <div className="hidden truncate text-[11px] leading-tight text-muted sm:block">
+                <div className="hidden truncate text-[11px] font-medium leading-tight text-muted sm:block">
                   {user.fullName} ·{' '}
                   {scope?.all
                     ? 'Wilaya 16'
@@ -1827,7 +1837,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               {canSwitchChefValidation && (
                 <button
                   type="button"
@@ -1836,9 +1846,9 @@ export default function App() {
                       m === 'field' ? 'validation' : 'field'
                     )
                   }
-                  className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-primary/10 px-2.5 text-xs font-semibold text-primary hover:bg-primary/15 cursor-pointer"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-xs font-bold text-ink shadow-2xs hover:bg-canvas-soft cursor-pointer"
                 >
-                  <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald" />
                   <span className="sm:hidden">
                     {chefViewMode === 'field' ? 'Chef' : 'Terrain'}
                   </span>
@@ -1854,7 +1864,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setScooterMobileMode(false)}
-                  className="inline-flex h-10 items-center gap-1 rounded-xl bg-primary/10 px-2.5 text-xs font-semibold text-primary hover:bg-primary/15 cursor-pointer"
+                  className="inline-flex h-10 items-center gap-1 rounded-full border border-line bg-surface px-3 text-xs font-bold text-ink shadow-2xs hover:bg-canvas-soft cursor-pointer"
                 >
                   <span className="sm:hidden">Admin</span>
                   <span className="hidden sm:inline">{t('backToAdmin')}</span>
@@ -1875,7 +1885,7 @@ export default function App() {
                   onClick={() => setScooterGuideOpen(true)}
                   aria-label={t('scooterGuideTitle')}
                   title={t('scooterGuideTitle')}
-                  className="hidden sm:inline-flex min-h-10 min-w-10 items-center justify-center rounded-xl text-primary hover:bg-primary/10 cursor-pointer"
+                  className="hidden sm:inline-flex h-10 w-10 items-center justify-center rounded-full border border-line bg-surface text-ink shadow-2xs transition-[colors,transform] duration-150 hover:bg-canvas-soft active:scale-95 motion-reduce:transition-none cursor-pointer"
                 >
                   <HelpCircle className="h-4.5 w-4.5" />
                 </button>
@@ -1886,30 +1896,32 @@ export default function App() {
                 onClick={() => void refreshData()}
                 disabled={dataLoading}
                 aria-label="Actualiser les données"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-muted hover:bg-canvas-soft hover:text-ink cursor-pointer"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-line bg-surface text-ink shadow-2xs transition-[colors,transform] duration-150 hover:bg-canvas-soft active:scale-95 motion-reduce:transition-none cursor-pointer"
               >
                 <RefreshCw
                   className={`h-4 w-4 ${dataLoading ? 'animate-spin' : ''}`}
                 />
               </button>
 
-              <NotificationCenter
-                compact
-                notifications={realtimeNotifications.notifications}
-                unreadCount={realtimeNotifications.unreadCount}
-                toasts={realtimeNotifications.toasts}
-                pushPermission={realtimeNotifications.pushPermission}
-                soundEnabled={realtimeNotifications.soundEnabled}
-                onToggleSound={realtimeNotifications.toggleSound}
-                onRequestPushPermission={realtimeNotifications.requestPushPermission}
-                onMarkAsRead={realtimeNotifications.markAsRead}
-                onMarkAsUnread={realtimeNotifications.markAsUnread}
-                onMarkAllAsRead={realtimeNotifications.markAllAsRead}
-                onDeleteNotification={realtimeNotifications.deleteNotification}
-                onClearRead={realtimeNotifications.clearReadNotifications}
-                onDismissToast={realtimeNotifications.dismissToast}
-                onNavigate={handleNotificationNavigate}
-              />
+              <div className="inline-flex items-center justify-center rounded-full border border-line bg-surface shadow-2xs">
+                <NotificationCenter
+                  compact
+                  notifications={realtimeNotifications.notifications}
+                  unreadCount={realtimeNotifications.unreadCount}
+                  toasts={realtimeNotifications.toasts}
+                  pushPermission={realtimeNotifications.pushPermission}
+                  soundEnabled={realtimeNotifications.soundEnabled}
+                  onToggleSound={realtimeNotifications.toggleSound}
+                  onRequestPushPermission={realtimeNotifications.requestPushPermission}
+                  onMarkAsRead={realtimeNotifications.markAsRead}
+                  onMarkAsUnread={realtimeNotifications.markAsUnread}
+                  onMarkAllAsRead={realtimeNotifications.markAllAsRead}
+                  onDeleteNotification={realtimeNotifications.deleteNotification}
+                  onClearRead={realtimeNotifications.clearReadNotifications}
+                  onDismissToast={realtimeNotifications.dismissToast}
+                  onNavigate={handleNotificationNavigate}
+                />
+              </div>
 
               <div className="hidden sm:block">
                 <PWAInstallButton compactOnMobile />
@@ -1925,7 +1937,7 @@ export default function App() {
                   type="button"
                   onClick={toggleLang}
                   aria-label="FR / العربية"
-                  className="inline-flex min-h-9 items-center gap-1 rounded-[var(--radius-control)] border border-line bg-surface px-2.5 text-xs font-semibold text-muted hover:bg-canvas-soft hover:text-primary cursor-pointer"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-xs font-bold text-ink shadow-2xs hover:bg-canvas-soft cursor-pointer"
                   title="FR / العربية"
                 >
                   <Globe className="h-3.5 w-3.5 text-emerald" />
@@ -1935,7 +1947,7 @@ export default function App() {
                   type="button"
                   onClick={() => void logout()}
                   title={t('logout')}
-                  className="inline-flex min-h-9 items-center gap-1 rounded-[var(--radius-control)] border border-line bg-surface px-2.5 text-xs font-semibold text-ink hover:bg-ruby/10 hover:text-ruby cursor-pointer"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-xs font-bold text-ruby shadow-2xs hover:bg-ruby/10 cursor-pointer"
                 >
                   <LogOut className="h-3.5 w-3.5" />
                   <span>{t('logout')}</span>
@@ -1947,7 +1959,7 @@ export default function App() {
 
         {bootstrapCredentialsBanner}
 
-        <main className="mx-auto w-full min-w-0 max-w-6xl px-2.5 py-3 sm:px-5 sm:py-5">
+        <main className="mx-auto w-full min-w-0 max-w-6xl px-3 py-3 sm:px-5 sm:py-5">
           <Suspense fallback={routeFallback}>
             {canSwitchChefValidation && chefViewMode === 'validation' ? (
               <ChefSectionView
