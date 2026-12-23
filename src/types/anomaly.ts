@@ -9,7 +9,8 @@ export type UserRole =
   | 'chef_section'
   | 'scooter'
   | 'responsable_general'
-  | 'intercepteur_reseaux';
+  | 'intercepteur_reseaux'
+  | 'responsable_ca';
 
 export type ValidationStatus = 'en_attente' | 'valide' | 'rejete' | 'na';
 
@@ -224,6 +225,7 @@ export interface UserRecord {
   sectionId: number | null;
   sectionName?: string | null;
   sectionNameAr?: string | null;
+  circonscriptionId?: CirconscriptionId | null;
   phone?: string | null;
   mustChangePassword: boolean;
   active: boolean;
@@ -233,6 +235,29 @@ export interface UserRecord {
   activeAssignments?: AssignmentRecord[];
   openAssignedCount?: number;
   treatedCount?: number;
+}
+
+export type CaPermissionKey =
+  | 'canTreat'
+  | 'canExport'
+  | 'canSynthesis'
+  | 'canSocialPages'
+  | 'canMap';
+
+export interface CaPermissions {
+  canTreat: boolean;
+  canExport: boolean;
+  canSynthesis: boolean;
+  canSocialPages: boolean;
+  canMap: boolean;
+}
+
+export interface CaPermissionOverrides {
+  canTreat: boolean | null;
+  canExport: boolean | null;
+  canSynthesis: boolean | null;
+  canSocialPages: boolean | null;
+  canMap: boolean | null;
 }
 
 export interface SectionRecord {
@@ -332,6 +357,8 @@ export interface AppSettings {
   mobileMinAppVersion?: string;
   mobileCustomActions?: MobileCustomAction[];
   mobileChecklistItems?: MobileChecklistItem[];
+  // CA global default permissions (all enabled by default)
+  caDefaultPermissions?: CaPermissions;
 }
 
 export interface AnomalyRecord {

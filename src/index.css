@@ -199,6 +199,68 @@
   .dark .shadow-md,
   .dark .shadow-lg,
   .dark .shadow-xl { box-shadow: var(--shadow-2) !important; }
+
+  /* Printable A4 / synthesis paper always renders crisp white even when dark mode is enabled.
+     NOTE: Do NOT force background-color on .force-light-paper itself so floating A4 sheets keep
+     their canvas surround; only force light tokens and descendant .bg-white paper surfaces. */
+  .dark .force-light-paper,
+  .dark .ca-light-mode {
+    color: #0b1b33 !important;
+    color-scheme: light;
+    --color-canvas: #f4f7fb;
+    --color-canvas-soft: #eef3fa;
+    --color-surface: #ffffff;
+    --color-ink: #0b1b33;
+    --color-muted: #5b6b82;
+    --color-line: #dce4f0;
+    --color-primary: #0b3a8f;
+    --color-primary-bright: #1d4ed8;
+    --color-emerald: #0f766e;
+    --color-amber: #b45309;
+    --color-ruby: #be123c;
+  }
+  .dark .force-light-paper .bg-white,
+  .dark .ca-light-mode .bg-white { background-color: #ffffff !important; }
+  .dark .force-light-paper .bg-slate-50,
+  .dark .ca-light-mode .bg-slate-50 { background-color: #f6f8fb !important; }
+  .dark .force-light-paper .bg-slate-100,
+  .dark .ca-light-mode .bg-slate-100 { background-color: #eef3fa !important; }
+  .dark .force-light-paper .bg-slate-200,
+  .dark .ca-light-mode .bg-slate-200 { background-color: #e3e9f2 !important; }
+  .dark .force-light-paper .bg-slate-900,
+  .dark .ca-light-mode .bg-slate-900 { background-color: #0b1b33 !important; }
+  .dark .force-light-paper .border-slate-100,
+  .dark .force-light-paper .border-slate-200,
+  .dark .force-light-paper .border-slate-300,
+  .dark .ca-light-mode .border-slate-100,
+  .dark .ca-light-mode .border-slate-200,
+  .dark .ca-light-mode .border-slate-300 { border-color: #cbd5e5 !important; }
+  .dark .force-light-paper .text-slate-900,
+  .dark .force-light-paper .text-slate-800,
+  .dark .ca-light-mode .text-slate-900,
+  .dark .ca-light-mode .text-slate-800 { color: #0b1b33 !important; }
+  .dark .force-light-paper .text-slate-700,
+  .dark .ca-light-mode .text-slate-700 { color: #22344f !important; }
+  .dark .force-light-paper .text-slate-600,
+  .dark .ca-light-mode .text-slate-600 { color: #42536b !important; }
+  .dark .force-light-paper .text-slate-500,
+  .dark .ca-light-mode .text-slate-500 { color: #5b6b82 !important; }
+  .dark .force-light-paper .text-slate-400,
+  .dark .ca-light-mode .text-slate-400 { color: #606f85 !important; }
+  .dark .force-light-paper .hover\:bg-slate-50:hover,
+  .dark .ca-light-mode .hover\:bg-slate-50:hover { background-color: #f6f8fb !important; }
+  .dark .force-light-paper .hover\:bg-slate-100:hover,
+  .dark .ca-light-mode .hover\:bg-slate-100:hover { background-color: #eef3fa !important; }
+
+  /* Keep the floating A4 toolbar meta label legible against the dark #07111f canvas */
+  .dark .ca-synthesis-dark-meta .no-print.text-slate-600,
+  .dark .ca-synthesis-dark-meta .no-print.text-slate-600 .font-medium.text-slate-700,
+  .dark .ca-synthesis-dark-meta .no-print.text-slate-600 .font-mono-tabular {
+    color: #cbd5e1 !important;
+  }
+  .dark .ca-synthesis-dark-meta .no-print.text-slate-600 .text-slate-400 {
+    color: #64748b !important;
+  }
 }
 
 .font-display {
@@ -541,6 +603,47 @@ html[lang='ar'] .tabular-nums:not(.font-mono-tabular) {
   object-fit: cover;
   object-position: top center;
   display: block;
+}
+
+/* CA Satellite Map markers (automatically disabled under prefers-reduced-motion & print) */
+@keyframes ca-alert-ring {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.72;
+  }
+  70% {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+
+@keyframes ca-marker-pop {
+  0% {
+    transform: scale(0.72);
+    opacity: 0.4;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.ca-map-marker-wrapper {
+  background: transparent;
+  border: none;
+}
+
+.ca-marker-enter {
+  animation: ca-marker-pop 280ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ca-alert-pulse-ring {
+  animation: ca-alert-ring 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  transform-origin: center;
 }
 
 @media print {

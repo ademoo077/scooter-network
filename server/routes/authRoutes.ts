@@ -28,8 +28,10 @@ import {
   toIsoNullable,
   type AppDatabase,
 } from '../db';
+import { getEffectiveCaPermissions } from '../caScope';
 import { getEffectiveScope } from '../scope';
 import { seedDemoDataset } from '../seedData';
+import type { CirconscriptionId } from '../../src/types/anomaly';
 
 const loginSchema = z.object({
   username: z.string().trim().min(2).max(64),
@@ -278,14 +280,21 @@ export function createAuthRouter(db: AppDatabase): Router {
         id: number;
         username: string;
         full_name: string;
-        role: 'admin' | 'chef_section' | 'scooter' | 'responsable_general' | 'intercepteur_reseaux';
+        role:
+          | 'admin'
+          | 'chef_section'
+          | 'scooter'
+          | 'responsable_general'
+          | 'intercepteur_reseaux'
+          | 'responsable_ca';
         section_id: number | null;
+        circonscription_id: CirconscriptionId | null;
         phone: string | null;
         password_hash: string;
         must_change_password: number;
         active: number;
       }>(
-        `SELECT id, username, full_name, role, section_id, phone, password_hash, must_change_password, active
+        `SELECT id, username, full_name, role, section_id, circonscription_id, phone, password_hash, must_change_password, active
          FROM users WHERE lower(username) = $1`,
         [username]
       );
@@ -367,7 +376,13 @@ export function createAuthRouter(db: AppDatabase): Router {
         id: userRow.id,
         role: userRow.role,
         sectionId: userRow.section_id,
+        circonscriptionId: userRow.circonscription_id,
       });
+
+      const isCa = userRow.role === 'responsable_ca';
+      const caPermissions = isCa
+        ? await getEffectiveCaPermissions(db, userRow.circonscription_id)
+        : undefined;
 
       res.json({
         user: {
@@ -376,6 +391,7 @@ export function createAuthRouter(db: AppDatabase): Router {
           fullName: userRow.full_name,
           role: userRow.role,
           sectionId: userRow.section_id,
+          circonscriptionId: userRow.circonscription_id ?? null,
           phone: userRow.phone,
           mustChangePassword: userRow.must_change_password === 1,
           active: true,
@@ -387,9 +403,11 @@ export function createAuthRouter(db: AppDatabase): Router {
         },
         settings:
           userRow.role === 'responsable_general' ||
-          userRow.role === 'intercepteur_reseaux'
+          userRow.role === 'intercepteur_reseaux' ||
+          isCa
             ? null
             : await getAppSettings(db),
+        ...(caPermissions ? { caPermissions } : {}),
         sessionToken,
       });
     })
@@ -553,6 +571,11 @@ export function createAuthRouter(db: AppDatabase): Router {
         [user.id]
       );
 
+      const isCa = user.role === 'responsable_ca';
+      const caPermissions = isCa
+        ? await getEffectiveCaPermissions(db, user.circonscriptionId)
+        : undefined;
+
       res.json({
         user: {
           ...user,
@@ -576,9 +599,11 @@ export function createAuthRouter(db: AppDatabase): Router {
         },
         settings:
           user.role === 'responsable_general' ||
-          user.role === 'intercepteur_reseaux'
+          user.role === 'intercepteur_reseaux' ||
+          isCa
             ? null
             : await getAppSettings(db),
+        ...(caPermissions ? { caPermissions } : {}),
       });
     })
   );

@@ -14,10 +14,12 @@ import { fileURLToPath } from 'url';
 import { createAuthMiddleware, hashPassword, isOriginAllowed, requireRole } from './auth';
 import { getServerConfig, validateProductionConfig } from './config';
 import { openDatabase, type AppDatabase } from './db';
+import { createAdminCaRouter } from './routes/adminCaRoutes';
 import { createAdminRouter } from './routes/adminRoutes';
 import { createAnalyticsRouter } from './routes/analyticsRoutes';
 import { createAnomalyRouter } from './routes/anomalyRoutes';
 import { createAuthRouter } from './routes/authRoutes';
+import { createCaRouter } from './routes/caRoutes';
 import { createGeoRouter } from './routes/geoRoutes';
 import { createNotificationRouter } from './routes/notificationRoutes';
 import { createReferentielRouter } from './routes/referentielRoutes';
@@ -419,6 +421,9 @@ export async function createApp(options: CreateAppOptions = {}) {
   app.use('/api/admin', createTaxonomyRouter(db));
   app.use('/api', createTelemetryRouter(db, telemetryHub));
   app.use('/api', createNotificationRouter(db, telemetryHub));
+  app.post('/api/ca/synthesis-summary', weeklySummaryLimiter);
+  app.use('/api/ca', createCaRouter(db));
+  app.use('/api/admin/ca', createAdminCaRouter(db));
 
   app.get('/robots.txt', (req, res) => {
     const origin = resolvePublicOrigin(req);

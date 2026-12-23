@@ -44,6 +44,10 @@ import {
   LEGACY_COMMUNE_MAP,
   normalizeEpicCode,
 } from '../referentiel';
+import {
+  findActiveCaAccountConflict,
+  isValidCirconscriptionId,
+} from '../caScope';
 import { CirconscriptionId } from '../../src/types/anomaly';
 import type { TelemetryHub } from '../telemetry';
 import { getMobileApkInfo, resolveApkPath } from '../mobileApk';
@@ -66,8 +70,10 @@ const createUserSchema = z.object({
     'scooter',
     'responsable_general',
     'intercepteur_reseaux',
+    'responsable_ca',
   ]),
   sectionId: z.number().int().positive().nullable().optional(),
+  circonscriptionId: z.string().trim().nullable().optional(),
   phone: z.string().trim().max(32).nullable().optional(),
   temporaryPassword: z.string().min(6).max(200).optional(),
 });
@@ -88,9 +94,11 @@ const patchUserSchema = z.object({
       'scooter',
       'responsable_general',
       'intercepteur_reseaux',
+      'responsable_ca',
     ])
     .optional(),
   sectionId: z.number().int().positive().nullable().optional(),
+  circonscriptionId: z.string().trim().nullable().optional(),
   phone: z.string().trim().max(32).nullable().optional(),
   active: z.boolean().optional(),
 });
@@ -744,8 +752,15 @@ export function createAdminRouter(
         id: number;
         username: string;
         full_name: string;
-        role: 'admin' | 'chef_section' | 'scooter' | 'responsable_general' | 'intercepteur_reseaux';
+        role:
+          | 'admin'
+          | 'chef_section'
+          | 'scooter'
+          | 'responsable_general'
+          | 'intercepteur_reseaux'
+          | 'responsable_ca';
         section_id: number | null;
+        circonscription_id: CirconscriptionId | null;
         phone: string | null;
         must_change_password: number;
         active: number;
@@ -755,7 +770,7 @@ export function createAdminRouter(
         section_name: string | null;
         section_name_ar: string | null;
       }>(
-        `SELECT u.id, u.username, u.full_name, u.role, u.section_id, u.phone,
+        `SELECT u.id, u.username, u.full_name, u.role, u.section_id, u.circonscription_id, u.phone,
                 u.must_change_password, u.active, u.last_login_at, u.created_at, u.updated_at,
                 s.name AS section_name, s.name_ar AS section_name_ar
          FROM users u
@@ -820,6 +835,7 @@ export function createAdminRouter(
           fullName: r.full_name,
           role: r.role,
           sectionId: r.section_id,
+          circonscriptionId: r.circonscription_id ?? null,
           sectionName: r.section_name,
           sectionNameAr: r.section_name_ar,
           phone: r.phone,
@@ -902,24 +918,65 @@ export function createAdminRouter(
       }
 
       const effectiveSectionId =
-        d.role === 'responsable_general' || d.role === 'intercepteur_reseaux'
+        d.role === 'responsable_general' ||
+        d.role === 'intercepteur_reseaux' ||
+        d.role === 'responsable_ca'
           ? null
           : (d.sectionId ?? null);
 
+      const effectiveCircId =
+        d.role === 'responsable_ca'
+          ? d.circonscriptionId?.trim() || null
+          : null;
+
+      if (d.role === 'responsable_ca') {
+        if (!effectiveCircId || !isValidCirconscriptionId(effectiveCircId)) {
+          res.status(400).json({
+            code: 'CIRCONSCRIPTION_REQUIRED',
+            error:
+              'Une circonscription administrative valide est obligatoire pour le rôle responsable_ca.',
+          });
+          return;
+        }
+        const conflict = await findActiveCaAccountConflict(db, effectiveCircId);
+        if (conflict) {
+          res.status(409).json({
+            code: 'CA_ACCOUNT_ALREADY_ACTIVE',
+            error: `Un compte actif existe déjà pour cette circonscription (${conflict.username}).`,
+          });
+          return;
+        }
+      }
+
       const hash = await hashPassword(rawPassword);
-      const inserted = await db.get<{ id: number }>(
-        `INSERT INTO users (username, full_name, role, section_id, phone, password_hash, must_change_password, active)
-         VALUES ($1, $2, $3, $4, $5, $6, 1, 1)
-         RETURNING id`,
-        [
-          username,
-          d.fullName,
-          d.role,
-          effectiveSectionId,
-          d.phone ?? null,
-          hash,
-        ]
-      );
+      let inserted: { id: number } | undefined;
+      try {
+        inserted = await db.get<{ id: number }>(
+          `INSERT INTO users (username, full_name, role, section_id, circonscription_id, phone, password_hash, must_change_password, active)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, 1, 1)
+           RETURNING id`,
+          [
+            username,
+            d.fullName,
+            d.role,
+            effectiveSectionId,
+            effectiveCircId,
+            d.phone ?? null,
+            hash,
+          ]
+        );
+      } catch (err) {
+        const pgErr = err as { code?: string };
+        if (pgErr?.code === '23505') {
+          res.status(409).json({
+            code: 'CA_ACCOUNT_ALREADY_ACTIVE',
+            error:
+              'Un compte actif existe déjà pour cette circonscription ou cet identifiant est déjà utilisé.',
+          });
+          return;
+        }
+        throw err;
+      }
 
       const newId = inserted!.id;
       if (d.role === 'chef_section' && effectiveSectionId) {
@@ -934,7 +991,12 @@ export function createAdminRouter(
         action: 'CREATE_USER',
         entity: 'user',
         entityId: newId,
-        details: { username, role: d.role, sectionId: effectiveSectionId },
+        details: {
+          username,
+          role: d.role,
+          sectionId: effectiveSectionId,
+          circonscriptionId: effectiveCircId,
+        },
         ip: getClientIp(req),
       });
 
@@ -945,6 +1007,7 @@ export function createAdminRouter(
           fullName: d.fullName,
           role: d.role,
           sectionId: effectiveSectionId,
+          circonscriptionId: effectiveCircId,
           phone: d.phone ?? null,
           mustChangePassword: true,
           active: true,
@@ -971,6 +1034,7 @@ export function createAdminRouter(
         full_name: string;
         role: string;
         section_id: number | null;
+        circonscription_id: string | null;
         phone: string | null;
         active: number;
       }>('SELECT * FROM users WHERE id = $1', [targetId]);
@@ -1029,22 +1093,57 @@ export function createAdminRouter(
         d.active !== undefined ? (d.active ? 1 : 0) : existing.active;
       const nextRole = d.role ?? existing.role;
       const nextSectionId =
-        nextRole === 'responsable_general' || nextRole === 'intercepteur_reseaux'
+        nextRole === 'responsable_general' ||
+        nextRole === 'intercepteur_reseaux' ||
+        nextRole === 'responsable_ca'
           ? null
           : d.sectionId !== undefined
             ? d.sectionId
             : existing.section_id;
 
+      const nextCircId =
+        nextRole === 'responsable_ca'
+          ? d.circonscriptionId !== undefined
+            ? d.circonscriptionId?.trim() || null
+            : existing.circonscription_id
+          : null;
+
+      if (nextRole === 'responsable_ca') {
+        if (!nextCircId || !isValidCirconscriptionId(nextCircId)) {
+          res.status(400).json({
+            code: 'CIRCONSCRIPTION_REQUIRED',
+            error:
+              'Une circonscription administrative valide est obligatoire pour le rôle responsable_ca.',
+          });
+          return;
+        }
+        if (nextActive === 1) {
+          const conflict = await findActiveCaAccountConflict(
+            db,
+            nextCircId,
+            targetId
+          );
+          if (conflict) {
+            res.status(409).json({
+              code: 'CA_ACCOUNT_ALREADY_ACTIVE',
+              error: `Un compte actif existe déjà pour cette circonscription (${conflict.username}).`,
+            });
+            return;
+          }
+        }
+      }
+
       try {
         await db.run(
           `UPDATE users
-           SET username = $1, full_name = $2, role = $3, section_id = $4, phone = $5, active = $6, updated_at = now()
-           WHERE id = $7`,
+           SET username = $1, full_name = $2, role = $3, section_id = $4, circonscription_id = $5, phone = $6, active = $7, updated_at = now()
+           WHERE id = $8`,
           [
             nextUsername,
             d.fullName ?? existing.full_name,
             nextRole,
             nextSectionId,
+            nextCircId,
             d.phone !== undefined ? d.phone : existing.phone,
             nextActive,
             targetId,
@@ -1060,16 +1159,24 @@ export function createAdminRouter(
         const pgErr = err as { code?: string };
         if (pgErr?.code === '23505') {
           res.status(409).json({
-            code: 'USERNAME_TAKEN',
-            error: 'Cet identifiant existe déjà.',
+            code: usernameChanged ? 'USERNAME_TAKEN' : 'CA_ACCOUNT_ALREADY_ACTIVE',
+            error: usernameChanged
+              ? 'Cet identifiant existe déjà.'
+              : 'Un compte actif existe déjà pour cette circonscription.',
           });
           return;
         }
         throw err;
       }
 
-      if (nextActive === 0) {
+      const scopeChanged =
+        nextRole !== existing.role || nextCircId !== existing.circonscription_id;
+      if (nextActive === 0 || scopeChanged) {
         await revokeUserSessions(db, targetId);
+        telemetryHub?.disconnectUserSockets(
+          targetId,
+          nextActive === 0 ? 'account_suspended' : 'scope_changed'
+        );
       }
 
       await writeAuditLog(db, {
@@ -1086,7 +1193,7 @@ export function createAdminRouter(
         ip: getClientIp(req),
       });
 
-      res.json({ ok: true, username: nextUsername });
+      res.json({ ok: true, username: nextUsername, circonscriptionId: nextCircId });
     })
   );
 
@@ -1133,6 +1240,7 @@ export function createAdminRouter(
       }
 
       await revokeUserSessions(db, targetId);
+      telemetryHub?.disconnectUserSockets(targetId, 'account_deleted');
       await db.transaction(async (tx) => {
         await tx.run('UPDATE sections SET chef_user_id = NULL WHERE chef_user_id = $1', [
           targetId,
@@ -1181,6 +1289,7 @@ export function createAdminRouter(
       );
 
       await revokeUserSessions(db, targetId);
+      telemetryHub?.disconnectUserSockets(targetId, 'password_reset');
 
       await writeAuditLog(db, {
         userId: req.authUser!.id,
@@ -1216,6 +1325,7 @@ export function createAdminRouter(
       }
 
       await revokeUserSessions(db, targetId);
+      telemetryHub?.disconnectUserSockets(targetId, 'session_revoked');
 
       await writeAuditLog(db, {
         userId: req.authUser!.id,

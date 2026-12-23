@@ -668,6 +668,45 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 14,
+    name: '014_responsable_ca_role_and_permissions',
+    up: async (db) => {
+      await db.exec(`
+        ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+        ALTER TABLE users ADD CONSTRAINT users_role_check
+          CHECK (role IN ('admin', 'chef_section', 'scooter', 'responsable_general', 'intercepteur_reseaux', 'responsable_ca'));
+
+        ALTER TABLE users
+          ADD COLUMN IF NOT EXISTS circonscription_id TEXT NULL;
+
+        ALTER TABLE users DROP CONSTRAINT IF EXISTS users_ca_circonscription_required;
+        ALTER TABLE users ADD CONSTRAINT users_ca_circonscription_required
+          CHECK (role <> 'responsable_ca' OR NULLIF(BTRIM(circonscription_id), '') IS NOT NULL);
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_active_ca_unique
+          ON users (circonscription_id)
+          WHERE role = 'responsable_ca' AND active = 1;
+
+        CREATE TABLE IF NOT EXISTS ca_permissions (
+          circonscription_id TEXT PRIMARY KEY,
+          can_treat BOOLEAN NULL,
+          can_export BOOLEAN NULL,
+          can_synthesis BOOLEAN NULL,
+          can_social_pages BOOLEAN NULL,
+          can_map BOOLEAN NULL,
+          updated_by INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+
+        CREATE TABLE IF NOT EXISTS ca_ai_summary_cache (
+          circonscription_id TEXT NOT NULL,
+          period_key TEXT NOT NULL,
+          summary_json TEXT NOT NULL,
+          generated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          PRIMARY KEY (circonscription_id, period_key)
+        );
+      `);
+    },
+  },
 ];
-
-

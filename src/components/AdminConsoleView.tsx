@@ -5,6 +5,7 @@ import {
   Archive,
   ArrowRightLeft,
   BarChart3,
+  Building2,
   CheckCircle2,
   ClipboardList,
   Compass,
@@ -63,6 +64,7 @@ import { AdminOptionsPanel } from './AdminOptionsPanel';
 import { AdminScooterFleetPanel } from './AdminScooterFleetPanel';
 import { ScooterLeaderboardPanel } from './ScooterLeaderboardPanel';
 import { TaxonomyControlPanel } from './TaxonomyControlPanel';
+import { AdminCaControlPanel } from './ca/AdminCaControlPanel';
 import { AuthImg } from './ui';
 
 export type AdminSubTab =
@@ -72,6 +74,7 @@ export type AdminSubTab =
   | 'broadcasts'
   | 'duplicates'
   | 'users'
+  | 'ca-control'
   | 'assignments'
   | 'sections'
   | 'options'
@@ -869,6 +872,11 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             icon: GitMerge,
           },
           { id: 'users' as const, label: 'Comptes', icon: Users },
+          {
+            id: 'ca-control' as const,
+            label: 'Contrôle des CA (14)',
+            icon: Building2,
+          },
           {
             id: 'assignments' as const,
             label: 'Affectations (14 CA / 57)',
@@ -2321,6 +2329,9 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
 
       {/* TAB 9: INTERNAL ANALYTICS & 20-POINT COMPLIANCE */}
       {subTab === 'audience' && <AdminAnalyticsCompliancePanel />}
+
+      {/* TAB 10: 14-CA CONTROL CONSOLE */}
+      {subTab === 'ca-control' && <AdminCaControlPanel />}
 
       {/* Assignment History Modal */}
       {showHistoryModal && (
