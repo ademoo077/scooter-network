@@ -84,6 +84,7 @@ export const DrilldownDrawer: React.FC<DrilldownDrawerProps> = ({
     ? overrideItems
     : anomalies.filter((item) => {
         if (filter.kind === 'circonscription') return item.circonscription === filter.value;
+        if (filter.kind === 'commune') return item.commune === filter.value;
         if (filter.kind === 'type') return item.type === filter.value;
         if (filter.kind === 'domain') return resolveRecordDomainMeta(item).ordre === filter.value;
         if (filter.kind === 'group') return resolveRecordDomainMeta(item).groupeOrdre === filter.value;

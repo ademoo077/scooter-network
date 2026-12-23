@@ -10,6 +10,7 @@ import {
   RefreshCw,
   SlidersHorizontal,
 } from 'lucide-react';
+import { CIRCONSCRIPTIONS } from '../../data/anomaliesData';
 import { getCaIdentity } from '../../data/caPhotos';
 import type {
   AnomalyRecord,
@@ -86,11 +87,37 @@ function createCaDefaultConfig(
     circonscriptions: [circId],
     weeks: [], // show all periods by default so newly captured CA records are immediately visible
     customTitle: frenchTitle,
+    appearance: {
+      ...base.appearance,
+      subtitleText: 'Périmètre : Communes · EPIC',
+    },
     showSections: {
       ...base.showSections,
       communes: true,
+      circonscriptions: false,
     },
-    sectionOrder: ['communes', 'types', 'epics', 'circonscriptions', 'socialAndPhotos'],
+    sectionOrder: ['communes', 'types', 'epics', 'socialAndPhotos'],
+  };
+}
+
+function normalizeCaScopedConfig(
+  parsed: Partial<SynthesisCustomConfig>,
+  circId: CirconscriptionId,
+  currentWeek: WeekId
+): SynthesisCustomConfig {
+  const norm = normalizeSynthesisCustomConfig(parsed, currentWeek);
+  const subtitle =
+    !norm.appearance.subtitleText ||
+    norm.appearance.subtitleText === 'Périmètre : Circonscriptions · EPIC'
+      ? 'Périmètre : Communes · EPIC'
+      : norm.appearance.subtitleText;
+  return {
+    ...norm,
+    circonscriptions: [circId],
+    appearance: {
+      ...norm.appearance,
+      subtitleText: subtitle,
+    },
   };
 }
 
@@ -106,6 +133,10 @@ export const CaSynthesisView: React.FC<CaSynthesisViewProps> = ({
 }) => {
   const identity = useMemo(
     () => getCaIdentity(circonscriptionId),
+    [circonscriptionId]
+  );
+  const caDef = useMemo(
+    () => CIRCONSCRIPTIONS.find((c) => c.id === circonscriptionId) ?? null,
     [circonscriptionId]
   );
 
@@ -130,12 +161,11 @@ export const CaSynthesisView: React.FC<CaSynthesisViewProps> = ({
     try {
       const raw = window.localStorage.getItem(getConfigStorageKey(circonscriptionId));
       if (raw) {
-        const parsed = normalizeSynthesisCustomConfig(
+        return normalizeCaScopedConfig(
           JSON.parse(raw) as Partial<SynthesisCustomConfig>,
+          circonscriptionId,
           currentWeek
         );
-        // Always lock strictly to this CA
-        return { ...parsed, circonscriptions: [circonscriptionId] };
       }
     } catch {
       // ignore storage errors
@@ -182,11 +212,13 @@ export const CaSynthesisView: React.FC<CaSynthesisViewProps> = ({
     try {
       const raw = window.localStorage.getItem(getConfigStorageKey(circonscriptionId));
       if (raw) {
-        const parsed = normalizeSynthesisCustomConfig(
-          JSON.parse(raw) as Partial<SynthesisCustomConfig>,
-          currentWeek
+        setConfig(
+          normalizeCaScopedConfig(
+            JSON.parse(raw) as Partial<SynthesisCustomConfig>,
+            circonscriptionId,
+            currentWeek
+          )
         );
-        setConfig({ ...parsed, circonscriptions: [circonscriptionId] });
       } else {
         setConfig(
           createCaDefaultConfig(
@@ -255,7 +287,7 @@ export const CaSynthesisView: React.FC<CaSynthesisViewProps> = ({
         if (!cancelled) {
           setSocialPages(
             (res.pages ?? []).filter(
-              (p) => !p.circonscription || p.circonscription === circonscriptionId
+              (p) => (p.circonscription ?? '').trim() === circonscriptionId
             )
           );
         }
@@ -698,11 +730,11 @@ export const CaSynthesisView: React.FC<CaSynthesisViewProps> = ({
       )}
 
       {/* Centered Paper Desk — floating white A4 sheet aligned cleanly with optional photo cover */}
-      <div className="mx-auto w-full max-w-[826px] space-y-4">
+      <div className="mx-auto w-full max-w-[826px] space-y-4 print:m-0 print:max-w-none print:space-y-2 print:p-0">
         {(showPhotoHeader || aiSummary) && (
-          <div className="force-light-paper mx-auto w-full max-w-[794px] overflow-hidden rounded-xl border border-slate-200/90 bg-white text-slate-900 shadow-[0_14px_38px_-14px_rgba(7,17,31,0.42)]">
+          <div className="ca-print-cover force-light-paper mx-auto w-full max-w-[794px] overflow-hidden rounded-xl border border-slate-200/90 bg-white text-slate-900 shadow-[0_14px_38px_-14px_rgba(7,17,31,0.42)] print:max-w-none print:rounded-none print:border-0 print:shadow-none">
             {showPhotoHeader && !headerImgFailed && (
-              <header className="relative h-36 overflow-hidden bg-[#07111f] text-white sm:h-40">
+              <header className="relative h-36 overflow-hidden bg-[#07111f] text-white sm:h-40 print:h-24">
                 <img
                   src={identity.photo.src}
                   alt={identity.frenchTitle}
@@ -711,13 +743,13 @@ export const CaSynthesisView: React.FC<CaSynthesisViewProps> = ({
                     objectPosition: identity.photo.objectPosition,
                     transform: `scale(${identity.photo.scale})`,
                   }}
-                  className="absolute inset-0 h-full w-full object-cover"
+                  className="absolute inset-0 h-full w-full object-cover print:transform-none"
                 />
                 <div
                   aria-hidden="true"
                   className="absolute inset-0 bg-gradient-to-t from-[#07111f]/90 via-[#07111f]/48 to-[#07111f]/32"
                 />
-                <div className="relative z-10 flex h-full flex-col justify-between p-5">
+                <div className="relative z-10 flex h-full flex-col justify-between p-5 print:p-3.5">
                   <div className="flex items-center gap-2 text-[10px] font-semibold tracking-[0.18em] text-slate-200/95 uppercase">
                     <WilayaLogo size="xs" />
                     <span>
@@ -730,7 +762,7 @@ export const CaSynthesisView: React.FC<CaSynthesisViewProps> = ({
                     <div>
                       <h2
                         dir="rtl"
-                        className="font-['Cairo','IBM_Plex_Sans_Arabic',sans-serif] text-2xl font-extrabold leading-tight text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.55)] sm:text-[1.9rem]"
+                        className="font-['Cairo','IBM_Plex_Sans_Arabic',sans-serif] text-2xl font-extrabold leading-tight text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.55)] sm:text-[1.9rem] print:text-xl print:drop-shadow-none"
                       >
                         {identity.arabicTitle}
                       </h2>
@@ -744,7 +776,7 @@ export const CaSynthesisView: React.FC<CaSynthesisViewProps> = ({
             )}
 
             {aiSummary && (
-              <div className="space-y-3 bg-white p-5 text-xs text-slate-900">
+              <div className="space-y-3 bg-white p-5 text-xs text-slate-900 print:break-inside-avoid print:p-3">
                 <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200 pb-2">
                   <p className="text-[11px] font-bold tracking-wider text-sky-800 uppercase">
                     {isAr ? 'تحليل تنفيذي ذكي' : 'Analyse exécutive assistée par IA'}
@@ -799,7 +831,7 @@ export const CaSynthesisView: React.FC<CaSynthesisViewProps> = ({
 
         {/* Platform White Paper Report Views (floating crisp white paper, NO outer white slab) */}
         <div
-          className={`force-light-paper overflow-x-auto pb-4 ${
+          className={`force-light-paper overflow-x-auto pb-4 print:w-full print:overflow-visible print:pb-0 ${
             darkMode ? 'ca-synthesis-dark-meta' : ''
           }`}
         >
@@ -815,6 +847,8 @@ export const CaSynthesisView: React.FC<CaSynthesisViewProps> = ({
               showKpis={config.showSections.kpis}
               customConfig={config}
               hideCreateAction
+              primaryTerritoryMode="communes"
+              territoryCommunes={caDef?.communes}
               onUpdateConfig={safeUpdateConfig}
               onChangeCharts={(nextCharts) =>
                 safeUpdateConfig((prev) => ({ ...prev, charts: nextCharts }))

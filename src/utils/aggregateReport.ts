@@ -382,6 +382,7 @@ export interface WeeklyReportMetrics {
   deltaTreated: number | null;
   deltaRatePts: number | null;
   byCirconscription: BreakdownRow<CirconscriptionId>[];
+  byCommune: BreakdownRow<string>[];
   byType: BreakdownRow<AnomalyTypeId>[];
   byDomain: BreakdownRow<string>[];
   byGroup: BreakdownRow<string>[];
@@ -800,6 +801,38 @@ function buildWeeklyMetricsFromRecords(
     }
   );
 
+  const communeMap = new Map<
+    string,
+    { circLabel: string; reported: number; treated: number; inProgress: number }
+  >();
+  const circLabelById = new Map(CIRCONSCRIPTIONS.map((c) => [c.id, c.label]));
+  for (const item of records) {
+    const key = (item.commune || '').trim() || 'Non précisée';
+    const existing = communeMap.get(key) ?? {
+      circLabel: circLabelById.get(item.circonscription) ?? item.circonscription,
+      reported: 0,
+      treated: 0,
+      inProgress: 0,
+    };
+    existing.reported += 1;
+    if (item.status === 'treated') existing.treated += 1;
+    if (item.status === 'in_progress') existing.inProgress += 1;
+    communeMap.set(key, existing);
+  }
+  const rawCommunes: BreakdownRow<string>[] = Array.from(communeMap.entries())
+    .map(([communeName, stats]) => ({
+      key: communeName,
+      label: communeName,
+      subLabel: stats.circLabel,
+      reported: stats.reported,
+      treated: stats.treated,
+      inProgress: stats.inProgress,
+      untreated: stats.reported - stats.treated,
+      rate: stats.reported > 0 ? (stats.treated / stats.reported) * 100 : 0,
+      share: total > 0 ? (stats.reported / total) * 100 : 0,
+    }))
+    .sort((a, b) => b.reported - a.reported || a.label.localeCompare(b.label, 'fr'));
+
   return {
     weekMeta,
     total,
@@ -821,6 +854,9 @@ function buildWeeklyMetricsFromRecords(
     byCirconscription: sortMode
       ? sortBreakdownRows(rawCircs, sortMode)
       : rawCircs,
+    byCommune: sortMode
+      ? sortBreakdownRows(rawCommunes, sortMode)
+      : rawCommunes,
     byType: sortMode ? sortBreakdownRows(rawTypes, sortMode) : rawTypes,
     byDomain: buildDomainBreakdown(records, total, sortMode),
     byGroup: buildGroupBreakdown(records, total, sortMode),

@@ -571,14 +571,16 @@ function renderVerticalBars<T extends string>(
   );
 }
 
-interface HorizontalStackedChartProps extends SharedColors {
-  rows: BreakdownRow<CirconscriptionId>[];
-  selectedKey?: CirconscriptionId | null;
+interface HorizontalStackedChartProps<T extends string = CirconscriptionId>
+  extends SharedColors {
+  rows: BreakdownRow<T>[];
+  selectedKey?: T | null;
   chartType?: CircEpicChartType;
-  onSelect?: (id: CirconscriptionId) => void;
+  onSelect?: (id: T) => void;
+  ariaLabel?: string;
 }
 
-export const HorizontalStackedChart: React.FC<HorizontalStackedChartProps> = ({
+export function HorizontalStackedChart<T extends string = CirconscriptionId>({
   rows,
   selectedKey,
   chartType = 'horizontal_bar',
@@ -586,8 +588,9 @@ export const HorizontalStackedChart: React.FC<HorizontalStackedChartProps> = ({
   untreatedColor = 'var(--color-ruby)',
   accentColor = 'var(--color-primary-bright)',
   onSelect,
-}) => {
-  const [hovered, setHovered] = useState<CirconscriptionId | null>(null);
+  ariaLabel = 'Répartition territoriale',
+}: HorizontalStackedChartProps<T>) {
+  const [hovered, setHovered] = useState<T | null>(null);
   const colors = {
     treated: treatedColor,
     untreated: untreatedColor,
@@ -603,7 +606,7 @@ export const HorizontalStackedChart: React.FC<HorizontalStackedChartProps> = ({
       hovered,
       setHovered,
       onSelect,
-      'Graphe vertical par Circonscription Administrative'
+      `Graphe vertical — ${ariaLabel}`
     );
   }
   if (chartType === 'grouped_bar') {
@@ -615,7 +618,7 @@ export const HorizontalStackedChart: React.FC<HorizontalStackedChartProps> = ({
       hovered,
       setHovered,
       onSelect,
-      'Graphe groupé par Circonscription Administrative'
+      `Graphe groupé — ${ariaLabel}`
     );
   }
   if (chartType === 'rate_bar') {
@@ -627,7 +630,7 @@ export const HorizontalStackedChart: React.FC<HorizontalStackedChartProps> = ({
       hovered,
       setHovered,
       onSelect,
-      'Taux de traitement par Circonscription Administrative'
+      `Taux de traitement — ${ariaLabel}`
     );
   }
 
@@ -639,9 +642,9 @@ export const HorizontalStackedChart: React.FC<HorizontalStackedChartProps> = ({
     hovered,
     setHovered,
     onSelect,
-    'Graphe par Circonscription Administrative'
+    ariaLabel
   );
-};
+}
 
 interface AnomalyDonutChartProps<T extends string = AnomalyTypeId>
   extends SharedColors {
