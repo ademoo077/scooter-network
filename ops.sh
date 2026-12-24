@@ -78,6 +78,8 @@ Commandes:
   sync                         Synchronisation git (fetch + pull --ff-only) sur le repo courant
   sync-remote                  Affiche l'état git (remote/branche/modifs)
   backup                       Sauvegarde chiffrée AES-256-GCM (scripts/backup.sh) dans ./backups
+  verify-backup                Vérifie empreinte SHA-256 + déchiffrement de la dernière sauvegarde
+  restore [fichier] [--verify|--yes]  Restaure une sauvegarde chiffrée (--verify = test sans écriture)
   check                        Vérifications rapides (docker, fichiers, env, git)
   shell [mode] [service]       Shell dans un conteneur (backend par défaut)
 
@@ -323,6 +325,8 @@ main() {
     sync)            cmd_sync ;;
     sync-remote|sync-status) cmd_sync_remote ;;
     backup)          cmd_backup ;;
+    verify-backup)   "$ROOT_DIR/scripts/verify-backup.sh" ;;
+    restore)         "$ROOT_DIR/scripts/restore.sh" "${@:2}" ;;
     shell)           cmd_shell "${1:-$MODE}" "${2:-backend}" ;;
     *)
       echo "[ERREUR] Commande inconnue: $cmd" >&2
