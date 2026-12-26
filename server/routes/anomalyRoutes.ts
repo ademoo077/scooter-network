@@ -48,6 +48,7 @@ import {
 } from '../caScope';
 import { canEditAnomalyContent, isLocationInScope } from '../scope';
 import { normalizeSocialUrl } from '../socialUrl';
+import { createAnomalyListCache } from '../anomalyListCache';
 import {
   AnomalyRecord,
   CirconscriptionId,
@@ -428,6 +429,35 @@ export async function hydrateAnomalies(
   });
 }
 
+const LIST_FILTERS: ReadonlyArray<
+  [param: string, column: string, accept: (v: string) => boolean]
+> = [
+  ['status', 'status', (v) => ['untreated', 'in_progress', 'treated'].includes(v)],
+  ['week', 'week', (v) => isValidWeekId(v)],
+  [
+    'circonscription',
+    'circonscription',
+    (v) => ALL_CIRCONSCRIPTION_IDS.has(v as CirconscriptionId),
+  ],
+  ['commune', 'commune', (v) => v.length > 0 && v.length <= 80],
+  [
+    'validationStatus',
+    'validation_status',
+    (v) => ['en_attente', 'valide', 'rejete', 'na'].includes(v),
+  ],
+];
+
+function parseListFilters(query: Record<string, unknown>): Array<[string, string]> {
+  const out: Array<[string, string]> = [];
+  for (const [param, column, accept] of LIST_FILTERS) {
+    const raw = query[param];
+    if (typeof raw !== 'string') continue;
+    const value = raw.trim();
+    if (value && accept(value)) out.push([column, value]);
+  }
+  return out;
+}
+
 const ANOMALY_SELECT = `
   SELECT a.*,
     uc.full_name AS created_by_name,
@@ -485,26 +515,51 @@ export function createAnomalyRouter(
     return (avantRow?.cnt ?? 0) > 0;
   }
 
+  const listCache = createAnomalyListCache(db);
+
   // List anomalies strictly filtered by user's current effective perimeter
   router.get(
     '/anomalies',
     requireAuth,
     asyncHandler(async (req: AuthenticatedRequest, res) => {
       const scope = req.authScope!;
-      const sw = scopeWhere(scope);
-      const rows = await db.all<RawAnomalyRow>(
-        `${ANOMALY_SELECT} WHERE a.deleted_at IS NULL${sw.sql} ORDER BY a.updated_at DESC, a.reference DESC`,
-        sw.params
-      );
+      const user = req.authUser!;
+      const filters = parseListFilters(req.query);
 
-      const scopedRows = await filterRowsForUserRole(
-        db,
-        req.authUser!,
-        scope,
-        rows
-      );
+      const build = async () => {
+        const sw = scopeWhere(scope);
+        const params: unknown[] = [...sw.params];
+        let filterSql = '';
+        if (db.pool) {
+          for (const [col, value] of filters) {
+            params.push(value);
+            filterSql += ` AND a.${col} = $${params.length}`;
+          }
+        }
+        let rows = await db.all<RawAnomalyRow>(
+          `${ANOMALY_SELECT} WHERE a.deleted_at IS NULL${sw.sql}${filterSql} ORDER BY a.updated_at DESC, a.reference DESC`,
+          params
+        );
+        if (!db.pool && filters.length > 0) {
+          rows = rows.filter((r) =>
+            filters.every(
+              ([col, value]) => (r as unknown as Record<string, unknown>)[col] === value
+            )
+          );
+        }
+        const scopedRows = await filterRowsForUserRole(db, user, scope, rows);
+        return { anomalies: await hydrateAnomalies(db, scopedRows) };
+      };
 
-      res.json({ anomalies: await hydrateAnomalies(db, scopedRows) });
+      const variantKey = JSON.stringify([
+        user.role === 'responsable_ca' ? 'ca' : 'std',
+        scope.all,
+        scope.all ? [] : Array.from(scope.circonscriptions).sort(),
+        scope.all ? [] : Array.from(scope.communes).sort(),
+        filters,
+      ]);
+      if (await listCache.serve(req, res, variantKey, build)) return;
+      res.json(await build());
     })
   );
 
@@ -1970,7 +2025,7 @@ export function createAnomalyRouter(
           stored.exifLat !== null &&
           stored.exifLng !== null
         ) {
-          await db.run('UPDATE anomalies SET lat = $1, lng = $2 WHERE id = $3', [
+          await db.run('UPDATE anomalies SET lat = $1, lng = $2, updated_at = now() WHERE id = $3', [
             stored.exifLat,
             stored.exifLng,
             row.id,
@@ -2844,39 +2899,55 @@ export function createAnomalyRouter(
       .replace(/\s+/g, ' ')
       .trim();
 
-  const areLocationsSimilar = (locA: string, locB: string): boolean => {
-    const a = normalizeLocText(locA);
-    const b = normalizeLocText(locB);
+  const LOCATION_STOP_WORDS = new Set([
+    'rue',
+    'avenue',
+    'boulevard',
+    'cite',
+    'quartier',
+    'route',
+    'pres',
+    'face',
+    'alger',
+    'commune',
+    'wilaya',
+    'de',
+    'du',
+    'des',
+    'la',
+    'le',
+    'les',
+    'el',
+    'et',
+    'a',
+    'au',
+  ]);
+
+  interface PreparedLocation {
+    text: string;
+    tokens: Set<string>;
+  }
+
+  const prepareLocation = (loc: string | undefined | null): PreparedLocation => {
+    const text = normalizeLocText(loc);
+    return {
+      text,
+      tokens: new Set(
+        text.split(' ').filter((w) => w.length >= 3 && !LOCATION_STOP_WORDS.has(w))
+      ),
+    };
+  };
+
+  const areLocationsSimilar = (pa: PreparedLocation, pb: PreparedLocation): boolean => {
+    const a = pa.text;
+    const b = pb.text;
     if (!a || !b || a.length < 4 || b.length < 4) return false;
     if (a === b) return true;
     if (a.length >= 8 && b.length >= 8 && (a.includes(b) || b.includes(a))) {
       return true;
     }
-    const stop = new Set([
-      'rue',
-      'avenue',
-      'boulevard',
-      'cite',
-      'quartier',
-      'route',
-      'pres',
-      'face',
-      'alger',
-      'commune',
-      'wilaya',
-      'de',
-      'du',
-      'des',
-      'la',
-      'le',
-      'les',
-      'el',
-      'et',
-      'a',
-      'au',
-    ]);
-    const tokA = new Set(a.split(' ').filter((w) => w.length >= 3 && !stop.has(w)));
-    const tokB = new Set(b.split(' ').filter((w) => w.length >= 3 && !stop.has(w)));
+    const tokA = pa.tokens;
+    const tokB = pb.tokens;
     if (tokA.size === 0 || tokB.size === 0) return false;
     let intersection = 0;
     for (const w of tokA) {
@@ -2917,13 +2988,10 @@ export function createAnomalyRouter(
 
       const rows = await db.all<RawAnomalyRow>(
         `${ANOMALY_SELECT}
-         WHERE a.deleted_at IS NULL
+         WHERE a.deleted_at IS NULL${includeTreated ? '' : ` AND a.status <> 'treated'`}
          ORDER BY a.created_at DESC`
       );
-      const allAnomalies = await hydrateAnomalies(db, rows);
-      const candidates = includeTreated
-        ? allAnomalies
-        : allAnomalies.filter((a) => a.status !== 'treated');
+      const candidates = await hydrateAnomalies(db, rows);
 
       // Group by normalized commune + type
       const buckets = new Map<string, AnomalyRecord[]>();
@@ -2949,8 +3017,16 @@ export function createAnomalyRouter(
 
       let clusterCounter = 1;
 
-      for (const group of buckets.values()) {
-        if (group.length < 2) continue;
+      for (const bucket of buckets.values()) {
+        if (bucket.length < 2) continue;
+        const group = bucket
+          .map((item) => ({
+            item,
+            ms: getAnomalyDayMs(item),
+            loc: prepareLocation(item.location),
+          }))
+          .sort((x, y) => x.ms - y.ms);
+        const dayMs = group.map((g) => g.ms);
         const n = group.length;
         const parent = Array.from({ length: n }, (_, idx) => idx);
         const find = (x: number): number => {
@@ -2970,12 +3046,10 @@ export function createAnomalyRouter(
         const pairReason = new Map<string, 'gps_proximity' | 'location_similarity'>();
 
         for (let i = 0; i < n; i++) {
-          const a = group[i];
-          const msA = getAnomalyDayMs(a);
+          const a = group[i].item;
           for (let j = i + 1; j < n; j++) {
-            const b = group[j];
-            const msB = getAnomalyDayMs(b);
-            if (Math.abs(msA - msB) > maxDiffMs) continue;
+            if (dayMs[j] - dayMs[i] > maxDiffMs) break;
+            const b = group[j].item;
 
             if (a.coordinates && b.coordinates) {
               const dist = haversineMeters(
@@ -2990,7 +3064,7 @@ export function createAnomalyRouter(
                 pairDist.set(pk, Math.round(dist));
                 pairReason.set(pk, 'gps_proximity');
               }
-            } else if (areLocationsSimilar(a.location, b.location)) {
+            } else if (areLocationsSimilar(group[i].loc, group[j].loc)) {
               union(i, j);
               pairReason.set(`${i}:${j}`, 'location_similarity');
             }
@@ -3015,7 +3089,7 @@ export function createAnomalyRouter(
 
           for (let x = 0; x < indices.length; x++) {
             const idxA = indices[x];
-            const ms = getAnomalyDayMs(group[idxA]);
+            const ms = dayMs[idxA];
             if (ms < minDayMs) minDayMs = ms;
             if (ms > maxDayMs) maxDayMs = ms;
             for (let y = x + 1; y < indices.length; y++) {
@@ -3033,7 +3107,7 @@ export function createAnomalyRouter(
             }
           }
 
-          const items = indices.map((i) => group[i]);
+          const items = indices.map((i) => group[i].item);
           // Score items to suggest best primary record to keep
           const scorePrimary = (item: AnomalyRecord): number => {
             let s = 0;
