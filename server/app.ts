@@ -185,20 +185,33 @@ async function ensureEnvAdminIfConfigured(
   }
 }
 
-function resolvePublicOrigin(req: Request): string {
-  const liveAppUrl = getServerConfig().appUrl;
-  if (liveAppUrl) return liveAppUrl.replace(/\/+$/, '');
-  const fwdProto = req.headers['x-forwarded-proto'];
-  const proto =
-    (Array.isArray(fwdProto) ? fwdProto[0] : fwdProto || '')
-      .split(',')[0]
-      .trim()
-      .toLowerCase() || (req.secure ? 'https' : 'http');
-  const rawHost = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000';
+const SAFE_HOST_RE =
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*|\[[0-9a-f:.]+\])(?::\d{1,5})?$/;
+
+/** Host from X-Forwarded-Host / Host, or '' when it is not a plain hostname[:port]. */
+export function readRequestHost(req: Request): string {
+  const rawHost = req.headers['x-forwarded-host'] || req.headers.host || '';
   const host = (Array.isArray(rawHost) ? rawHost[0] : rawHost)
     .split(',')[0]
-    .trim();
-  return `${proto}://${host}`;
+    .trim()
+    .toLowerCase();
+  return host.length <= 255 && SAFE_HOST_RE.test(host) ? host : '';
+}
+
+function readRequestProto(req: Request): string {
+  const fwdProto = req.headers['x-forwarded-proto'];
+  const proto = (Array.isArray(fwdProto) ? fwdProto[0] : fwdProto || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  return proto === 'http' || proto === 'https' ? proto : '';
+}
+
+export function resolvePublicOrigin(req: Request): string {
+  const liveAppUrl = getServerConfig().appUrl;
+  if (liveAppUrl) return liveAppUrl.replace(/\/+$/, '');
+  const proto = readRequestProto(req) || (req.secure ? 'https' : 'http');
+  return `${proto}://${readRequestHost(req) || 'localhost:3000'}`;
 }
 
 export interface CreateAppOptions {
@@ -235,23 +248,25 @@ export async function createApp(options: CreateAppOptions = {}) {
       (req.method === 'GET' || req.method === 'HEAD') &&
       !req.path.startsWith('/api/');
     if (shouldForceHttps && isSafeDocumentGet) {
-      const fwdProto = req.headers['x-forwarded-proto'];
-      const proto = (Array.isArray(fwdProto) ? fwdProto[0] : fwdProto || '')
-        .split(',')[0]
-        .trim()
-        .toLowerCase();
-      const rawHost = req.headers['x-forwarded-host'] || req.headers.host || '';
-      const host = (Array.isArray(rawHost) ? rawHost[0] : rawHost)
-        .split(',')[0]
-        .trim();
-      const hostname = host.split(':')[0].toLowerCase();
+      const proto = readRequestProto(req);
+      const host = readRequestHost(req);
+      const hostname = host.split(':')[0];
       const isLocal =
         hostname === 'localhost' ||
         hostname === '127.0.0.1' ||
         hostname.startsWith('192.168.') ||
         hostname.startsWith('10.');
       if (proto === 'http' && host && !isLocal) {
-        res.redirect(301, `https://${host}${req.originalUrl}`);
+        const appUrl = getServerConfig().appUrl;
+        let target = `https://${host}`;
+        if (appUrl) {
+          try {
+            target = `https://${new URL(appUrl).host}`;
+          } catch {
+            /* keep request host */
+          }
+        }
+        res.redirect(301, `${target}${req.originalUrl}`);
         return;
       }
     }
