@@ -514,7 +514,7 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
 
         {/* Desktop Glass Sidebar */}
         <aside
-          className={`sticky top-0 hidden h-dvh border-e lg:flex lg:w-[268px] lg:shrink-0 lg:flex-col ${sidebarCls}`}
+          className={`sticky top-0 hidden h-dvh border-e lg:flex lg:w-[268px] lg:shrink-0 lg:flex-col print:hidden ${sidebarCls}`}
         >
           <div
             className={`flex items-center gap-3 border-b px-4 py-4 ${
@@ -695,7 +695,7 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Top Glass Header */}
           <header
-            className={`sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b px-4 sm:px-5 lg:h-16 lg:px-6 ${headerCls}`}
+            className={`sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b px-4 sm:px-5 lg:h-16 lg:px-6 print:hidden ${headerCls}`}
           >
             <div className="flex min-w-0 items-center gap-2.5">
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#7aa7ff]/35 bg-[#0b3a8f]/35 text-[#a8c8ff] lg:hidden">
@@ -1119,7 +1119,7 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
         {/* Mobile Bottom Navigation Bar — Stats right beside Accueil + center floating modal CTA */}
         <nav
           aria-label={isAr ? 'شريط التنقل السفلي' : 'Navigation mobile'}
-          className={`fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t pb-[env(safe-area-inset-bottom)] lg:hidden ${mobileBarCls}`}
+          className={`fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t pb-[env(safe-area-inset-bottom)] lg:hidden print:hidden ${mobileBarCls}`}
         >
           {(
             [
