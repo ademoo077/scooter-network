@@ -616,6 +616,10 @@ export default function App() {
     useState<RegistryFilters>(DEFAULT_FILTERS);
 
   const hasAutoSelectedWeekRef = useRef(false);
+  // Read through a ref so auto-selecting the latest week does not recreate
+  // refreshData and trigger a second full reload.
+  const customSynthesisConfigRef = useRef(customSynthesisConfig);
+  customSynthesisConfigRef.current = customSynthesisConfig;
 
   const refreshData = useCallback(async () => {
     if (
@@ -648,13 +652,14 @@ export default function App() {
           anomRes.anomalies.map((a) => a.week)
         ).filter((w) => anomRes.anomalies.some((a) => a.week === w.id));
         const latestPopulatedWeek = weeksWithData[0];
+        const synthesisConfig = customSynthesisConfigRef.current;
 
         if (
           latestPopulatedWeek &&
-          customSynthesisConfig.dateRangeMode === 'week' &&
-          customSynthesisConfig.weeks.length === 1
+          synthesisConfig.dateRangeMode === 'week' &&
+          synthesisConfig.weeks.length === 1
         ) {
-          const currentSelected = customSynthesisConfig.weeks[0];
+          const currentSelected = synthesisConfig.weeks[0];
           const hasDataInCurrent = anomRes.anomalies.some(
             (a) => a.week === currentSelected
           );
@@ -682,12 +687,7 @@ export default function App() {
     } finally {
       setDataLoading(false);
     }
-  }, [
-    user,
-    scooterMobileMode,
-    customSynthesisConfig.dateRangeMode,
-    customSynthesisConfig.weeks,
-  ]);
+  }, [user, scooterMobileMode]);
 
   const { pendingOps, pendingCount, isSyncing, triggerSync } =
     useOfflineQueue(refreshData);
