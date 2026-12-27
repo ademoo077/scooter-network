@@ -9,6 +9,7 @@ import {
   Clock,
   Copy,
   Download,
+  ExternalLink,
   Eye,
   MapPin,
   Printer,
@@ -17,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { ANOMALY_TYPES, CIRCONSCRIPTIONS } from '../../data/anomaliesData';
+import { ANOMALY_DOMAINS } from '../../data/anomalyTaxonomy';
 import type {
   AnomalyPriority,
   AnomalyRecord,
@@ -25,6 +27,10 @@ import type {
 } from '../../types/anomaly';
 import { parseFrDateToIso } from '../../utils/aggregateReport';
 import { AuthImg } from '../ui';
+import {
+  buildAnomalyReadModel,
+  getEpicColorClasses,
+} from '../direction/directionHelpers';
 
 export interface CaRegistryInitialFilter {
   commune?: string;
@@ -58,7 +64,7 @@ interface FilterState {
   priority: '' | AnomalyPriority;
 }
 
-type SortKey = 'reference' | 'commune' | 'epic' | 'date' | 'status';
+type SortKey = 'commune' | 'epic' | 'date' | 'status';
 type SortDir = 'asc' | 'desc';
 
 const STATUS_ORDER: Record<AnomalyStatus, number> = {
@@ -200,12 +206,13 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
         if (filters.dateTo && iso > filters.dateTo) return false;
       }
       if (needle) {
-        const hay = `${a.reference} ${a.commune} ${a.location} ${a.epic} ${a.notes || ''} ${a.domaineAr || ''}`.toLowerCase();
+        const rm = buildAnomalyReadModel(a, ANOMALY_DOMAINS, ANOMALY_TYPES, isAr);
+        const hay = `${a.commune} ${a.location} ${a.epic} ${rm.domainLabel} ${rm.subTypeLabel} ${a.notes || ''} ${a.domaineAr || ''}`.toLowerCase();
         if (!hay.includes(needle)) return false;
       }
       return true;
     });
-  }, [anomalies, filters]);
+  }, [anomalies, filters, isAr]);
 
   const summaryCounts = useMemo(() => {
     let untreated = 0;
@@ -231,9 +238,6 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
 
     const dir = sortDir === 'asc' ? 1 : -1;
     return [...rows].sort((a, b) => {
-      if (sortKey === 'reference') {
-        return a.reference.localeCompare(b.reference) * dir;
-      }
       if (sortKey === 'commune') {
         return (
           (a.commune.localeCompare(b.commune) ||
@@ -253,7 +257,7 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
       const isoA = parseFrDateToIso(a.reportedAt) || '';
       const isoB = parseFrDateToIso(b.reportedAt) || '';
       if (isoA !== isoB) return isoA.localeCompare(isoB) * dir;
-      return a.reference.localeCompare(b.reference) * dir;
+      return a.commune.localeCompare(b.commune) * dir;
     });
   }, [baseFiltered, filters.status, sortKey, sortDir]);
 
@@ -363,7 +367,7 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
 
   const exportCsvRows = (rows: AnomalyRecord[], suffix = '') => {
     const headers = [
-      'Référence',
+      'Sous-type',
       'Commune',
       'Localisation',
       'Domaine',
@@ -378,12 +382,12 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
     const lines = [
       headers.map(csvCell).join(';'),
       ...rows.map((r) => {
-        const typeMeta = ANOMALY_TYPES.find((t) => t.id === r.type);
+        const rm = buildAnomalyReadModel(r, ANOMALY_DOMAINS, ANOMALY_TYPES, false);
         return [
-          r.reference,
+          rm.subTypeLabel,
           r.commune,
           r.location,
-          typeMeta?.labelFr || r.type,
+          rm.domainLabel,
           r.epic,
           r.priority,
           r.status === 'treated'
@@ -586,8 +590,8 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
               onChange={(e) => setFilters((prev) => ({ ...prev, q: e.target.value }))}
               placeholder={
                 isAr
-                  ? 'بحث (المرجع، البلدية، العنوان)...'
-                  : 'Rechercher (référence, commune, adresse)...'
+                  ? 'بحث (البلدية، العنوان، المجال، المؤسسة)...'
+                  : 'Rechercher (commune, adresse, domaine, EPIC)...'
               }
               className={`min-h-10 w-full border py-2 pe-3 ps-9 text-sm focus:outline-none ${inputCls}`}
             />
@@ -873,16 +877,6 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
                   <th className="px-4 py-3 text-start print:px-2 print:py-2">
                     <button
                       type="button"
-                      onClick={() => handleSort('reference')}
-                      className="inline-flex cursor-pointer items-center gap-1 uppercase hover:text-sky-600"
-                    >
-                      <span>{isAr ? 'المرجع' : 'Référence'}</span>
-                      {renderSortIcon('reference')}
-                    </button>
-                  </th>
-                  <th className="px-4 py-3 text-start print:px-2 print:py-2">
-                    <button
-                      type="button"
                       onClick={() => handleSort('commune')}
                       className="inline-flex cursor-pointer items-center gap-1 uppercase hover:text-sky-600"
                     >
@@ -929,7 +923,13 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
                 {filtered.map((rec) => {
                   const st = statusMeta(rec.status);
                   const StIcon = st.icon;
-                  const typeMeta = ANOMALY_TYPES.find((t) => t.id === rec.type);
+                  const readModel = buildAnomalyReadModel(
+                    rec,
+                    ANOMALY_DOMAINS,
+                    ANOMALY_TYPES,
+                    isAr
+                  );
+                  const epicTone = getEpicColorClasses(rec.epic, darkMode);
                   const actionable =
                     (rec.status === 'untreated' || rec.status === 'in_progress') && canTreat;
                   const isSelected = selectedIds.has(rec.id);
@@ -958,7 +958,7 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
                             type="checkbox"
                             checked={isSelected}
                             onChange={() => toggleSelectOne(rec.id)}
-                            aria-label={`${isAr ? 'تحديد' : 'Sélectionner'} ${rec.reference}`}
+                            aria-label={`${isAr ? 'تحديد' : 'Sélectionner'} ${readModel.subTypeLabel || rec.commune}`}
                             className="h-4 w-4 cursor-pointer rounded border-slate-400 accent-[#0b3a8f]"
                           />
                         </td>
@@ -970,52 +970,62 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
                           {rec.photoBefore && (
                             <AuthImg
                               src={rec.photoBefore}
-                              alt={rec.reference}
+                              alt={readModel.subTypeLabel || rec.commune}
                               className="h-full w-full object-cover"
                             />
                           )}
                         </div>
                       </td>
-                      <td className="px-4 py-2.5 font-mono text-xs font-bold tabular-nums whitespace-nowrap print:px-2 print:py-1.5 print:text-slate-900">
-                        {rec.reference}
-                        <span
-                          className={`block text-[10px] font-semibold uppercase ${
-                            rec.priority === 'critique'
-                              ? darkMode
-                                ? 'text-rose-400 print:text-red-700'
-                                : 'text-rose-700'
-                              : rec.priority === 'haute'
-                                ? darkMode
-                                  ? 'text-amber-400 print:text-amber-700'
-                                  : 'text-amber-700'
-                                : `${mutedCls} print:text-slate-600`
-                          }`}
-                        >
-                          {rec.priority}
-                        </span>
-                      </td>
                       <td className="px-4 py-2.5 print:px-2 print:py-1.5">
-                        <p className="font-semibold print:text-slate-900">{rec.commune}</p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-semibold print:text-slate-900">{rec.commune}</p>
+                          {(rec.priority === 'critique' || rec.priority === 'haute') && (
+                            <span
+                              className={`text-[10px] font-bold uppercase ${
+                                rec.priority === 'critique'
+                                  ? darkMode
+                                    ? 'text-rose-400 print:text-red-700'
+                                    : 'text-rose-700'
+                                  : darkMode
+                                    ? 'text-amber-400 print:text-amber-700'
+                                    : 'text-amber-700'
+                              }`}
+                            >
+                              {rec.priority}
+                            </span>
+                          )}
+                        </div>
                         <p
+                          dir="auto"
                           className={`max-w-[260px] truncate text-xs print:max-w-none print:whitespace-normal print:text-slate-600 ${mutedCls}`}
                         >
-                          {rec.location}
+                          {rec.location || '—'}
                         </p>
                       </td>
                       <td className="px-4 py-2.5 print:px-2 print:py-1.5">
-                        <p className="text-xs font-medium print:text-slate-900">
-                          {isAr
-                            ? rec.domaineAr || typeMeta?.labelAr || rec.type
-                            : typeMeta?.labelFr || rec.type}
-                        </p>
-                        <p className={`font-mono text-[11px] print:text-slate-600 ${mutedCls}`}>
-                          {rec.epic}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs leading-snug">
+                          {readModel.domainLabel && (
+                            <span dir="auto" className={`print:text-slate-600 ${mutedCls}`}>
+                              {readModel.domainLabel}
+                            </span>
+                          )}
+                          {readModel.domainLabel && readModel.subTypeLabel && (
+                            <span aria-hidden="true" className={mutedCls}>·</span>
+                          )}
+                          <span dir="auto" className="font-bold print:text-slate-900">
+                            {readModel.subTypeLabel || '—'}
+                          </span>
+                        </div>
+                        <span
+                          className={`mt-1 inline-flex items-center rounded-md border px-2 py-0.5 text-[10.5px] font-bold tracking-wide print:border-slate-300 print:bg-slate-100 print:text-slate-800 ${epicTone.badge}`}
+                        >
+                          {readModel.epicLabel}
+                        </span>
                       </td>
                       <td
-                        className={`px-4 py-2.5 font-mono text-xs tabular-nums whitespace-nowrap print:px-2 print:py-1.5 print:text-slate-700 ${mutedCls}`}
+                        className={`px-4 py-2.5 text-xs tabular-nums whitespace-nowrap print:px-2 print:py-1.5 print:text-slate-700 ${mutedCls}`}
                       >
-                        {rec.reportedAt}
+                        {readModel.dateLabel}
                       </td>
                       <td className="px-4 py-2.5 whitespace-nowrap print:px-2 print:py-1.5">
                         <span
@@ -1027,6 +1037,18 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
                       </td>
                       <td className="px-4 py-2.5 text-end whitespace-nowrap print:hidden">
                         <div className="inline-flex items-center justify-end gap-1.5">
+                          {readModel.safeSourceUrl && (
+                            <a
+                              href={readModel.safeSourceUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={isAr ? 'رابط المنشور' : 'Lien source'}
+                              aria-label={isAr ? 'رابط المنشور' : 'Lien source'}
+                              className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border transition-colors ${secondaryBtnCls}`}
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                            </a>
+                          )}
                           {coordsOk && canMap && onFocusMap && (
                             <button
                               type="button"
@@ -1090,6 +1112,13 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
             {filtered.map((rec) => {
               const st = statusMeta(rec.status);
               const StIcon = st.icon;
+              const readModel = buildAnomalyReadModel(
+                rec,
+                ANOMALY_DOMAINS,
+                ANOMALY_TYPES,
+                isAr
+              );
+              const epicTone = getEpicColorClasses(rec.epic, darkMode);
               const actionable =
                 (rec.status === 'untreated' || rec.status === 'in_progress') && canTreat;
               const isSelected = selectedIds.has(rec.id);
@@ -1113,7 +1142,7 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
                           type="checkbox"
                           checked={isSelected}
                           onChange={() => toggleSelectOne(rec.id)}
-                          aria-label={`${isAr ? 'تحديد' : 'Sélectionner'} ${rec.reference}`}
+                          aria-label={`${isAr ? 'تحديد' : 'Sélectionner'} ${readModel.subTypeLabel || rec.commune}`}
                           className="h-4.5 w-4.5 cursor-pointer rounded border-slate-400 accent-[#0b3a8f]"
                         />
                       </div>
@@ -1124,16 +1153,18 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
                       {rec.photoBefore && (
                         <AuthImg
                           src={rec.photoBefore}
-                          alt={rec.reference}
+                          alt={readModel.subTypeLabel || rec.commune}
                           className="h-full w-full object-cover"
                         />
                       )}
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="font-mono text-[11px] font-bold tabular-nums">
-                          {rec.reference}
-                        </p>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span
+                          className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-bold tracking-wide ${epicTone.badge}`}
+                        >
+                          {readModel.epicLabel}
+                        </span>
                         <span
                           className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-semibold ${st.chipCls}`}
                         >
@@ -1141,14 +1172,60 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
                           {st.label}
                         </span>
                       </div>
-                      <p className="mt-0.5 truncate text-sm font-bold">{rec.commune}</p>
-                      <p className={`truncate text-xs ${mutedCls}`}>{rec.location}</p>
-                      <p className={`mt-1 font-mono text-[11px] ${mutedCls}`}>
-                        {rec.epic} · {rec.reportedAt} · {rec.priority}
+                      <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs leading-snug">
+                        {readModel.domainLabel && (
+                          <span dir="auto" className={mutedCls}>
+                            {readModel.domainLabel}
+                          </span>
+                        )}
+                        {readModel.domainLabel && readModel.subTypeLabel && (
+                          <span aria-hidden="true" className={mutedCls}>·</span>
+                        )}
+                        <span dir="auto" className="font-bold">
+                          {readModel.subTypeLabel || '—'}
+                        </span>
+                      </div>
+                      <p dir="auto" className={`line-clamp-2 text-xs ${mutedCls}`}>
+                        {rec.location || '—'}
                       </p>
+                      <div className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] tabular-nums ${mutedCls}`}>
+                        <span className="font-semibold">{rec.commune}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{readModel.dateLabel}</span>
+                        {(rec.priority === 'critique' || rec.priority === 'haute') && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span
+                              className={`font-bold uppercase ${
+                                rec.priority === 'critique'
+                                  ? darkMode
+                                    ? 'text-rose-400'
+                                    : 'text-rose-700'
+                                  : darkMode
+                                    ? 'text-amber-400'
+                                    : 'text-amber-700'
+                              }`}
+                            >
+                              {rec.priority}
+                            </span>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
                   <div className={`mt-3 flex items-center gap-2 border-t pt-2.5 ${dividerCls}`}>
+                    {readModel.safeSourceUrl && (
+                      <a
+                        href={readModel.safeSourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={isAr ? 'رابط المنشور' : 'Lien source'}
+                        aria-label={isAr ? 'رابط المنشور' : 'Lien source'}
+                        className={`inline-flex min-h-10 min-w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border transition-colors ${secondaryBtnCls}`}
+                      >
+                        <ExternalLink className="h-4 w-4" />
+                      </a>
+                    )}
                     {coordsOk && canMap && onFocusMap && (
                       <button
                         type="button"

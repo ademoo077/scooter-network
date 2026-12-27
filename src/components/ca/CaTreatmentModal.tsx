@@ -4,11 +4,8 @@ import {
   AlertCircle,
   Camera,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Clock,
   ExternalLink,
-  History,
   Image as ImageIcon,
   Info,
   MapPin,
@@ -18,10 +15,12 @@ import {
   X,
 } from 'lucide-react';
 import { ANOMALY_TYPES } from '../../data/anomaliesData';
+import { ANOMALY_DOMAINS } from '../../data/anomalyTaxonomy';
 import type { AnomalyRecord } from '../../types/anomaly';
 import { api, ApiError } from '../../utils/api';
 import { BeforeAfterSlider } from '../BeforeAfterSlider';
 import { AuthImg } from '../ui';
+import { buildAnomalyReadModel, getEpicColorClasses } from '../direction/directionHelpers';
 
 interface CaTreatmentModalProps {
   record: AnomalyRecord;
@@ -34,45 +33,6 @@ interface CaTreatmentModalProps {
   onTreated: (updated: AnomalyRecord) => void;
 }
 
-interface TimelineEntry {
-  id: number | string;
-  eventType: string;
-  fromStatus: string | null;
-  toStatus: string | null;
-  note: string | null;
-  actorName: string;
-  actorRole: string | null;
-  createdAt: string;
-}
-
-function formatEventLabel(eventType: string, isAr: boolean): string {
-  const key = eventType.toLowerCase();
-  if (key.includes('treat') || key.includes('resolve') || key.includes('valid')) {
-    return isAr ? 'معالجة وتأكيد' : 'Traitement validé';
-  }
-  if (key.includes('create') || key.includes('report')) {
-    return isAr ? 'إنشاء التبليغ' : 'Signalement créé';
-  }
-  if (key.includes('status')) {
-    return isAr ? 'تحديث الحالة' : 'Changement de statut';
-  }
-  if (key.includes('photo')) {
-    return isAr ? 'إضافة صورة' : 'Ajout de photo';
-  }
-  if (key.includes('comment') || key.includes('note')) {
-    return isAr ? 'ملاحظة' : 'Observation ajoutée';
-  }
-  return eventType.replace(/_/g, ' ');
-}
-
-function formatStatusName(status: string | null, isAr: boolean): string {
-  if (!status) return '';
-  if (status === 'treated') return isAr ? 'معالج' : 'Traité';
-  if (status === 'in_progress') return isAr ? 'قيد المعالجة' : 'En cours';
-  if (status === 'untreated') return isAr ? 'غير معالج' : 'Non traité';
-  return status;
-}
-
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} o`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} Ko`;
@@ -82,7 +42,6 @@ function formatFileSize(bytes: number): string {
 export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
   record,
   canTreat,
-  canViewHistory = false,
   isPreview = false,
   darkMode,
   lang,
@@ -97,47 +56,9 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [historyError, setHistoryError] = useState<string | null>(null);
-  const [historyItems, setHistoryItems] = useState<TimelineEntry[] | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    setHistoryOpen(false);
-    setHistoryItems(null);
-    setHistoryError(null);
-  }, [record.id]);
-
-  const loadHistory = async () => {
-    if (!canViewHistory || isPreview) return;
-    setHistoryLoading(true);
-    setHistoryError(null);
-    try {
-      const res = await api.getCaAnomalyHistory(record.id);
-      setHistoryItems(res.timeline ?? []);
-    } catch (err) {
-      setHistoryError(
-        err instanceof ApiError
-          ? err.message
-          : isAr
-            ? 'تعذّر تحميل السجل الزمني.'
-            : "Impossible de charger l'historique."
-      );
-    } finally {
-      setHistoryLoading(false);
-    }
-  };
-
-  const toggleHistory = () => {
-    const next = !historyOpen;
-    setHistoryOpen(next);
-    if (next && historyItems === null && !historyLoading) {
-      void loadHistory();
-    }
-  };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -213,14 +134,13 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
     }
   };
 
-  const typeMeta = ANOMALY_TYPES.find((t) => t.id === record.type);
+  const readModel = buildAnomalyReadModel(record, ANOMALY_DOMAINS, ANOMALY_TYPES, isAr);
+  const epicTone = getEpicColorClasses(record.epic, darkMode);
   const isOpen = record.status === 'untreated' || record.status === 'in_progress';
   const canSubmitTreatment = isOpen && canTreat && !confirmed;
   const isTreated = record.status === 'treated' || confirmed;
 
-  const mapsUrl = record.coordinates
-    ? `https://www.google.com/maps?q=${record.coordinates.lat},${record.coordinates.lng}`
-    : null;
+  const mapsUrl = readModel.mapsUrl;
 
   const surfaceCls = darkMode
     ? 'bg-[#0b1829] text-slate-100 border-slate-700/80'
@@ -300,9 +220,12 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
         <div className={`flex items-start justify-between gap-4 border-b px-5 py-4 ${borderCls}`}>
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className={`font-mono text-[11px] font-bold tracking-wide tabular-nums ${mutedCls}`}>
-                {record.reference} · {record.commune} · {record.epic}
+              <span
+                className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-bold tracking-wide ${epicTone.badge}`}
+              >
+                {readModel.epicLabel}
               </span>
+              <span className={`text-xs font-semibold ${mutedCls}`}>{record.commune}</span>
               {statusBadge()}
             </div>
             <h2 id="ca-treat-title" className="text-lg font-bold tracking-tight">
@@ -360,33 +283,75 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
               <p className={`text-[11px] font-semibold uppercase tracking-wide ${mutedCls}`}>
                 {isAr ? 'الموقع' : 'Localisation'}
               </p>
-              <p className="mt-0.5 font-medium leading-snug">
+              <p dir="auto" className="mt-0.5 font-medium leading-snug">
                 {record.location || '—'}
               </p>
-              {mapsUrl && (
-                <a
-                  href={mapsUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={`mt-1 inline-flex items-center gap-1 font-mono text-xs tabular-nums hover:underline ${linkCls}`}
-                >
-                  <MapPin className="h-3 w-3" />
-                  {record.coordinates!.lat.toFixed(5)}, {record.coordinates!.lng.toFixed(5)}
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-              )}
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                {mapsUrl && readModel.gpsLabel && (
+                  <a
+                    href={mapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    dir="ltr"
+                    className={`inline-flex items-center gap-1 font-mono text-xs tabular-nums hover:underline ${linkCls}`}
+                  >
+                    <MapPin className="h-3.5 w-3.5 shrink-0" />
+                    {readModel.gpsLabel}
+                    <ExternalLink className="h-3 w-3 shrink-0" />
+                  </a>
+                )}
+                {readModel.safeSourceUrl && (
+                  <a
+                    href={readModel.safeSourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`inline-flex items-center gap-1 text-xs font-semibold hover:underline ${linkCls}`}
+                  >
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                    <span>{isAr ? 'رابط المنشور' : 'Lien source'}</span>
+                  </a>
+                )}
+              </div>
             </div>
             <div>
               <p className={`text-[11px] font-semibold uppercase tracking-wide ${mutedCls}`}>
-                {isAr ? 'المجال · التاريخ' : 'Domaine · Date'}
+                {isAr ? 'المجال · النوع الفرعي' : 'Domaine · Sous-type'}
               </p>
-              <p className="mt-0.5 font-medium leading-snug">
-                {isAr
-                  ? record.domaineAr || typeMeta?.labelAr || record.type
-                  : typeMeta?.labelFr || record.type}
-              </p>
-              <p className={`mt-0.5 font-mono text-xs tabular-nums ${mutedCls}`}>
-                {record.reportedAt} · {record.priority}
+              <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-sm leading-snug">
+                <span dir="auto" className={mutedCls}>
+                  {readModel.domainLabel}
+                </span>
+                {readModel.subTypeLabel && (
+                  <>
+                    <span aria-hidden="true" className={mutedCls}>·</span>
+                    <span dir="auto" className="font-bold">
+                      {readModel.subTypeLabel}
+                    </span>
+                  </>
+                )}
+              </div>
+              <p className={`mt-1 text-xs tabular-nums ${mutedCls}`}>
+                <span>{readModel.dateLabel}</span>
+                {record.priority && (
+                  <>
+                    <span className="mx-1.5" aria-hidden="true">·</span>
+                    <span
+                      className={`font-semibold uppercase ${
+                        record.priority === 'critique'
+                          ? darkMode
+                            ? 'text-rose-400'
+                            : 'text-rose-700'
+                          : record.priority === 'haute'
+                            ? darkMode
+                              ? 'text-amber-400'
+                              : 'text-amber-700'
+                            : ''
+                      }`}
+                    >
+                      {record.priority}
+                    </span>
+                  </>
+                )}
               </p>
             </div>
             {record.notes && (
@@ -768,92 +733,6 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
             </form>
           )}
 
-          {/* Scoped Audit History Timeline */}
-          {canViewHistory && !isPreview && (
-            <div className={`overflow-hidden rounded-xl border ${subtleCls}`}>
-              <button
-                type="button"
-                onClick={toggleHistory}
-                aria-expanded={historyOpen}
-                className={`flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3 text-xs font-bold transition-colors ${
-                  darkMode ? 'hover:bg-white/[0.04]' : 'hover:bg-slate-100/80'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2">
-                  <History className={`h-4 w-4 ${linkCls}`} />
-                  <span>{isAr ? 'سجل الإجراءات والمتابعة' : 'Historique & journal'}</span>
-                </span>
-                {historyOpen ? (
-                  <ChevronUp className="h-4 w-4 opacity-70" />
-                ) : (
-                  <ChevronDown className="h-4 w-4 opacity-70" />
-                )}
-              </button>
-              {historyOpen && (
-                <div className={`border-t px-4 py-3 ${borderCls}`}>
-                  {historyLoading ? (
-                    <p className={`text-xs ${mutedCls}`}>
-                      {isAr ? 'جاري تحميل السجل...' : "Chargement de l'historique..."}
-                    </p>
-                  ) : historyError ? (
-                    <p
-                      className={`text-xs font-medium ${
-                        darkMode ? 'text-rose-300' : 'text-rose-700'
-                      }`}
-                    >
-                      {historyError}
-                    </p>
-                  ) : !historyItems || historyItems.length === 0 ? (
-                    <p className={`text-xs ${mutedCls}`}>
-                      {isAr
-                        ? 'لا توجد أحداث مسجلة بعد لهذا التبليغ.'
-                        : 'Aucun événement enregistré pour ce signalement.'}
-                    </p>
-                  ) : (
-                    <ol className="relative space-y-3 border-s border-slate-300/70 ps-4 dark:border-slate-700">
-                      {historyItems.map((entry) => (
-                        <li key={entry.id} className="relative text-xs">
-                          <span
-                            className={`absolute -start-[21px] top-1 h-2.5 w-2.5 rounded-full border-2 ${
-                              darkMode
-                                ? 'border-[#0f2036] bg-sky-400'
-                                : 'border-slate-50 bg-[#0b3a8f]'
-                            }`}
-                          />
-                          <div className="flex flex-wrap items-baseline justify-between gap-2">
-                            <span className="font-bold">
-                              {formatEventLabel(entry.eventType, isAr)}
-                            </span>
-                            <span className={`font-mono text-[10.5px] tabular-nums ${mutedCls}`}>
-                              {new Date(entry.createdAt).toLocaleString(
-                                isAr ? 'ar-DZ' : 'fr-FR'
-                              )}
-                            </span>
-                          </div>
-                          {(entry.fromStatus || entry.toStatus) && (
-                            <p className={`mt-0.5 text-[11px] font-medium ${linkCls}`}>
-                              {entry.fromStatus ? formatStatusName(entry.fromStatus, isAr) : '—'}
-                              {' → '}
-                              {entry.toStatus ? formatStatusName(entry.toStatus, isAr) : '—'}
-                            </p>
-                          )}
-                          <p className={`mt-0.5 text-[11px] ${mutedCls}`}>
-                            {entry.actorName}
-                            {entry.actorRole ? ` · ${entry.actorRole}` : ''}
-                          </p>
-                          {entry.note && (
-                            <p className="mt-1 rounded-lg bg-slate-200/50 px-2.5 py-1.5 text-[11.5px] leading-relaxed dark:bg-slate-800/70">
-                              {entry.note}
-                            </p>
-                          )}
-                        </li>
-                      ))}
-                    </ol>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
         </div>
 
         {/* Footer */}

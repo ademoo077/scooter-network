@@ -4,7 +4,6 @@ import {
   BarChart3,
   Download,
   FileText,
-  Image as ImageIcon,
   Palette,
   Printer,
   RefreshCw,
@@ -45,7 +44,6 @@ import { CustomSynthesisView } from '../CustomSynthesisView';
 import { DrilldownDrawer } from '../DrilldownDrawer';
 import { StatsConfigPanel } from '../StatsConfigPanel';
 import { SynthesisCustomizerPanel } from '../SynthesisCustomizerPanel';
-import { WilayaLogo } from '../WilayaLogo';
 
 interface CaSynthesisViewProps {
   circonscriptionId: CirconscriptionId;
@@ -147,8 +145,6 @@ export const CaSynthesisView: React.FC<CaSynthesisViewProps> = ({
   );
 
   const [socialPages, setSocialPages] = useState<SocialPageRecord[]>([]);
-  const [showPhotoHeader, setShowPhotoHeader] = useState<boolean>(true);
-  const [headerImgFailed, setHeaderImgFailed] = useState<boolean>(false);
   const [showStatsConfigPanel, setShowStatsConfigPanel] = useState(false);
   const [showStandardCustomizer, setShowStandardCustomizer] = useState(false);
   const [activeDrilldown, setActiveDrilldown] = useState<FilterDimension | null>(null);
@@ -212,7 +208,6 @@ export const CaSynthesisView: React.FC<CaSynthesisViewProps> = ({
   // Reset scoped config cleanly if admin switches preview CA
   useEffect(() => {
     const currentWeek = getCurrentWeekId();
-    setHeaderImgFailed(false);
     setAiSummary(null);
     setAiError(null);
     try {
@@ -590,22 +585,6 @@ export const CaSynthesisView: React.FC<CaSynthesisViewProps> = ({
                 <span className="truncate">{isAr ? 'تخصيص' : 'Personnaliser'}</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => setShowPhotoHeader((p) => !p)}
-              className={`${actionBtnCls} justify-center sm:justify-start`}
-            >
-              <ImageIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">
-                {showPhotoHeader
-                  ? isAr
-                    ? 'إخفاء الغلاف'
-                    : 'Masquer photo'
-                  : isAr
-                    ? 'إظهار الغلاف'
-                    : 'Afficher photo'}
-              </span>
-            </button>
             {!isPreview && canAiSynthesis && (
               <button
                 type="button"
@@ -761,54 +740,11 @@ export const CaSynthesisView: React.FC<CaSynthesisViewProps> = ({
         </div>
       )}
 
-      {/* Centered Paper Desk — floating white A4 sheet aligned cleanly with optional photo cover */}
+      {/* Centered Paper Desk — floating white A4 sheet */}
       <div className="mx-auto w-full max-w-[826px] space-y-4 print:m-0 print:max-w-none print:space-y-2 print:p-0">
-        {(showPhotoHeader || aiSummary) && (
+        {aiSummary && (
           <div className="ca-print-cover force-light-paper mx-auto w-full max-w-[794px] overflow-hidden rounded-xl border border-slate-200/90 bg-white text-slate-900 shadow-[0_14px_38px_-14px_rgba(7,17,31,0.42)] print:max-w-none print:rounded-none print:border-0 print:shadow-none">
-            {showPhotoHeader && !headerImgFailed && (
-              <header className="relative h-36 overflow-hidden bg-[#07111f] text-white sm:h-40 print:h-24">
-                <img
-                  src={identity.photo.src}
-                  alt={identity.frenchTitle}
-                  onError={() => setHeaderImgFailed(true)}
-                  style={{
-                    objectPosition: identity.photo.objectPosition,
-                    transform: `scale(${identity.photo.scale})`,
-                  }}
-                  className="absolute inset-0 h-full w-full object-cover print:transform-none"
-                />
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-0 bg-gradient-to-t from-[#07111f]/90 via-[#07111f]/48 to-[#07111f]/32"
-                />
-                <div className="relative z-10 flex h-full flex-col justify-between p-5 print:p-3.5">
-                  <div className="flex items-center gap-2 text-[10px] font-semibold tracking-[0.18em] text-slate-200/95 uppercase">
-                    <WilayaLogo size="xs" />
-                    <span>
-                      {isAr
-                        ? 'ولاية الجزائر · تقرير المقاطعة الإدارية'
-                        : "Wilaya d'Alger · Rapport de la Circonscription Administrative"}
-                    </span>
-                  </div>
-                  <div className="flex flex-col items-start gap-0.5 sm:flex-row sm:items-end sm:justify-between">
-                    <div>
-                      <h2
-                        dir="rtl"
-                        className="font-['Cairo','IBM_Plex_Sans_Arabic',sans-serif] text-2xl font-extrabold leading-tight text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.55)] sm:text-[1.9rem] print:text-xl print:drop-shadow-none"
-                      >
-                        {identity.arabicTitle}
-                      </h2>
-                      <p className="mt-0.5 text-xs font-medium text-slate-200">
-                        {identity.frenchTitle}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </header>
-            )}
-
-            {aiSummary && (
-              <div className="space-y-3 bg-white p-5 text-xs text-slate-900 print:break-inside-avoid print:p-3">
+            <div className="space-y-3 bg-white p-5 text-xs text-slate-900 print:break-inside-avoid print:p-3">
                 <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200 pb-2">
                   <p className="text-[11px] font-bold tracking-wider text-sky-800 uppercase">
                     {isAr ? 'تحليل تنفيذي ذكي' : 'Analyse exécutive assistée par IA'}
@@ -857,7 +793,6 @@ export const CaSynthesisView: React.FC<CaSynthesisViewProps> = ({
                   </div>
                 )}
               </div>
-            )}
           </div>
         )}
 
