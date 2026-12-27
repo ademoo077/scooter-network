@@ -2,15 +2,11 @@ import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useSt
 import {
   AlertTriangle,
   ArrowLeft,
-  Battery,
-  BatteryCharging,
-  BatteryLow,
   ChevronDown,
   ChevronRight,
   ChevronUp,
   Clock,
   Crosshair,
-  Gauge,
   Layers,
   MapPin,
   Navigation,
@@ -234,10 +230,9 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> =
     return filteredUnits
       .filter((u) => u.coordinates && Number.isFinite(u.coordinates.lat) && Number.isFinite(u.coordinates.lng))
       .map((u) => {
-        const isLowBatt = u.batteryLevel !== null && u.batteryLevel <= 20;
         let color: OsMapMarker['color'] = 'teal';
         if (u.userId === selectedUserId) color = 'blue';
-        else if (u.connectionState === 'offline' || isLowBatt) color = 'red';
+        else if (u.connectionState === 'offline') color = 'red';
         else if (u.connectionState === 'idle') color = 'amber';
         else color = 'teal';
 
@@ -334,43 +329,6 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> =
     };
   };
 
-  const getBatteryMeta = (unit: ScooterTelemetryUnit) => {
-    if (unit.batteryLevel === null || !Number.isFinite(unit.batteryLevel)) {
-      return {
-        text: '—',
-        color: isDark ? 'text-slate-400' : 'text-slate-500',
-        Icon: Battery,
-      };
-    }
-    const level = Math.round(unit.batteryLevel);
-    if (unit.isCharging) {
-      return {
-        text: `${level}%`,
-        color: isDark ? 'text-[#7aa7ff]' : 'text-[#0b3a8f]',
-        Icon: BatteryCharging,
-      };
-    }
-    if (level <= 20) {
-      return {
-        text: `${level}%`,
-        color: isDark ? 'text-red-300' : 'text-red-700',
-        Icon: BatteryLow,
-      };
-    }
-    if (level <= 45) {
-      return {
-        text: `${level}%`,
-        color: isDark ? 'text-amber-300' : 'text-amber-700',
-        Icon: Battery,
-      };
-    }
-    return {
-      text: `${level}%`,
-      color: isDark ? 'text-emerald-300' : 'text-emerald-700',
-      Icon: Battery,
-    };
-  };
-
   const getSignalLabel = (quality: ScooterTelemetryUnit['signalQuality']) => {
     if (quality === 'good') return t('directionScootersSignalGood');
     if (quality === 'fair') return t('directionScootersSignalFair');
@@ -451,8 +409,6 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> =
     // DETAIL VIEW
     if (selectedUnit) {
       const status = getStatusMeta(selectedUnit.connectionState);
-      const battery = getBatteryMeta(selectedUnit);
-      const BattIcon = battery.Icon;
       const gpsTime = selectedUnit.gpsUpdatedAt || selectedUnit.lastSeenAt;
 
       return (
@@ -551,36 +507,15 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> =
 
           {/* Scrollable Body */}
           <div className={`flex-1 overflow-y-auto pb-[calc(1rem+env(safe-area-inset-bottom))] lg:pb-0 divide-y ${dividerClass}`}>
-            {/* Telemetry metrics */}
-            <div className="grid grid-cols-3 gap-3 px-4 py-3.5">
-              <div className="space-y-0.5">
-                <span className={`inline-flex items-center gap-1 text-[11px] ${subtleText}`}>
-                  <BattIcon className={`h-3.5 w-3.5 ${battery.color}`} aria-hidden="true" />
-                  {t('directionScootersBattery')}
-                </span>
-                <p className={`text-lg font-bold tabular-nums ${battery.color}`}>
-                  {battery.text}
-                </p>
-              </div>
-              <div className="space-y-0.5">
-                <span className={`inline-flex items-center gap-1 text-[11px] ${subtleText}`}>
-                  <Gauge className="h-3.5 w-3.5" aria-hidden="true" />
-                  {t('directionScootersSpeed')}
-                </span>
-                <p className={`text-lg font-bold tabular-nums ${primaryText}`}>
-                  {Math.round(selectedUnit.currentSpeedKmh)}
-                  <span className={`text-[11px] font-medium ${subtleText}`}> km/h</span>
-                </p>
-              </div>
-              <div className="space-y-0.5">
-                <span className={`inline-flex items-center gap-1 text-[11px] ${subtleText}`}>
-                  <Signal className="h-3.5 w-3.5" aria-hidden="true" />
-                  {t('directionScootersSignal')}
-                </span>
-                <p className={`text-sm font-bold pt-1 ${primaryText}`}>
-                  {getSignalLabel(selectedUnit.signalQuality)}
-                </p>
-              </div>
+            {/* Telemetry metrics (Signal kept; battery & speed removed) */}
+            <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+              <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${subtleText}`}>
+                <Signal className="h-4 w-4" aria-hidden="true" />
+                {t('directionScootersSignal')}
+              </span>
+              <p className={`text-sm font-bold ${primaryText}`}>
+                {getSignalLabel(selectedUnit.signalQuality)}
+              </p>
             </div>
 
             {/* Last GPS position */}
@@ -604,9 +539,6 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> =
                   {selectedUnit.coordinates.lng.toFixed(5)}
                   {selectedUnit.gpsAccuracyM
                     ? ` · ${t('directionScootersAccuracy')} ±${Math.round(selectedUnit.gpsAccuracyM)}m`
-                    : ''}
-                  {selectedUnit.avgSpeedKmh > 0
-                    ? ` · ${t('directionScootersAvgSpeed')} ${Math.round(selectedUnit.avgSpeedKmh)} km/h`
                     : ''}
                 </p>
               ) : (
@@ -657,7 +589,7 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> =
                   {t('directionScootersTrackEmpty')}
                 </p>
               ) : (
-                <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 sm:grid-cols-4">
+                <div className="grid grid-cols-3 gap-x-4 gap-y-2.5">
                   <div>
                     <div className={`text-[11px] ${subtleText}`}>
                       {t('directionScootersTrackDistance')}
@@ -672,14 +604,6 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> =
                     </div>
                     <div className={`text-sm font-bold tabular-nums ${primaryText}`}>
                       {formatDuration(trackData.stats.durationMinutes)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className={`text-[11px] ${subtleText}`}>
-                      {t('directionScootersTrackMaxSpeed')}
-                    </div>
-                    <div className={`text-sm font-bold tabular-nums ${primaryText}`}>
-                      {Math.round(trackData.stats.maxSpeedKmh)} km/h
                     </div>
                   </div>
                   <div>
@@ -798,15 +722,13 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> =
             <ul className={`divide-y ${dividerClass}`}>
               {filteredUnits.map((unit) => {
                 const status = getStatusMeta(unit.connectionState);
-                const battery = getBatteryMeta(unit);
-                const BattIcon = battery.Icon;
                 const lb = leaderboardByUserId.get(unit.userId);
                 return (
                   <li key={unit.userId} style={CONTENT_VISIBILITY_ITEM_STYLE}>
                     <button
                       type="button"
                       onClick={() => handleSelectUnit(unit)}
-                      className={`flex min-h-[70px] w-full items-center gap-3 px-4 py-3 text-start transition-colors motion-reduce:transition-none cursor-pointer ${
+                      className={`flex min-h-[68px] w-full items-center gap-3 px-4 py-3 text-start transition-colors motion-reduce:transition-none cursor-pointer ${
                         isDark ? 'hover:bg-white/[0.06]' : 'hover:bg-slate-50'
                       }`}
                     >
@@ -830,18 +752,16 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> =
                           </span>
                         </div>
                         <div className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] tabular-nums ${subtleText}`}>
-                          <span className={`inline-flex items-center gap-1 font-medium ${battery.color}`}>
-                            <BattIcon className="h-3 w-3" aria-hidden="true" />
-                            {battery.text}
+                          <span className="inline-flex items-center gap-1">
+                            <Signal className="h-3 w-3" aria-hidden="true" />
+                            {getSignalLabel(unit.signalQuality)}
                           </span>
-                          <span>·</span>
-                          <span>{Math.round(unit.currentSpeedKmh)} km/h</span>
                           <span>·</span>
                           <span>{formatTime(unit.gpsUpdatedAt || unit.lastSeenAt)}</span>
                           {lb ? (
                             <>
                               <span>·</span>
-                              <span className={isDark ? 'text-emerald-300' : 'text-emerald-700'}>
+                              <span className={`font-semibold ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
                                 {lb.treatedCount} {t('directionScootersTreated').toLowerCase()}
                               </span>
                             </>
@@ -973,17 +893,8 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> =
             <p className={`text-[11px] tabular-nums ${subtleText}`}>
               {onlineOrActiveCount}/{summary?.totalFleet ?? units.length}{' '}
               {t('directionScootersFilterOnline').toLowerCase()}
-              {summary?.lowBatteryCount
-                ? ` · ${summary.lowBatteryCount} ${t('directionFleetLowBattery').toLowerCase()}`
-                : ''}
             </p>
           </div>
-          {summary?.avgBatteryLevel !== null && summary?.avgBatteryLevel !== undefined ? (
-            <span className={`inline-flex items-center gap-1 text-xs font-semibold tabular-nums ${mutedText}`}>
-              <Battery className="h-3.5 w-3.5" aria-hidden="true" />
-              {Math.round(summary.avgBatteryLevel)}%
-            </span>
-          ) : null}
         </div>
         <div className="min-h-0 flex-1">{renderPanelContent()}</div>
       </aside>
@@ -1014,9 +925,6 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> =
               <p className={`text-[11px] tabular-nums ${subtleText}`}>
                 {onlineOrActiveCount}/{summary?.totalFleet ?? units.length}{' '}
                 {t('directionScootersFilterOnline').toLowerCase()}
-                {summary?.avgBatteryLevel !== null && summary?.avgBatteryLevel !== undefined
-                  ? ` · ${Math.round(summary.avgBatteryLevel)}%`
-                  : ''}
               </p>
             </div>
             <button

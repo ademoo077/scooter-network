@@ -49,6 +49,10 @@ import {
   isValidCirconscriptionId,
 } from '../caScope';
 import { CirconscriptionId } from '../../src/types/anomaly';
+import {
+  isSafeLoginImageUrl,
+  normalizeLoginPageConfig,
+} from '../../src/utils/loginPageConfig';
 import type { TelemetryHub } from '../telemetry';
 import { getMobileApkInfo, resolveApkPath } from '../mobileApk';
 
@@ -237,6 +241,106 @@ const settingsSchema = z.object({
     .optional(),
   mobileCustomActions: z.array(mobileCustomActionSchema).max(10).optional(),
   mobileChecklistItems: z.array(mobileChecklistItemSchema).max(12).optional(),
+  loginPageConfig: z
+    .object({
+      showHeader: z.boolean().optional(),
+      showHeaderLogo: z.boolean().optional(),
+      brandFr: z.string().trim().max(80).optional(),
+      brandAr: z.string().trim().max(80).optional(),
+      showPwaButton: z.boolean().optional(),
+      showLangToggle: z.boolean().optional(),
+      showThemeToggle: z.boolean().optional(),
+
+      showHeroPanel: z.boolean().optional(),
+      heroPosition: z.enum(['start', 'end']).optional(),
+      heroBackgroundPreset: z
+        .enum(['algiers_twilight', 'algiers_day', 'algiers_night', 'gradient_only', 'custom'])
+        .optional(),
+      heroCustomImageUrl: z
+        .string()
+        .trim()
+        .max(400)
+        .refine((v) => isSafeLoginImageUrl(v), {
+          message: 'URL d’image invalide (utilisez https://, http:// ou un chemin /...).',
+        })
+        .optional(),
+      heroImageOpacity: z.number().int().min(0).max(100).optional(),
+      showHeroEmblem: z.boolean().optional(),
+      republicFr: z.string().trim().max(120).optional(),
+      republicAr: z.string().trim().max(120).optional(),
+      agencyFr: z.string().trim().max(120).optional(),
+      agencyAr: z.string().trim().max(120).optional(),
+      heroTitleFr: z.string().trim().max(140).optional(),
+      heroTitleAr: z.string().trim().max(140).optional(),
+      heroDescFr: z.string().trim().max(320).optional(),
+      heroDescAr: z.string().trim().max(320).optional(),
+      showStatsCards: z.boolean().optional(),
+      stats: z
+        .array(
+          z.object({
+            enabled: z.boolean(),
+            value: z.string().trim().max(24),
+            labelFr: z.string().trim().max(48),
+            labelAr: z.string().trim().max(48),
+          })
+        )
+        .max(3)
+        .optional(),
+      showHeroCaption: z.boolean().optional(),
+      heroCaptionFr: z.string().trim().max(120).optional(),
+      heroCaptionAr: z.string().trim().max(120).optional(),
+
+      showTopAccentBar: z.boolean().optional(),
+      showSecurityBadge: z.boolean().optional(),
+      securityBadgeFr: z.string().trim().max(80).optional(),
+      securityBadgeAr: z.string().trim().max(80).optional(),
+      titleFr: z.string().trim().max(120).optional(),
+      titleAr: z.string().trim().max(120).optional(),
+      subtitleFr: z.string().trim().max(200).optional(),
+      subtitleAr: z.string().trim().max(200).optional(),
+      setupTitleFr: z.string().trim().max(120).optional(),
+      setupTitleAr: z.string().trim().max(120).optional(),
+      setupSubtitleFr: z.string().trim().max(220).optional(),
+      setupSubtitleAr: z.string().trim().max(220).optional(),
+      submitLabelFr: z.string().trim().max(80).optional(),
+      submitLabelAr: z.string().trim().max(80).optional(),
+      setupSubmitLabelFr: z.string().trim().max(80).optional(),
+      setupSubmitLabelAr: z.string().trim().max(80).optional(),
+      showCapsLockWarning: z.boolean().optional(),
+      showForgotPassword: z.boolean().optional(),
+      forgotHintFr: z.string().trim().max(260).optional(),
+      forgotHintAr: z.string().trim().max(260).optional(),
+      showSecurityNote: z.boolean().optional(),
+      securityNoteFr: z.string().trim().max(260).optional(),
+      securityNoteAr: z.string().trim().max(260).optional(),
+      showSupportContact: z.boolean().optional(),
+      supportPhone: z.string().trim().max(40).optional(),
+      supportEmail: z.string().trim().max(100).optional(),
+      showSeedDemoCheckbox: z.boolean().optional(),
+
+      bannerEnabled: z.boolean().optional(),
+      bannerLevel: z.enum(['info', 'warning', 'urgent', 'success']).optional(),
+      bannerTitleFr: z.string().trim().max(100).optional(),
+      bannerTitleAr: z.string().trim().max(100).optional(),
+      bannerMessageFr: z.string().trim().max(320).optional(),
+      bannerMessageAr: z.string().trim().max(320).optional(),
+      maintenanceMode: z.boolean().optional(),
+      maintenanceBlockNonAdmin: z.boolean().optional(),
+      maintenanceMessageFr: z.string().trim().max(320).optional(),
+      maintenanceMessageAr: z.string().trim().max(320).optional(),
+
+      showFooter: z.boolean().optional(),
+      footerTextFr: z.string().trim().max(140).optional(),
+      footerTextAr: z.string().trim().max(140).optional(),
+      showPrivacyLink: z.boolean().optional(),
+      showTermsLink: z.boolean().optional(),
+      showCookieLink: z.boolean().optional(),
+
+      showGlows: z.boolean().optional(),
+      layoutDensity: z.enum(['comfortable', 'compact']).optional(),
+      defaultColorScheme: z.enum(['system', 'dark', 'light']).optional(),
+    })
+    .optional(),
 });
 
 const bulkAssignSchema = z.object({
@@ -2363,7 +2467,15 @@ export function createAdminRouter(
         return;
       }
       const current = await getAppSettings(db);
-      const merged = { ...current, ...parsed.data };
+      const { loginPageConfig: patchLoginCfg, ...restSettings } = parsed.data;
+      const merged = {
+        ...current,
+        ...restSettings,
+        loginPageConfig: normalizeLoginPageConfig({
+          ...current.loginPageConfig,
+          ...(patchLoginCfg ?? {}),
+        }),
+      };
       if (
         merged.overdueDaysCritique > merged.overdueDaysHaute ||
         merged.overdueDaysHaute > merged.overdueDaysNormale

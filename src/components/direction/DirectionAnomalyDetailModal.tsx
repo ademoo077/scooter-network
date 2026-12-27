@@ -27,7 +27,13 @@ import type { AnomalyEventRecord, AnomalyRecord } from '../../types/anomaly';
 import { api } from '../../utils/api';
 import { BeforeAfterSlider } from '../BeforeAfterSlider';
 import { AuthImg } from '../ui';
-import { formatShortDateTime, getCirconscriptionLabel } from './directionHelpers';
+import {
+  buildAnomalyReadModel,
+  formatShortDateTime,
+  getCirconscriptionLabel,
+  getDirectionStatusBucket,
+  getEpicColorClasses,
+} from './directionHelpers';
 
 interface DirectionAnomalyDetailModalProps {
   anomaly: AnomalyRecord | null;
@@ -119,7 +125,7 @@ export const DirectionAnomalyDetailModal: React.FC<DirectionAnomalyDetailModalPr
   }) {
     const { t, lang, dir } = useI18n();
     const isAr = lang === 'ar';
-    const { anomalyTypes } = useTaxonomy();
+    const { anomalyTypes, domains } = useTaxonomy();
 
     const [photoMode, setPhotoMode] = useState<'compare' | 'gallery'>('compare');
     const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
@@ -258,8 +264,12 @@ export const DirectionAnomalyDetailModal: React.FC<DirectionAnomalyDetailModalPr
 
     const caLabel = getCirconscriptionLabel(anomaly.circonscription, isAr);
 
+    const readModel = buildAnomalyReadModel(anomaly, domains, anomalyTypes, isAr);
+    const epicColorCls = getEpicColorClasses(readModel.epicLabel, isDark);
+    const statusBucket = getDirectionStatusBucket(anomaly);
+
     const statusMeta =
-      anomaly.status === 'treated'
+      statusBucket === 'treated'
         ? {
             label: t('directionKpiTreated'),
             cls: isDark
@@ -267,16 +277,16 @@ export const DirectionAnomalyDetailModal: React.FC<DirectionAnomalyDetailModalPr
               : 'border-emerald-200 bg-emerald-50 text-emerald-800',
             Icon: CheckCircle2,
           }
-        : anomaly.status === 'in_progress'
+        : statusBucket === 'captured'
           ? {
-              label: t('directionKpiInProgress'),
+              label: t('directionKpiCaptured'),
               cls: isDark
                 ? 'border-amber-400/35 bg-amber-500/15 text-amber-300'
                 : 'border-amber-200 bg-amber-50 text-amber-800',
               Icon: Clock,
             }
           : {
-              label: t('directionTerritoryUntreated'),
+              label: t('directionKpiUntreated'),
               cls: isDark
                 ? 'border-rose-400/35 bg-rose-500/15 text-rose-300'
                 : 'border-red-200 bg-red-50 text-red-800',
@@ -432,13 +442,9 @@ export const DirectionAnomalyDetailModal: React.FC<DirectionAnomalyDetailModalPr
               <div className="min-w-0 flex-1 space-y-1.5">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span
-                    className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
-                      isDark
-                        ? 'bg-[#0b3a8f]/35 text-[#9bc0ff]'
-                        : 'bg-[#0b3a8f]/10 text-[#0b3a8f]'
-                    }`}
+                    className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${epicColorCls}`}
                   >
-                    #{anomaly.reference}
+                    {readModel.epicLabel}
                   </span>
                   <span
                     className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${statusMeta.cls}`}
@@ -461,13 +467,21 @@ export const DirectionAnomalyDetailModal: React.FC<DirectionAnomalyDetailModalPr
                   ) : null}
                 </div>
 
+                {readModel.domainLabel ? (
+                  <p dir="auto" className={`break-words text-xs font-medium ${mutedText}`}>
+                    {readModel.domainLabel}
+                  </p>
+                ) : null}
                 <h2
                   id="dir-anomaly-modal-title"
                   dir="auto"
                   className={`break-words text-base font-bold tracking-tight sm:text-lg ${primaryText}`}
                 >
-                  {anomaly.commune} · {caLabel}
+                  {readModel.subTypeLabel || `${anomaly.commune} · ${caLabel}`}
                 </h2>
+                <p dir="auto" className={`break-words text-xs font-medium ${subtleText}`}>
+                  {anomaly.commune} · {caLabel}
+                </p>
                 {anomaly.location ? (
                   <p
                     dir="auto"

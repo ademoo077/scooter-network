@@ -26,6 +26,13 @@ import {
   saveDirectionCache,
 } from '../../utils/offlineCache';
 import { WilayaLogo } from '../WilayaLogo';
+import {
+  EMPTY_DATE_FILTER,
+  filterAnomaliesByGlobalDate,
+  formatGlobalDateFilterLabel,
+  GlobalDateFilterBar,
+  type GlobalDateFilterState,
+} from '../interception/GlobalDateFilterBar';
 import { DirectionAnomalyDetailModal } from './DirectionAnomalyDetailModal';
 import { DirectionBackdrop } from './DirectionBackdrop';
 import { formatShortTime } from './directionHelpers';
@@ -138,7 +145,22 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
   const online = useOnlineStatus();
 
   const [activeTab, setActiveTab] = useState<DirectionTab>('overview');
-  const [period, setPeriod] = useState<'week' | 'all'>('week');
+  const [period, setPeriod] = useState<'week' | 'all'>('all');
+  const [globalDateFilter, setGlobalDateFilter] = useState<GlobalDateFilterState>(() => {
+    if (typeof window === 'undefined') return EMPTY_DATE_FILTER;
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const from = sp.get('date_from') || '';
+      const to = sp.get('date_to') || '';
+      const isoRe = /^\d{4}-\d{2}-\d{2}$/;
+      return {
+        dateFrom: isoRe.test(from) ? from : '',
+        dateTo: isoRe.test(to) ? to : '',
+      };
+    } catch {
+      return EMPTY_DATE_FILTER;
+    }
+  });
   const [anomalies, setAnomalies] = useState<AnomalyRecord[]>([]);
   const [stats, setStats] = useState<DirectionStatsSummary | null>(null);
   const [telemetry, setTelemetry] = useState<ScooterTelemetrySnapshot | null>(null);
@@ -258,10 +280,38 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
     void fetchDirectionData(false);
   }, [fetchDirectionData]);
 
+  // Sync global free date filter to URL for shareability & reload persistence
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const url = new URL(window.location.href);
+      if (globalDateFilter.dateFrom) url.searchParams.set('date_from', globalDateFilter.dateFrom);
+      else url.searchParams.delete('date_from');
+      if (globalDateFilter.dateTo) url.searchParams.set('date_to', globalDateFilter.dateTo);
+      else url.searchParams.delete('date_to');
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // ignore history errors inside restricted iframes
+    }
+  }, [globalDateFilter]);
+
+  const hasGlobalDateFilter = Boolean(globalDateFilter.dateFrom || globalDateFilter.dateTo);
+  const dateFilteredAnomalies = useMemo(
+    () => filterAnomaliesByGlobalDate(anomalies, globalDateFilter),
+    [anomalies, globalDateFilter]
+  );
+  const globalDateLabel = useMemo(
+    () => formatGlobalDateFilterLabel(globalDateFilter, isAr),
+    [globalDateFilter, isAr]
+  );
+
   // Period change only refreshes lightweight stats summary — never wipes screen or re-downloads anomalies
   const handlePeriodChange = useCallback(
     async (next: 'week' | 'all') => {
       setPeriod(next);
+      if (next === 'week' && (globalDateFilter.dateFrom || globalDateFilter.dateTo)) {
+        setGlobalDateFilter(EMPTY_DATE_FILTER);
+      }
       if (!user || !hasInitialLoadedRef.current) return;
       try {
         const statsRes = await api.getStatsSummary(undefined, next);
@@ -280,8 +330,15 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
         // Keep current visible stats on transient error
       }
     },
-    [user]
+    [user, globalDateFilter.dateFrom, globalDateFilter.dateTo]
   );
+
+  const handleGlobalDateChange = useCallback((next: GlobalDateFilterState) => {
+    setGlobalDateFilter(next);
+    if (next.dateFrom || next.dateTo) {
+      setPeriod('all');
+    }
+  }, []);
 
   const handleRefreshSilent = useCallback(() => {
     void fetchDirectionData(true);
@@ -506,11 +563,9 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
                   darkMode ? 'text-slate-300' : 'text-slate-600'
                 }`}
               >
-                {wsConnected && online ? (
-                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
-                ) : (
-                  <WifiOff className="h-3 w-3 shrink-0" aria-hidden="true" />
-                )}
+                {!online ? (
+                  <WifiOff className="h-3 w-3 shrink-0 text-amber-400" aria-hidden="true" />
+                ) : null}
                 <span className="truncate tabular-nums">{timestampLabel}</span>
               </p>
             </div>
@@ -649,18 +704,56 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
         className={
           isMapTab
             ? 'w-full min-w-0 flex-1 pb-[calc(58px+env(safe-area-inset-bottom))] lg:pb-0'
-            : 'mx-auto w-full min-w-0 max-w-7xl flex-1 px-3 py-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:px-5 sm:py-5 lg:px-6 lg:py-6 lg:pb-8'
+            : 'mx-auto w-full min-w-0 max-w-7xl flex-1 px-3 py-2.5 pb-[calc(4.75rem+env(safe-area-inset-bottom))] sm:px-5 sm:py-5 lg:px-6 lg:py-5 lg:pb-8'
         }
       >
+        {/* Shared Free Date Filter Bar across Direction analytics views */}
+        {activeTab === 'overview' || activeTab === 'territory' || activeTab === 'more' ? (
+          <div className="mb-2.5 flex items-center justify-between gap-2 sm:mb-3.5">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 text-xs">
+              {hasGlobalDateFilter ? (
+                <>
+                  <span className={`hidden font-medium sm:inline ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+                    {isAr ? 'الفترة :' : 'Période :'}
+                  </span>
+                  <span className={`truncate font-bold ${darkMode ? 'text-blue-300' : 'text-[#0b3a8f]'}`}>
+                    {globalDateLabel}
+                  </span>
+                  <span className={`shrink-0 text-[11px] font-medium tabular-nums ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+                    {dateFilteredAnomalies.length}/{anomalies.length}
+                  </span>
+                </>
+              ) : (
+                <span className={`truncate font-medium tabular-nums ${darkMode ? 'text-slate-300' : 'text-slate-600'}`}>
+                  {anomalies.length} {isAr ? 'بلاغ' : 'signalements'}
+                </span>
+              )}
+            </div>
+            <div className="shrink-0">
+              <GlobalDateFilterBar
+                value={globalDateFilter}
+                onChange={handleGlobalDateChange}
+                totalCount={anomalies.length}
+                matchedCount={dateFilteredAnomalies.length}
+                allAnomalies={anomalies}
+                darkMode={darkMode}
+                isAr={isAr}
+              />
+            </div>
+          </div>
+        ) : null}
+
         <Suspense fallback={<TabSkeleton isDark={darkMode} isMap={isMapTab} />}>
           {activeTab === 'overview' ? (
             <DirectionOverviewScreen
               isDark={darkMode}
               period={period}
               onPeriodChange={handlePeriodChange}
-              anomalies={anomalies}
+              anomalies={dateFilteredAnomalies}
+              allAnomalies={anomalies}
+              hasDateFilter={hasGlobalDateFilter}
+              dateFilterLabel={globalDateLabel}
               stats={stats}
-              telemetry={telemetry}
               loading={loading}
               error={error}
               onRetry={handleRetry}
@@ -670,8 +763,7 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
           ) : activeTab === 'territory' ? (
             <DirectionTerritoryScreen
               isDark={darkMode}
-              anomalies={anomalies}
-              currentWeek={stats?.week ?? ''}
+              anomalies={dateFilteredAnomalies}
               coverage={coverage}
               loading={loading}
               error={error}
@@ -700,9 +792,10 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
               isDark={darkMode}
               online={online}
               onToggleTheme={onToggleTheme}
-              anomalies={anomalies}
+              anomalies={dateFilteredAnomalies}
+              hasDateFilter={hasGlobalDateFilter}
+              dateFilterLabel={globalDateLabel}
               stats={stats}
-              telemetry={telemetry}
               coverage={coverage}
               lastUpdatedAt={lastUpdatedAt}
               onExitPreview={isPreview ? onExitPreview : undefined}

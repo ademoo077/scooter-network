@@ -1654,6 +1654,9 @@ export default function App() {
     return (
       <>
         <LoginScreen
+          darkMode={darkMode}
+          onToggleTheme={() => setDarkMode((prev) => !prev)}
+          onApplyDefaultTheme={(scheme) => setDarkMode(scheme === 'dark')}
           onOpenLegal={(kind) =>
             navigatePath(kind === 'privacy' ? '/confidentialite' : '/conditions')
           }

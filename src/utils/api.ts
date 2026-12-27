@@ -101,6 +101,7 @@ const RETRYABLE_AUTH_PATHS = new Set([
   '/api/auth/login',
   '/api/auth/me',
   '/api/auth/bootstrap-status',
+  '/api/auth/login-config',
 ]);
 
 function isTransientStatus(status: number): boolean {
@@ -1077,6 +1078,10 @@ export const api = {
   },
 
   getSettings: () => apiFetch<{ settings: AppSettings }>('/api/settings'),
+  getLoginConfig: () =>
+    apiFetch<{ loginPageConfig: NonNullable<AppSettings['loginPageConfig']> }>(
+      '/api/auth/login-config'
+    ),
   updateSettings: (settings: Partial<AppSettings>) =>
     apiFetch<{ settings: AppSettings }>('/api/settings', {
       method: 'PATCH',

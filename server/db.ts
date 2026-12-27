@@ -9,6 +9,10 @@ export function asyncHandler<T extends Request = Request>(
   };
 }
 import { AppSettings } from '../src/types/anomaly';
+import {
+  DEFAULT_LOGIN_PAGE_CONFIG,
+  normalizeLoginPageConfig,
+} from '../src/utils/loginPageConfig';
 import { getServerConfig, validateProductionConfig } from './config';
 import { createMemoryDatabase } from './memoryDb';
 import { MIGRATIONS } from './migrations/001_initial';
@@ -66,6 +70,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     canMap: true,
     canViewHistory: true,
   },
+  loginPageConfig: DEFAULT_LOGIN_PAGE_CONFIG,
 };
 
 export interface QueryableDb {
@@ -318,13 +323,23 @@ export async function getAppSettings(db: QueryableDb): Promise<AppSettings> {
   let value = { ...DEFAULT_APP_SETTINGS };
   if (row) {
     try {
+      const parsed = JSON.parse(row.value_json) as Partial<AppSettings>;
       value = {
         ...DEFAULT_APP_SETTINGS,
-        ...(JSON.parse(row.value_json) as Partial<AppSettings>),
+        ...parsed,
+        loginPageConfig: normalizeLoginPageConfig(parsed.loginPageConfig),
       };
     } catch {
-      value = { ...DEFAULT_APP_SETTINGS };
+      value = {
+        ...DEFAULT_APP_SETTINGS,
+        loginPageConfig: normalizeLoginPageConfig(null),
+      };
     }
+  } else {
+    value = {
+      ...DEFAULT_APP_SETTINGS,
+      loginPageConfig: normalizeLoginPageConfig(null),
+    };
   }
   settingsCache.set(db, { value, expiresAt: now + SETTINGS_CACHE_TTL_MS });
   return value;
@@ -334,7 +349,11 @@ export async function saveAppSettings(
   db: QueryableDb,
   next: AppSettings
 ): Promise<AppSettings> {
-  const merged = { ...DEFAULT_APP_SETTINGS, ...next };
+  const merged: AppSettings = {
+    ...DEFAULT_APP_SETTINGS,
+    ...next,
+    loginPageConfig: normalizeLoginPageConfig(next.loginPageConfig),
+  };
   await db.run(
     `INSERT INTO app_settings (key, value_json, updated_at)
      VALUES ('global', $1, now())

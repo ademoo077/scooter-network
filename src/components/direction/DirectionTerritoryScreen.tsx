@@ -2,7 +2,6 @@ import React, { useDeferredValue, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
-  Camera,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -17,18 +16,17 @@ import { CIRCONSCRIPTIONS } from '../../data/anomaliesData';
 import { useTaxonomy } from '../../context/TaxonomyContext';
 import { useI18n } from '../../i18n';
 import type {
-  AnomalyPriority,
   AnomalyRecord,
   CirconscriptionId,
-  WeekId,
 } from '../../types/anomaly';
+import { parseFrDateToIso } from '../../utils/aggregateReport';
 import {
   CONTENT_VISIBILITY_ITEM_STYLE,
-  countAnomalyPhotos,
-  formatShortDate,
   getDirectionInputClass,
+  getDirectionStatusBucket,
   getDirectionSurfaceClass,
 } from './directionHelpers';
+import { DirectionAnomalyReadableRow } from './DirectionAnomalyReadableRow';
 
 export interface DirectionCoverageEntry {
   circonscriptionId: CirconscriptionId;
@@ -53,7 +51,6 @@ export interface DirectionCoveragePayload {
 interface DirectionTerritoryScreenProps {
   isDark: boolean;
   anomalies: AnomalyRecord[];
-  currentWeek: WeekId;
   coverage: DirectionCoveragePayload | null;
   loading: boolean;
   error: string | null;
@@ -62,14 +59,13 @@ interface DirectionTerritoryScreenProps {
 }
 
 type SortKey = 'rate' | 'volume' | 'open';
-type PeriodFilter = 'all' | 'week' | '7d' | '30d';
 
 interface CommuneMetric {
   nameFr: string;
   nameAr: string;
   reported: number;
   treated: number;
-  inProgress: number;
+  captured: number;
   untreated: number;
   criticalOpen: number;
   rate: number;
@@ -84,7 +80,7 @@ interface CaMetric {
   labelAr: string;
   reported: number;
   treated: number;
-  inProgress: number;
+  captured: number;
   untreated: number;
   open: number;
   criticalOpen: number;
@@ -98,7 +94,6 @@ export const DirectionTerritoryScreen: React.FC<DirectionTerritoryScreenProps> =
   React.memo(function DirectionTerritoryScreen({
     isDark,
     anomalies,
-    currentWeek,
     coverage,
     loading,
     error,
@@ -107,12 +102,11 @@ export const DirectionTerritoryScreen: React.FC<DirectionTerritoryScreenProps> =
   }) {
     const { t, lang, dir } = useI18n();
     const isAr = lang === 'ar';
-    const { anomalyTypes, epics } = useTaxonomy();
+    const { anomalyTypes, domains, epics } = useTaxonomy();
 
     const [searchQuery, setSearchQuery] = useState('');
     const deferredSearch = useDeferredValue(searchQuery);
     const [filtersOpen, setFiltersOpen] = useState(false);
-  const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('');
   const [epicFilter, setEpicFilter] = useState<string>('');
   const [priorityFilter, setPriorityFilter] = useState<string>('');
@@ -126,16 +120,14 @@ export const DirectionTerritoryScreen: React.FC<DirectionTerritoryScreenProps> =
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
-    if (periodFilter !== 'all') count += 1;
     if (categoryFilter) count += 1;
     if (epicFilter) count += 1;
     if (priorityFilter) count += 1;
     if (originFilter) count += 1;
     return count;
-  }, [periodFilter, categoryFilter, epicFilter, priorityFilter, originFilter]);
+  }, [categoryFilter, epicFilter, priorityFilter, originFilter]);
 
   const resetFilters = () => {
-    setPeriodFilter('all');
     setCategoryFilter('');
     setEpicFilter('');
     setPriorityFilter('');
@@ -170,22 +162,7 @@ export const DirectionTerritoryScreen: React.FC<DirectionTerritoryScreenProps> =
   }, [epics, anomalies]);
 
   const filteredAnomalies = useMemo(() => {
-    const nowMs = Date.now();
-    const cutoff7d = nowMs - 7 * 24 * 3600 * 1000;
-    const cutoff30d = nowMs - 30 * 24 * 3600 * 1000;
-
     return anomalies.filter((a) => {
-      if (periodFilter === 'week' && currentWeek && a.week !== currentWeek) {
-        return false;
-      }
-      if (periodFilter === '7d') {
-        const ms = Date.parse(a.reportedAt);
-        if (!Number.isFinite(ms) || ms < cutoff7d) return false;
-      }
-      if (periodFilter === '30d') {
-        const ms = Date.parse(a.reportedAt);
-        if (!Number.isFinite(ms) || ms < cutoff30d) return false;
-      }
       if (categoryFilter && a.type !== categoryFilter) return false;
       if (epicFilter && a.epic !== epicFilter) return false;
       if (priorityFilter && (a.priority || 'normale') !== priorityFilter) {
@@ -198,8 +175,6 @@ export const DirectionTerritoryScreen: React.FC<DirectionTerritoryScreenProps> =
     });
   }, [
     anomalies,
-    periodFilter,
-    currentWeek,
     categoryFilter,
     epicFilter,
     priorityFilter,
@@ -230,24 +205,27 @@ export const DirectionTerritoryScreen: React.FC<DirectionTerritoryScreenProps> =
     const metrics: CaMetric[] = CIRCONSCRIPTIONS.map((ca) => {
       let caReported = 0;
       let caTreated = 0;
-      let caInProgress = 0;
+      let caCaptured = 0;
       let caUntreated = 0;
       let caCriticalOpen = 0;
       let coveredCommunes = 0;
 
       const communes: CommuneMetric[] = ca.communeDetails.map((com) => {
         const key = `${ca.id}::${com.nameFr}`;
-        const items = (byCommune.get(key) ?? []).sort(
-          (x, y) => Date.parse(y.reportedAt) - Date.parse(x.reportedAt)
-        );
+        const items = (byCommune.get(key) ?? []).sort((x, y) => {
+          const xIso = parseFrDateToIso(x.reportedAt) ?? '';
+          const yIso = parseFrDateToIso(y.reportedAt) ?? '';
+          return yIso.localeCompare(xIso);
+        });
         let treated = 0;
-        let inProgress = 0;
+        let captured = 0;
         let untreated = 0;
         let criticalOpen = 0;
 
         for (const it of items) {
-          if (it.status === 'treated') treated += 1;
-          else if (it.status === 'in_progress') inProgress += 1;
+          const bucket = getDirectionStatusBucket(it);
+          if (bucket === 'treated') treated += 1;
+          else if (bucket === 'captured') captured += 1;
           else untreated += 1;
 
           if (it.priority === 'critique' && it.status !== 'treated') {
@@ -269,7 +247,7 @@ export const DirectionTerritoryScreen: React.FC<DirectionTerritoryScreenProps> =
 
         caReported += reported;
         caTreated += treated;
-        caInProgress += inProgress;
+        caCaptured += captured;
         caUntreated += untreated;
         caCriticalOpen += criticalOpen;
 
@@ -278,7 +256,7 @@ export const DirectionTerritoryScreen: React.FC<DirectionTerritoryScreenProps> =
           nameAr: com.nameAr,
           reported,
           treated,
-          inProgress,
+          captured,
           untreated,
           criticalOpen,
           rate,
@@ -288,7 +266,7 @@ export const DirectionTerritoryScreen: React.FC<DirectionTerritoryScreenProps> =
         };
       });
 
-      const caOpen = caInProgress + caUntreated;
+      const caOpen = caCaptured + caUntreated;
       const caRate = caReported > 0 ? (caTreated / caReported) * 100 : 0;
 
       communes.sort((a, b) => {
@@ -304,7 +282,7 @@ export const DirectionTerritoryScreen: React.FC<DirectionTerritoryScreenProps> =
         labelAr: ca.labelAr,
         reported: caReported,
         treated: caTreated,
-        inProgress: caInProgress,
+        captured: caCaptured,
         untreated: caUntreated,
         open: caOpen,
         criticalOpen: caCriticalOpen,
@@ -375,11 +353,8 @@ export const DirectionTerritoryScreen: React.FC<DirectionTerritoryScreenProps> =
     return isDark ? 'text-red-300' : 'text-red-700';
   };
 
-  const formatPriority = (p?: AnomalyPriority) => {
-    if (p === 'critique') return t('directionPriorityCritique');
-    if (p === 'haute') return t('directionPriorityHaute');
-    return t('directionPriorityNormale');
-  };
+  const openLinkLabel = isAr ? 'عرض التفاصيل' : 'Voir le dossier';
+  const sourceLinkLabel = isAr ? 'المصدر' : 'Lien source';
 
   if (loading && anomalies.length === 0) {
     return (
@@ -472,7 +447,7 @@ export const DirectionTerritoryScreen: React.FC<DirectionTerritoryScreenProps> =
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-3 pt-1">
+        <div className="grid grid-cols-2 gap-3 pt-1 sm:grid-cols-4">
           <div>
             <div className={`text-[11px] ${subtleText}`}>
               {t('directionKpiReported')}
@@ -482,11 +457,11 @@ export const DirectionTerritoryScreen: React.FC<DirectionTerritoryScreenProps> =
             </div>
           </div>
           <div>
-            <div className={`text-[11px] ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
-              {t('directionKpiInProgress')}
+            <div className={`text-[11px] ${isDark ? 'text-rose-300' : 'text-red-700'}`}>
+              {t('directionKpiUntreated')}
             </div>
-            <div className={`text-lg font-bold tabular-nums ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
-              {ca.inProgress}
+            <div className={`text-lg font-bold tabular-nums ${isDark ? 'text-rose-300' : 'text-red-700'}`}>
+              {ca.untreated}
             </div>
           </div>
           <div>
@@ -495,6 +470,14 @@ export const DirectionTerritoryScreen: React.FC<DirectionTerritoryScreenProps> =
             </div>
             <div className={`text-lg font-bold tabular-nums ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
               {ca.treated}
+            </div>
+          </div>
+          <div>
+            <div className={`text-[11px] ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+              {t('directionKpiCaptured')}
+            </div>
+            <div className={`text-lg font-bold tabular-nums ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+              {ca.captured}
             </div>
           </div>
         </div>
@@ -604,78 +587,28 @@ export const DirectionTerritoryScreen: React.FC<DirectionTerritoryScreenProps> =
                         {(showAllCommune === com.nameFr
                           ? com.items
                           : com.items.slice(0, 20)
-                        ).map((item) => {
-                          const statusColor =
-                            item.status === 'treated'
-                              ? isDark
-                                ? 'text-emerald-300'
-                                : 'text-emerald-700'
-                              : item.status === 'in_progress'
-                                ? isDark
-                                  ? 'text-amber-300'
-                                  : 'text-amber-700'
-                                : isDark
-                                  ? 'text-red-300'
-                                  : 'text-red-700';
-
-                          const statusLabel =
-                            item.status === 'treated'
-                              ? t('directionKpiTreated')
-                              : item.status === 'in_progress'
-                                ? t('directionKpiInProgress')
-                                : t('directionTerritoryUntreated');
-
-                          const photoCount = countAnomalyPhotos(item);
-
-                          return (
-                            <li key={item.id} className="first:pt-0.5 last:pb-0.5">
-                              <button
-                                type="button"
-                                onClick={() => onSelectAnomaly?.(item)}
-                                className={`-mx-2 flex min-h-[52px] w-[calc(100%+1rem)] items-center justify-between gap-2.5 rounded-xl px-2 py-2.5 text-start transition-colors motion-reduce:transition-none cursor-pointer ${
-                                  isDark ? 'hover:bg-white/[0.06]' : 'hover:bg-white/90'
-                                }`}
-                              >
-                                <div className="min-w-0 flex-1 space-y-0.5">
-                                  <div className="flex items-center gap-1.5">
-                                    <p dir="auto" className={`truncate text-xs font-semibold ${primaryText}`}>
-                                      {item.location || t('directionNoLocation')}
-                                    </p>
-                                    {photoCount > 0 ? (
-                                      <span
-                                        className={`inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
-                                          isDark
-                                            ? 'bg-white/10 text-slate-200'
-                                            : 'bg-slate-200/80 text-slate-700'
-                                        }`}
-                                        aria-label={`${photoCount} photos`}
-                                      >
-                                        <Camera className="h-2.5 w-2.5" aria-hidden="true" />
-                                        {photoCount}
-                                      </span>
-                                    ) : null}
-                                  </div>
-                                  <p className={`truncate text-[11px] tabular-nums ${subtleText}`}>
-                                    {item.reference} · {item.epic} ·{' '}
-                                    {formatPriority(item.priority)} ·{' '}
-                                    {formatShortDate(item.reportedAt, isAr)}
-                                  </p>
-                                </div>
-                                <div className="flex shrink-0 items-center gap-1.5">
-                                  <span className={`whitespace-nowrap text-[11px] font-semibold ${statusColor}`}>
-                                    {statusLabel}
-                                  </span>
-                                  <ChevronRight
-                                    className={`h-4 w-4 shrink-0 ${subtleText} ${
-                                      dir === 'rtl' ? 'rotate-180' : ''
-                                    }`}
-                                    aria-hidden="true"
-                                  />
-                                </div>
-                              </button>
-                            </li>
-                          );
-                        })}
+                        ).map((item) => (
+                          <li key={item.id} className="py-1 first:pt-0 last:pb-0">
+                            <DirectionAnomalyReadableRow
+                              item={item}
+                              domains={domains}
+                              anomalyTypes={anomalyTypes}
+                              isDark={isDark}
+                              isAr={isAr}
+                              dir={dir}
+                              treatedLabel={t('directionKpiTreated')}
+                              untreatedLabel={t('directionKpiUntreated')}
+                              capturedLabel={t('directionKpiCaptured')}
+                              criticalLabel={t('directionPriorityCritique')}
+                              noLocationLabel={t('directionNoLocation')}
+                              openLinkLabel={openLinkLabel}
+                              sourceLinkLabel={sourceLinkLabel}
+                              showCommune={false}
+                              showDate
+                              onSelect={onSelectAnomaly}
+                            />
+                          </li>
+                        ))}
                       </ul>
                       {com.items.length > 20 ? (
                         <button
@@ -778,24 +711,7 @@ export const DirectionTerritoryScreen: React.FC<DirectionTerritoryScreenProps> =
         {/* Collapsible Filters Panel */}
         {filtersOpen ? (
           <div className={`${cardClass} p-4 space-y-3`}>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
-              <label className="space-y-1">
-                <span className={`text-[11px] font-medium ${mutedText}`}>
-                  {t('directionTerritoryPeriod')}
-                </span>
-                <select
-                  value={periodFilter}
-                  onChange={(e) =>
-                    setPeriodFilter(e.target.value as PeriodFilter)
-                  }
-                  className={inputClass}
-                >
-                  <option value="all">{t('directionPeriodAll')}</option>
-                  <option value="week">{t('directionPeriodWeek')}</option>
-                  <option value="7d">{t('directionTerritoryPeriod7d')}</option>
-                  <option value="30d">{t('directionTerritoryPeriod30d')}</option>
-                </select>
-              </label>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
 
               <label className="space-y-1">
                 <span className={`text-[11px] font-medium ${mutedText}`}>

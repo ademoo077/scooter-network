@@ -1,11 +1,9 @@
 import React, { useDeferredValue, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  Camera,
   CheckCircle2,
-  ChevronRight,
-  Clock,
   Newspaper,
+  Radio,
   Search,
   X,
 } from 'lucide-react';
@@ -15,15 +13,15 @@ import type { AnomalyRecord } from '../../types/anomaly';
 import { parseFrDateToIso } from '../../utils/aggregateReport';
 import { AuthImg } from '../ui';
 import {
+  buildAnomalyReadModel,
   CONTENT_VISIBILITY_ITEM_STYLE,
-  countAnomalyPhotos,
-  formatAnomalyDateLabel,
   formatAnomalyTimestamp,
   getCirconscriptionLabel,
   getDirectionInputClass,
   getDirectionSurfaceClass,
   type DirectionQuickFilter,
 } from './directionHelpers';
+import { DirectionAnomalyReadableRow } from './DirectionAnomalyReadableRow';
 
 interface DirectionAnomalyFeedListProps {
   isDark: boolean;
@@ -32,13 +30,12 @@ interface DirectionAnomalyFeedListProps {
   onClose: () => void;
   todayAnomalies: AnomalyRecord[];
   reportedAnomalies: AnomalyRecord[];
-  inProgressAnomalies: AnomalyRecord[];
+  untreatedAnomalies: AnomalyRecord[];
   treatedAnomalies: AnomalyRecord[];
-  overdueAnomalies: AnomalyRecord[];
+  capturedAnomalies: AnomalyRecord[];
   todayLabel: string;
   todayFr: string;
   periodLabel: string;
-  overdueIdsSet: ReadonlySet<string> | null;
   onSelectAnomaly?: (item: AnomalyRecord) => void;
 }
 
@@ -50,13 +47,12 @@ export const DirectionAnomalyFeedList: React.FC<DirectionAnomalyFeedListProps> =
     onClose,
     todayAnomalies,
     reportedAnomalies,
-    inProgressAnomalies,
+    untreatedAnomalies,
     treatedAnomalies,
-    overdueAnomalies,
+    capturedAnomalies,
     todayLabel,
     todayFr,
     periodLabel,
-    overdueIdsSet,
     onSelectAnomaly,
   }) {
     const { t, lang, dir } = useI18n();
@@ -65,35 +61,26 @@ export const DirectionAnomalyFeedList: React.FC<DirectionAnomalyFeedListProps> =
     const [searchQuery, setSearchQuery] = useState('');
     const deferredSearch = useDeferredValue(searchQuery);
 
-    const domainMap = useMemo(
-      () => new Map(domains.map((d) => [d.ordre, d])),
-      [domains]
-    );
-    const typeMap = useMemo(
-      () => new Map(anomalyTypes.map((tp) => [tp.id, tp])),
-      [anomalyTypes]
-    );
-
     const sourceList = useMemo(() => {
       switch (activeFilter) {
         case 'today':
           return todayAnomalies;
         case 'reported':
           return reportedAnomalies;
-        case 'in_progress':
-          return inProgressAnomalies;
+        case 'untreated':
+          return untreatedAnomalies;
         case 'treated':
           return treatedAnomalies;
-        case 'overdue':
-          return overdueAnomalies;
+        case 'captured':
+          return capturedAnomalies;
       }
     }, [
       activeFilter,
       todayAnomalies,
       reportedAnomalies,
-      inProgressAnomalies,
+      untreatedAnomalies,
       treatedAnomalies,
-      overdueAnomalies,
+      capturedAnomalies,
     ]);
 
     const filteredItems = useMemo(() => {
@@ -105,18 +92,15 @@ export const DirectionAnomalyFeedList: React.FC<DirectionAnomalyFeedListProps> =
 
       const matched = q
         ? sourceList.filter((item) => {
+            const read = buildAnomalyReadModel(item, domains, anomalyTypes, isAr);
             const hay = [
-              item.reference,
+              read.domainLabel,
+              read.subTypeLabel,
+              read.epicLabel,
               item.commune,
               item.location,
               item.notes,
-              item.epic,
-              item.circonscription,
               getCirconscriptionLabel(item.circonscription, isAr),
-              item.domaineAr,
-              item.subTypeAr,
-              typeMap.get(item.type)?.labelFr,
-              typeMap.get(item.type)?.labelAr,
               item.treatedByName,
             ]
               .filter(Boolean)
@@ -133,23 +117,18 @@ export const DirectionAnomalyFeedList: React.FC<DirectionAnomalyFeedListProps> =
           const aTs = Date.parse(a.updatedAt || '') || 0;
           const bTs = Date.parse(b.updatedAt || '') || 0;
           if (bTs !== aTs) return bTs - aTs;
-          return b.reference.localeCompare(a.reference);
+          return (b.id || '').localeCompare(a.id || '');
         }
         const aIso = parseFrDateToIso(a.reportedAt) ?? '';
         const bIso = parseFrDateToIso(b.reportedAt) ?? '';
-        if (activeFilter === 'overdue') {
-          if (aIso !== bIso) return aIso.localeCompare(bIso);
-        } else if (aIso !== bIso) {
-          return bIso.localeCompare(aIso);
-        }
+        if (aIso !== bIso) return bIso.localeCompare(aIso);
         const aTs = Date.parse(a.updatedAt || '') || 0;
         const bTs = Date.parse(b.updatedAt || '') || 0;
-        if (bTs !== aTs) return bTs - aTs;
-        return b.reference.localeCompare(a.reference);
+        return bTs - aTs;
       });
 
       return matched;
-    }, [sourceList, deferredSearch, activeFilter, isAr, typeMap]);
+    }, [sourceList, deferredSearch, activeFilter, isAr, domains, anomalyTypes]);
 
     const cardClass = getDirectionSurfaceClass(isDark);
     const primaryText = isDark ? 'text-white' : 'text-slate-950';
@@ -172,20 +151,20 @@ export const DirectionAnomalyFeedList: React.FC<DirectionAnomalyFeedListProps> =
         subtitle: periodLabel,
         icon: Newspaper,
       },
-      in_progress: {
-        title: t('directionKpiInProgress'),
+      untreated: {
+        title: t('directionKpiUntreated'),
         subtitle: periodLabel,
-        icon: Clock,
+        icon: AlertTriangle,
       },
       treated: {
         title: t('directionKpiTreated'),
         subtitle: periodLabel,
         icon: CheckCircle2,
       },
-      overdue: {
-        title: t('directionKpiOverdue'),
-        subtitle: isAr ? 'على كامل ولاية الجزائر' : "Toutes périodes · Wilaya d'Alger",
-        icon: AlertTriangle,
+      captured: {
+        title: t('directionKpiCaptured'),
+        subtitle: isAr ? 'اعتراضات قيد الانتظار' : 'Interceptions en attente',
+        icon: Radio,
       },
     };
 
@@ -208,9 +187,9 @@ export const DirectionAnomalyFeedList: React.FC<DirectionAnomalyFeedListProps> =
         count: reportedAnomalies.length,
       },
       {
-        id: 'in_progress',
-        label: t('directionKpiInProgress'),
-        count: inProgressAnomalies.length,
+        id: 'untreated',
+        label: t('directionKpiUntreated'),
+        count: untreatedAnomalies.length,
       },
       {
         id: 'treated',
@@ -218,11 +197,14 @@ export const DirectionAnomalyFeedList: React.FC<DirectionAnomalyFeedListProps> =
         count: treatedAnomalies.length,
       },
       {
-        id: 'overdue',
-        label: t('directionKpiOverdue'),
-        count: overdueAnomalies.length,
+        id: 'captured',
+        label: t('directionKpiCaptured'),
+        count: capturedAnomalies.length,
       },
     ];
+
+    const openLinkLabel = isAr ? 'عرض التفاصيل' : 'Voir le dossier';
+    const sourceLinkLabel = isAr ? 'المصدر' : 'Lien source';
 
     return (
       <section
@@ -236,7 +218,7 @@ export const DirectionAnomalyFeedList: React.FC<DirectionAnomalyFeedListProps> =
               <div className="flex flex-wrap items-center gap-2">
                 <ActiveIcon
                   className={`h-4 w-4 shrink-0 ${
-                    activeFilter === 'overdue'
+                    activeFilter === 'untreated'
                       ? isDark
                         ? 'text-rose-300'
                         : 'text-red-700'
@@ -244,7 +226,7 @@ export const DirectionAnomalyFeedList: React.FC<DirectionAnomalyFeedListProps> =
                         ? isDark
                           ? 'text-emerald-300'
                           : 'text-emerald-700'
-                        : activeFilter === 'in_progress'
+                        : activeFilter === 'captured'
                           ? isDark
                             ? 'text-amber-300'
                             : 'text-amber-700'
@@ -289,7 +271,7 @@ export const DirectionAnomalyFeedList: React.FC<DirectionAnomalyFeedListProps> =
           {/* Filter pills + search */}
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div
-              className="flex flex-wrap items-center gap-1.5"
+              className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:flex-wrap lg:overflow-visible"
               role="group"
               aria-label={isAr ? 'تصفية البلاغات' : 'Filtrer les signalements'}
             >
@@ -301,7 +283,7 @@ export const DirectionAnomalyFeedList: React.FC<DirectionAnomalyFeedListProps> =
                     type="button"
                     onClick={() => onChangeFilter(tab.id)}
                     aria-pressed={selected}
-                    className={`inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-semibold transition-colors cursor-pointer ${
+                    className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-semibold transition-colors cursor-pointer ${
                       selected
                         ? isDark
                           ? 'border-[#7aa7ff]/60 bg-[#7aa7ff]/20 text-white'
@@ -341,8 +323,8 @@ export const DirectionAnomalyFeedList: React.FC<DirectionAnomalyFeedListProps> =
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={
                   isAr
-                    ? 'بحث (البلدية، المرجع، المكان...)'
-                    : 'Rechercher (commune, réf., lieu...)'
+                    ? 'بحث (البلدية، المجال، المكان...)'
+                    : 'Rechercher (commune, domaine, lieu...)'
                 }
                 aria-label={
                   isAr ? 'بحث في البلاغات' : 'Rechercher dans les signalements'
@@ -397,189 +379,65 @@ export const DirectionAnomalyFeedList: React.FC<DirectionAnomalyFeedListProps> =
         ) : (
           <ul className={`divide-y ${dividerClass}`}>
             {filteredItems.map((item) => {
-              const prio = item.priority || 'normale';
-              const isOverdue = overdueIdsSet ? overdueIdsSet.has(item.id) : false;
               const beforeThumb = item.photosAvant?.[0]?.url || item.photoBefore;
               const afterThumb = item.photosApres?.[0]?.url || item.photoAfter;
               const photoThumb = afterThumb || beforeThumb || null;
-              const photoCount = countAnomalyPhotos(item);
-              const domLabel =
-                lang === 'ar'
-                  ? item.domaineAr || typeMap.get(item.type)?.labelAr || item.type
-                  : (item.domaineOrdre != null
-                      ? domainMap.get(item.domaineOrdre)?.labelFr
-                      : undefined) ||
-                    typeMap.get(item.type)?.labelFr ||
-                    item.type;
-
-              const statusLabel =
-                item.status === 'treated'
-                  ? t('directionKpiTreated')
-                  : item.status === 'in_progress'
-                    ? t('directionKpiInProgress')
-                    : isAr
-                      ? 'غير معالج'
-                      : 'Non traité';
-
-              const statusClass =
-                item.status === 'treated'
-                  ? isDark
-                    ? 'text-emerald-300'
-                    : 'text-emerald-700'
-                  : item.status === 'in_progress'
-                    ? isDark
-                      ? 'text-amber-300'
-                      : 'text-amber-700'
-                    : isDark
-                      ? 'text-rose-300'
-                      : 'text-red-700';
-
-              const prioLabel =
-                prio === 'critique'
-                  ? t('directionPriorityCritique')
-                  : prio === 'haute'
-                    ? isAr
-                      ? 'عالية'
-                      : 'Haute'
-                    : isAr
-                      ? 'عادية'
-                      : 'Normale';
-
-              const prioClass =
-                prio === 'critique'
-                  ? isDark
-                    ? 'text-rose-300'
-                    : 'text-red-700'
-                  : prio === 'haute'
-                    ? isDark
-                      ? 'text-amber-300'
-                      : 'text-amber-700'
-                    : mutedText;
-
-              const primaryTime =
+              const timeHint =
                 activeFilter === 'today'
                   ? formatAnomalyTimestamp(item, isAr, todayFr)
-                  : formatAnomalyDateLabel(item.reportedAt, isAr);
+                  : null;
 
               return (
                 <li
                   key={item.id}
                   style={CONTENT_VISIBILITY_ITEM_STYLE}
-                  className="min-w-0"
+                  className="min-w-0 px-2 py-1 sm:px-3"
                 >
-                  <button
-                    type="button"
-                    onClick={() => onSelectAnomaly?.(item)}
-                    className={`group flex w-full min-w-0 items-start justify-between gap-3 p-4 text-start transition-colors cursor-pointer sm:px-5 ${
-                      isDark ? 'hover:bg-white/[0.04]' : 'hover:bg-slate-50/90'
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                        <span
-                          className={`font-bold tabular-nums ${
+                  <div className="flex items-center gap-3">
+                    <div className="min-w-0 flex-1">
+                      {timeHint ? (
+                        <p
+                          className={`px-2.5 pt-1 text-[11px] font-bold tabular-nums ${
                             isDark ? 'text-[#7aa7ff]' : 'text-[#0b3a8f]'
                           }`}
                         >
-                          {primaryTime}
-                        </span>
-                        <span aria-hidden="true" className={subtleText}>
-                          ·
-                        </span>
-                        <span className={`font-semibold tabular-nums ${primaryText}`}>
-                          {item.reference}
-                        </span>
-                        <span aria-hidden="true" className={subtleText}>
-                          ·
-                        </span>
-                        <span className={`font-semibold ${prioClass}`}>
-                          {prioLabel}
-                        </span>
-                        <span aria-hidden="true" className={subtleText}>
-                          ·
-                        </span>
-                        <span className={`font-semibold ${statusClass}`}>
-                          {statusLabel}
-                        </span>
-                        {isOverdue && activeFilter !== 'overdue' ? (
-                          <>
-                            <span aria-hidden="true" className={subtleText}>
-                              ·
-                            </span>
-                            <span
-                              className={`font-semibold ${
-                                isDark ? 'text-rose-300' : 'text-red-700'
-                              }`}
-                            >
-                              {t('directionKpiOverdue')}
-                            </span>
-                          </>
-                        ) : null}
-                      </div>
-
-                      <p className={`text-sm font-bold break-words ${primaryText}`}>
-                        {item.commune}
-                        <span aria-hidden="true"> · </span>
-                        <span dir="auto">
-                          {item.location || t('directionNoLocation')}
-                        </span>
-                      </p>
-
-                      <p className={`flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs ${mutedText}`}>
-                        <span>{getCirconscriptionLabel(item.circonscription, isAr)}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-semibold">{item.epic}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{domLabel}</span>
-                        {photoCount > 0 ? (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="inline-flex items-center gap-1 tabular-nums">
-                              <Camera className="h-3 w-3" aria-hidden="true" />
-                              {photoCount}
-                            </span>
-                          </>
-                        ) : null}
-                      </p>
-
-                      {item.notes ? (
-                        <p
-                          dir="auto"
-                          className={`line-clamp-2 text-xs leading-relaxed ${subtleText}`}
-                        >
-                          {item.notes}
+                          {timeHint}
                         </p>
                       ) : null}
-
-                      {item.status === 'treated' && item.treatedByName ? (
-                        <p
-                          className={`text-[11px] font-medium ${
-                            isDark ? 'text-emerald-300' : 'text-emerald-700'
-                          }`}
-                        >
-                          {isAr ? 'عولج من طرف' : 'Traitée par'} {item.treatedByName}
-                        </p>
-                      ) : null}
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-2 self-center">
-                      {photoThumb ? (
-                        <div className="hidden overflow-hidden rounded-xl border border-slate-500/20 sm:block">
-                          <AuthImg
-                            src={photoThumb}
-                            alt={item.reference}
-                            className="h-14 w-20 object-cover"
-                          />
-                        </div>
-                      ) : null}
-                      <ChevronRight
-                        className={`h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5 ${subtleText} ${
-                          dir === 'rtl' ? 'rotate-180 group-hover:-translate-x-0.5' : ''
-                        }`}
-                        aria-hidden="true"
+                      <DirectionAnomalyReadableRow
+                        item={item}
+                        domains={domains}
+                        anomalyTypes={anomalyTypes}
+                        isDark={isDark}
+                        isAr={isAr}
+                        dir={dir}
+                        treatedLabel={t('directionKpiTreated')}
+                        untreatedLabel={t('directionKpiUntreated')}
+                        capturedLabel={t('directionKpiCaptured')}
+                        criticalLabel={t('directionPriorityCritique')}
+                        noLocationLabel={t('directionNoLocation')}
+                        openLinkLabel={openLinkLabel}
+                        sourceLinkLabel={sourceLinkLabel}
+                        showCommune
+                        showDate={activeFilter !== 'today'}
+                        onSelect={onSelectAnomaly}
                       />
                     </div>
-                  </button>
+                    {photoThumb ? (
+                      <button
+                        type="button"
+                        onClick={() => onSelectAnomaly?.(item)}
+                        className="me-2 hidden shrink-0 overflow-hidden rounded-xl border border-slate-500/20 sm:block cursor-pointer"
+                        aria-label={openLinkLabel}
+                      >
+                        <AuthImg
+                          src={photoThumb}
+                          alt={item.commune || ''}
+                          className="h-14 w-20 object-cover"
+                        />
+                      </button>
+                    ) : null}
+                  </div>
                 </li>
               );
             })}
