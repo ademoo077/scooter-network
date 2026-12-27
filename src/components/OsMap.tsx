@@ -1,5 +1,6 @@
 import L, { LatLngBoundsExpression, Map as LeafletMap } from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { Check, X, createElement as createLucideSvg, type IconNode } from 'lucide';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import React, {
   forwardRef,
@@ -19,7 +20,10 @@ export interface OsMapMarker {
   color?: 'red' | 'teal' | 'emerald' | 'blue' | 'amber';
   badge?: string;
   iconUrl?: string;
+  glyph?: OsMapMarkerGlyph;
 }
+
+export type OsMapMarkerGlyph = 'check' | 'x';
 
 export interface OsMapHeatCircle {
   lat: number;
@@ -52,6 +56,23 @@ interface OsMapProps {
   heatCircles?: OsMapHeatCircle[];
   allowFullscreen?: boolean;
   className?: string;
+}
+
+const GLYPH_ICONS: Record<OsMapMarkerGlyph, IconNode> = { check: Check, x: X };
+const glyphSvgCache = new Map<OsMapMarkerGlyph, string>();
+
+function glyphSvg(glyph: OsMapMarkerGlyph): string {
+  let svg = glyphSvgCache.get(glyph);
+  if (!svg) {
+    svg = createLucideSvg(GLYPH_ICONS[glyph], {
+      width: 15,
+      height: 15,
+      'stroke-width': 3.25,
+      'aria-hidden': 'true',
+    }).outerHTML;
+    glyphSvgCache.set(glyph, svg);
+  }
+  return svg;
 }
 
 function escapeHtml(value: string): string {
@@ -271,7 +292,15 @@ export const OsMap = forwardRef<OsMapHandle, OsMapProps>(function OsMap(
             iconAnchor: [17, 17],
             tooltipAnchor: [0, -18],
           })
-        : L.divIcon({
+        : marker.glyph
+          ? L.divIcon({
+            className: 'osm-pin-wrapper',
+            html: `<div class="osm-pin-stack"><div class="osm-pin osm-pin--${marker.color ?? 'red'}${isSelected ? ' osm-pin--selected' : ''}"><span class="osm-pin-glyph">${glyphSvg(marker.glyph)}</span></div>${marker.badge ? `<span class="osm-pin-count">${escapeHtml(String(marker.badge))}</span>` : ''}</div>`,
+            iconSize: [30, 38],
+            iconAnchor: [15, 36],
+            tooltipAnchor: [0, -26],
+          })
+          : L.divIcon({
             className: 'osm-pin-wrapper',
             html: `<div class="osm-pin osm-pin--${marker.color ?? 'red'}${isSelected ? ' osm-pin--selected' : ''}">${marker.badge ? `<span>${escapeHtml(String(marker.badge))}</span>` : ''}</div>`,
             iconSize: [30, 38],

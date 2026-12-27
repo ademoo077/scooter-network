@@ -848,6 +848,40 @@
   line-height: 1;
 }
 
+.osm-pin-stack {
+  position: relative;
+  width: 30px;
+  height: 38px;
+}
+
+.osm-pin .osm-pin-glyph {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.osm-pin-glyph svg {
+  display: block;
+}
+
+.osm-pin-count {
+  position: absolute;
+  top: -3px;
+  right: -7px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  border: 1.5px solid #ffffff;
+  background: #0b1b33;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 14px;
+  text-align: center;
+  box-shadow: 0 2px 5px rgba(15, 23, 42, 0.35);
+}
+
 .osm-pin--red { background: #e11d48; }
 .osm-pin--teal { background: #0d9488; }
 .osm-pin--emerald { background: #059669; }
