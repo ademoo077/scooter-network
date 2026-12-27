@@ -358,7 +358,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
           ? 'red'
           : spot.hasInterceptionTodo
             ? 'amber'
-            : 'teal',
+            : 'emerald',
         glyph:
           spot.hasSignalementTodo || spot.hasInterceptionTodo ? 'x' : 'check',
         badge: spot.items.length > 1 ? String(spot.items.length) : undefined,
