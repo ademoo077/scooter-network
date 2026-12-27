@@ -9,6 +9,7 @@ export interface PaperDimensions {
   minHeightPx: number;
   paddingCss: string;
   gapPx: number;
+  printMarginCss: string;
 }
 
 export const PAPER_DIMENSIONS: Record<PrintPaperFormat, PaperDimensions> = {
@@ -21,6 +22,7 @@ export const PAPER_DIMENSIONS: Record<PrintPaperFormat, PaperDimensions> = {
     minHeightPx: 1123,
     paddingCss: '28px 34px 24px 34px',
     gapPx: 16,
+    printMarginCss: '10mm',
   },
   a5: {
     id: 'a5',
@@ -31,25 +33,29 @@ export const PAPER_DIMENSIONS: Record<PrintPaperFormat, PaperDimensions> = {
     minHeightPx: 794,
     paddingCss: '18px 20px 16px 20px',
     gapPx: 12,
+    printMarginCss: '7mm',
   },
 };
 
 export function buildPrintPageStyleCss(format: PrintPaperFormat): string {
   const dims = PAPER_DIMENSIONS[format];
+  // Margins live on @page so every printed sheet gets them, not only the first;
+  // the sheet itself then fills the printable width.
   return `
 @page {
   size: ${dims.cssSize};
-  margin: 0;
+  margin: ${dims.printMarginCss};
 }
 @media print {
   html,
   body {
-    width: ${dims.widthPx}px !important;
+    width: auto !important;
   }
   .print-only-sheet {
-    width: ${dims.widthPx}px !important;
-    min-height: ${dims.minHeightPx}px !important;
-    padding: ${dims.paddingCss} !important;
+    width: 100% !important;
+    max-width: none !important;
+    min-height: 0 !important;
+    padding: 0 !important;
   }
 }
 `.trim();
