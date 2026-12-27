@@ -32,6 +32,7 @@ import { getEffectiveCaPermissions } from '../caScope';
 import { getEffectiveScope } from '../scope';
 import { seedDemoDataset } from '../seedData';
 import type { CirconscriptionId } from '../../src/types/anomaly';
+import { normalizeLoginPageConfig } from '../../src/utils/loginPageConfig';
 
 const loginSchema = z.object({
   username: z.string().trim().min(2).max(64),
@@ -115,6 +116,18 @@ export function createAuthRouter(db: AppDatabase): Router {
       res.json({
         needsSetup: adminCount === 0 && !cfg.adminInitialPassword,
         hasEnvAdminPassword: Boolean(cfg.adminInitialPassword),
+      });
+    })
+  );
+
+  // Public read-only sanitized configuration for rendering the login/setup screen
+  router.get(
+    '/login-config',
+    asyncHandler(async (_req, res) => {
+      const settings = await getAppSettings(db);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        loginPageConfig: normalizeLoginPageConfig(settings.loginPageConfig),
       });
     })
   );
@@ -349,6 +362,30 @@ export function createAuthRouter(db: AppDatabase): Router {
           error: fail.locked
             ? 'Trop de tentatives échouées (5). Compte bloqué 15 minutes.'
             : 'Identifiant ou mot de passe incorrect.',
+        });
+        return;
+      }
+
+      // Check maintenance mode after verifying credentials to avoid leaking account roles
+      const settings = await getAppSettings(db);
+      const loginCfg = normalizeLoginPageConfig(settings.loginPageConfig);
+      if (
+        loginCfg.maintenanceMode &&
+        loginCfg.maintenanceBlockNonAdmin &&
+        userRow.role !== 'admin'
+      ) {
+        await writeAuditLog(db, {
+          userId: userRow.id,
+          action: 'LOGIN_BLOCKED_MAINTENANCE',
+          entity: 'auth',
+          details: { role: userRow.role },
+          ip,
+        });
+        res.status(503).json({
+          code: 'MAINTENANCE_MODE',
+          error:
+            loginCfg.maintenanceMessageFr ||
+            'Plateforme temporairement en maintenance. Seuls les administrateurs peuvent se connecter.',
         });
         return;
       }

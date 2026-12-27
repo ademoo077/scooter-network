@@ -539,9 +539,6 @@ export const DirectionBroadcastScreen: React.FC<DirectionBroadcastScreenProps> =
           <h2 className={`text-lg font-bold tracking-tight ${primaryText}`}>
             {t('directionNavBroadcast')}
           </h2>
-          <p className={`text-xs break-words ${subtleText}`}>
-            {t('directionBroadcastSubtitle')}
-          </p>
         </div>
         <button
           type="button"

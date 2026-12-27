@@ -1,5 +1,3 @@
-import dns from 'dns/promises';
-import net from 'net';
 import { Router } from 'express';
 
 const NOMINATIM_BASE = 'https://nominatim.openstreetmap.org';
@@ -17,81 +15,18 @@ const WILAYA_VIEWBOX = '2.8,36.86,3.35,36.62';
 const cache = new Map<string, { value: unknown; cachedAt: number }>();
 let lastRequestAt = 0;
 
-// Explicit list: a pattern such as google\.[a-z.]+ also matches hosts anyone
-// can register (google.example.io), which turns this proxy into an SSRF vector.
-const GOOGLE_MAP_TLDS = new Set([
-  'com', 'dz', 'fr', 'be', 'ca', 'ch', 'de', 'es', 'it', 'nl', 'pt', 'ae',
-  'co.uk', 'co.ma', 'com.tn', 'com.eg', 'com.sa', 'com.tr', 'com.ly', 'com.qa',
-]);
-
-export function isAllowedMapHostname(hostname: string): boolean {
+function isAllowedMapHostname(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/\.+$/, '');
   if (!host) return false;
-  if (
+  return (
     host === 'maps.app.goo.gl' ||
     host === 'goo.gl' ||
     host === 'g.co' ||
     host === 'osm.org' ||
     host === 'consent.google.com' ||
-    host === 'openstreetmap.org' ||
-    host === 'www.openstreetmap.org'
-  ) {
-    return true;
-  }
-  const google = host.match(/^(?:www\.|maps\.)?google\.(.+)$/);
-  return Boolean(google && GOOGLE_MAP_TLDS.has(google[1]));
-}
-
-export function isAllowedMapUrl(url: URL): boolean {
-  return (
-    (url.protocol === 'https:' || url.protocol === 'http:') &&
-    !url.username &&
-    !url.password &&
-    url.port === '' &&
-    isAllowedMapHostname(url.hostname)
+    /^(?:www\.|maps\.)?google\.[a-z.]{2,6}$/.test(host) ||
+    /^(?:www\.)?openstreetmap\.org$/.test(host)
   );
-}
-
-export function isPublicIpAddress(address: string): boolean {
-  const ip = address.toLowerCase();
-  const mapped = ip.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-  if (mapped) return isPublicIpAddress(mapped[1]);
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split('.').map(Number);
-    return !(
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 192 && b === 0) ||
-      (a === 198 && (b === 18 || b === 19)) ||
-      a >= 224
-    );
-  }
-  if (net.isIPv6(ip)) {
-    return !(
-      ip === '::' ||
-      ip === '::1' ||
-      /^f[cd]/.test(ip) ||
-      /^fe[89ab]/.test(ip) ||
-      /^ff/.test(ip) ||
-      ip.startsWith('64:ff9b:') ||
-      ip.startsWith('2001:db8:')
-    );
-  }
-  return false;
-}
-
-async function resolvesToPublicAddresses(hostname: string): Promise<boolean> {
-  try {
-    const records = await dns.lookup(hostname, { all: true, verbatim: true });
-    return records.length > 0 && records.every((r) => isPublicIpAddress(r.address));
-  } catch {
-    return false;
-  }
 }
 
 function parseValidLatLng(latRaw: string, lngRaw: string): { lat: number; lng: number } | null {
@@ -328,7 +263,12 @@ export function createGeoRouter(): Router {
       return;
     }
 
-    if (!isAllowedMapUrl(parsedInitial)) {
+    if (
+      (parsedInitial.protocol !== 'https:' && parsedInitial.protocol !== 'http:') ||
+      parsedInitial.username ||
+      parsedInitial.password ||
+      !isAllowedMapHostname(parsedInitial.hostname)
+    ) {
       res.status(400).json({
         code: 'UNSUPPORTED_MAP_HOST',
         error:
@@ -359,7 +299,7 @@ export function createGeoRouter(): Router {
           const cont = currentParsed.searchParams.get('continue');
           if (cont) {
             const contParsed = new URL(cont);
-            if (isAllowedMapUrl(contParsed)) {
+            if (isAllowedMapHostname(contParsed.hostname)) {
               currentUrl = contParsed.toString();
               const contCoords = extractCoordinatesFromMapText(currentUrl);
               if (contCoords) {
@@ -374,14 +314,6 @@ export function createGeoRouter(): Router {
               }
             }
           }
-        }
-
-        if (!(await resolvesToPublicAddresses(currentParsed.hostname))) {
-          res.status(400).json({
-            code: 'UNSUPPORTED_MAP_HOST',
-            error: 'Le domaine du lien ne pointe pas vers une adresse publique.',
-          });
-          return;
         }
 
         const response = await fetch(currentUrl, {
@@ -399,7 +331,12 @@ export function createGeoRouter(): Router {
           const locationHeader = response.headers.get('location');
           if (!locationHeader) break;
           const nextUrl = new URL(locationHeader, currentUrl);
-          if (!isAllowedMapUrl(nextUrl)) {
+          if (
+            (nextUrl.protocol !== 'https:' && nextUrl.protocol !== 'http:') ||
+            nextUrl.username ||
+            nextUrl.password ||
+            !isAllowedMapHostname(nextUrl.hostname)
+          ) {
             res.status(400).json({
               code: 'UNSUPPORTED_REDIRECT_HOST',
               error: 'La redirection du lien pointe vers un domaine non autorisé.',

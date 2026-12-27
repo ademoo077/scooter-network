@@ -21,7 +21,6 @@ import { useI18n } from '../../i18n';
 import type {
   AnomalyRecord,
   NotificationRecord,
-  ScooterTelemetrySnapshot,
 } from '../../types/anomaly';
 import { api } from '../../utils/api';
 import { exportElementToPdf } from '../../utils/pdfExport';
@@ -30,6 +29,7 @@ import { WilayaLogo } from '../WilayaLogo';
 import {
   CONTENT_VISIBILITY_ITEM_STYLE,
   formatShortDateTime,
+  getDirectionStatusBucket,
   getDirectionSurfaceClass,
 } from './directionHelpers';
 import type { DirectionStatsSummary } from './DirectionOverviewScreen';
@@ -40,8 +40,9 @@ interface DirectionMoreScreenProps {
   online: boolean;
   onToggleTheme: () => void;
   anomalies: AnomalyRecord[];
+  hasDateFilter: boolean;
+  dateFilterLabel: string;
   stats: DirectionStatsSummary | null;
-  telemetry: ScooterTelemetrySnapshot | null;
   coverage: DirectionCoveragePayload | null;
   lastUpdatedAt: string | null;
   onExitPreview?: () => void;
@@ -53,8 +54,9 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = React.mem
     online,
     onToggleTheme,
     anomalies,
+    hasDateFilter,
+    dateFilterLabel,
     stats,
-    telemetry,
     coverage,
     lastUpdatedAt,
     onExitPreview,
@@ -105,11 +107,12 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = React.mem
   }, [online, loadNotifications]);
 
   const scopedAnomalies = useMemo(() => {
+    if (hasDateFilter) return anomalies;
     if (reportPeriod === 'week' && stats?.week) {
       return anomalies.filter((a) => a.week === stats.week);
     }
     return anomalies;
-  }, [anomalies, reportPeriod, stats?.week]);
+  }, [anomalies, hasDateFilter, reportPeriod, stats?.week]);
 
     const coveredKeySet = useMemo(() => {
       if (!coverage) return null;
@@ -124,35 +127,36 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = React.mem
 
     const reportMetrics = useMemo(() => {
       let treated = 0;
-      let inProgress = 0;
+      let captured = 0;
       let untreated = 0;
       const byCa = new Map<
         string,
-        { reported: number; treated: number; inProgress: number }
+        { reported: number; treated: number; untreated: number; captured: number }
       >();
 
       for (const a of scopedAnomalies) {
-        if (a.status === 'treated') treated += 1;
-        else if (a.status === 'in_progress') inProgress += 1;
+        const bucketState = getDirectionStatusBucket(a);
+        if (bucketState === 'treated') treated += 1;
+        else if (bucketState === 'captured') captured += 1;
         else untreated += 1;
 
         const caId = a.circonscription;
         let bucket = byCa.get(caId);
         if (!bucket) {
-          bucket = { reported: 0, treated: 0, inProgress: 0 };
+          bucket = { reported: 0, treated: 0, untreated: 0, captured: 0 };
           byCa.set(caId, bucket);
         }
         bucket.reported += 1;
-        if (a.status === 'treated') bucket.treated += 1;
-        else if (a.status === 'in_progress') bucket.inProgress += 1;
+        if (bucketState === 'treated') bucket.treated += 1;
+        else if (bucketState === 'captured') bucket.captured += 1;
+        else bucket.untreated += 1;
       }
 
       const reported = scopedAnomalies.length;
       const rate = reported > 0 ? Math.round((treated / reported) * 100) : 0;
 
       const caRows = CIRCONSCRIPTIONS.map((ca) => {
-        const b = byCa.get(ca.id) ?? { reported: 0, treated: 0, inProgress: 0 };
-        const caOpen = b.reported - b.treated;
+        const b = byCa.get(ca.id) ?? { reported: 0, treated: 0, untreated: 0, captured: 0 };
         const caRate = b.reported > 0 ? Math.round((b.treated / b.reported) * 100) : 0;
         let covered: number | null = null;
         if (coveredKeySet) {
@@ -166,8 +170,8 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = React.mem
           label: isAr ? ca.labelAr : ca.label,
           reported: b.reported,
           treated: b.treated,
-          inProgress: b.inProgress,
-          open: caOpen,
+          untreated: b.untreated,
+          captured: b.captured,
           rate: caRate,
           covered,
           totalCommunes: ca.communes.length,
@@ -175,14 +179,10 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = React.mem
       }).sort((a, b) => {
         if (a.reported > 0 && b.reported === 0) return -1;
         if (b.reported > 0 && a.reported === 0) return 1;
-        return b.rate - a.rate;
+        return b.rate - a.rate || b.reported - a.reported;
       });
 
-      const criticalOpen = scopedAnomalies
-        .filter((a) => a.priority === 'critique' && a.status !== 'treated')
-        .slice(0, 8);
-
-      return { reported, treated, inProgress, untreated, rate, caRows, criticalOpen };
+      return { reported, treated, captured, untreated, rate, caRows };
     }, [scopedAnomalies, coveredKeySet, isAr]);
 
     const handleExportPdf = async () => {
@@ -196,7 +196,11 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = React.mem
         );
         if (!reportRef.current) return;
         const stamp = new Date().toISOString().slice(0, 10);
-        const suffix = reportPeriod === 'week' && stats?.week ? stats.week : 'global';
+        const suffix = hasDateFilter
+          ? 'filtre-date'
+          : reportPeriod === 'week' && stats?.week
+            ? stats.week
+            : 'global';
         await exportElementToPdf(reportRef.current, {
           filename: `rapport-direction-wilaya-${suffix}-${stamp}.pdf`,
           paperFormat: 'a4',
@@ -348,45 +352,57 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = React.mem
             </p>
           </div>
 
-          <div
-            className={`inline-flex rounded-xl border p-1 ${
-              isDark
-                ? 'border-white/10 bg-[#07111f]/70'
-                : 'border-slate-200 bg-slate-50'
-            }`}
-            role="group"
-            aria-label={t('directionTerritoryPeriod')}
-          >
-            {(['week', 'all'] as const).map((opt) => {
-              const active = reportPeriod === opt;
-              return (
-                <button
-                  key={opt}
-                  type="button"
-                  onClick={() => setReportPeriod(opt)}
-                  aria-pressed={active}
-                  className={`min-h-[38px] rounded-lg px-3.5 text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
-                    active
-                      ? 'bg-[#0b3a8f] text-white'
-                      : isDark
-                        ? 'text-slate-300 hover:text-white'
-                        : 'text-slate-600 hover:text-slate-950'
-                  }`}
-                >
-                  {opt === 'week'
-                    ? t('directionPeriodWeek')
-                    : t('directionPeriodAll')}
-                </button>
-              );
-            })}
-          </div>
+          {!hasDateFilter ? (
+            <div
+              className={`inline-flex rounded-xl border p-1 ${
+                isDark
+                  ? 'border-white/10 bg-[#07111f]/70'
+                  : 'border-slate-200 bg-slate-50'
+              }`}
+              role="group"
+              aria-label={t('directionTerritoryPeriod')}
+            >
+              {(['week', 'all'] as const).map((opt) => {
+                const active = reportPeriod === opt;
+                return (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => setReportPeriod(opt)}
+                    aria-pressed={active}
+                    className={`min-h-[38px] rounded-lg px-3.5 text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
+                      active
+                        ? 'bg-[#0b3a8f] text-white'
+                        : isDark
+                          ? 'text-slate-300 hover:text-white'
+                          : 'text-slate-600 hover:text-slate-950'
+                    }`}
+                  >
+                    {opt === 'week'
+                      ? t('directionPeriodWeek')
+                      : t('directionPeriodAll')}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <p className={`text-xs font-semibold ${isDark ? 'text-[#9bc0ff]' : 'text-[#0b3a8f]'}`}>
+              {dateFilterLabel}
+            </p>
+          )}
 
-          <div className={`grid grid-cols-3 gap-2 border-y py-3 text-center ${dividerClass}`}>
+          <div className={`grid grid-cols-2 gap-3 border-y py-3 text-center sm:grid-cols-5 ${dividerClass}`}>
             <div>
               <div className={`text-lg font-bold tabular-nums ${primaryText}`}>
                 {reportMetrics.reported}
               </div>
               <div className={`text-[11px] ${subtleText}`}>{t('directionKpiReported')}</div>
+            </div>
+            <div>
+              <div className={`text-lg font-bold tabular-nums ${isDark ? 'text-rose-300' : 'text-red-700'}`}>
+                {reportMetrics.untreated}
+              </div>
+              <div className={`text-[11px] ${subtleText}`}>{t('directionKpiUntreated')}</div>
             </div>
             <div>
               <div className={`text-lg font-bold tabular-nums ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
@@ -395,6 +411,12 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = React.mem
               <div className={`text-[11px] ${subtleText}`}>{t('directionKpiTreated')}</div>
             </div>
             <div>
+              <div className={`text-lg font-bold tabular-nums ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                {reportMetrics.captured}
+              </div>
+              <div className={`text-[11px] ${subtleText}`}>{t('directionKpiCaptured')}</div>
+            </div>
+            <div className="col-span-2 sm:col-span-1">
               <div className={`text-lg font-bold tabular-nums ${isDark ? 'text-[#7aa7ff]' : 'text-[#0b3a8f]'}`}>
                 {reportMetrics.rate}%
               </div>
@@ -727,6 +749,7 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = React.mem
       >
         <div
           ref={reportRef}
+          dir={dir}
           style={{
             boxSizing: 'border-box',
             width: '794px',
@@ -763,13 +786,15 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = React.mem
                 </div>
                 <div style={{ fontSize: '11px', color: '#475569', marginTop: '2px' }}>
                   {t('directionMoreReportTitle')} ·{' '}
-                  {reportPeriod === 'week' && stats?.week
-                    ? `${t('directionPeriodWeek')} (${stats.week})`
-                    : t('directionPeriodAll')}
+                  {hasDateFilter
+                    ? dateFilterLabel
+                    : reportPeriod === 'week'
+                      ? t('directionPeriodWeek')
+                      : t('directionPeriodAll')}
                 </div>
               </div>
             </div>
-            <div style={{ textAlign: 'right', flexShrink: 0 }}>
+            <div style={{ textAlign: isAr ? 'left' : 'right', flexShrink: 0 }}>
               <div style={{ fontSize: '10px', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                 {t('directionMoreGeneratedOn')}
               </div>
@@ -779,20 +804,20 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = React.mem
             </div>
           </div>
 
-          {/* Executive KPI Strip (5 cards, zero overlap, zero clipping) */}
+          {/* Executive KPI Strip (Signalés, Non traités, Traités, Captés, Taux) */}
           <div
             style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
               gap: '10px',
-              marginBottom: '18px',
+              marginBottom: '20px',
             }}
           >
             {[
               { label: t('directionKpiReported'), value: String(reportMetrics.reported), color: '#0f172a', bg: '#f8fafc', border: '#cbd5e1' },
-              { label: t('directionKpiInProgress'), value: String(reportMetrics.inProgress), color: '#b45309', bg: '#fffbeb', border: '#fcd34d' },
+              { label: t('directionKpiUntreated'), value: String(reportMetrics.untreated), color: '#b91c1c', bg: '#fef2f2', border: '#fca5a5' },
               { label: t('directionKpiTreated'), value: String(reportMetrics.treated), color: '#047857', bg: '#ecfdf5', border: '#6ee7b7' },
-              { label: t('directionKpiOverdue'), value: String(stats?.overdueCount ?? 0), color: '#b91c1c', bg: '#fef2f2', border: '#fca5a5' },
+              { label: t('directionKpiCaptured'), value: String(reportMetrics.captured), color: '#b45309', bg: '#fffbeb', border: '#fcd34d' },
               { label: t('directionTreatmentRate'), value: `${reportMetrics.rate}%`, color: '#0b3a8f', bg: '#eff6ff', border: '#93c5fd' },
             ].map((kpi) => (
               <div
@@ -835,66 +860,7 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = React.mem
             ))}
           </div>
 
-          {/* Scooter Fleet Summary */}
-          {telemetry ? (
-            <div style={{ marginBottom: '18px' }}>
-              <div style={{ fontSize: '12px', fontWeight: 800, color: '#0f172a', marginBottom: '8px' }}>
-                {t('directionMoreFleetSummary')}
-              </div>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-                  gap: '10px',
-                }}
-              >
-                {[
-                  { label: t('directionScootersFleetLabel'), value: String(telemetry.summary.totalFleet), color: '#0f172a', bg: '#f8fafc', border: '#cbd5e1' },
-                  {
-                    label: t('directionScootersFilterOnline'),
-                    value: String(
-                      telemetry.summary.onlineCount +
-                        telemetry.summary.chargingCount +
-                        telemetry.summary.idleCount
-                    ),
-                    color: '#047857',
-                    bg: '#ecfdf5',
-                    border: '#a7f3d0',
-                  },
-                  { label: t('directionScootersFilterOffline'), value: String(telemetry.summary.offlineCount), color: '#475569', bg: '#f8fafc', border: '#cbd5e1' },
-                  { label: t('directionFleetLowBattery'), value: String(telemetry.summary.lowBatteryCount), color: '#b45309', bg: '#fffbeb', border: '#fde68a' },
-                ].map((item) => (
-                  <div
-                    key={item.label}
-                    style={{
-                      boxSizing: 'border-box',
-                      borderRadius: '8px',
-                      border: `1px solid ${item.border}`,
-                      backgroundColor: item.bg,
-                      padding: '8px 10px',
-                    }}
-                  >
-                    <div style={{ fontSize: '10px', fontWeight: 600, color: '#475569' }}>
-                      {item.label}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: '16px',
-                        fontWeight: 800,
-                        color: item.color,
-                        marginTop: '3px',
-                        fontVariantNumeric: 'tabular-nums',
-                      }}
-                    >
-                      {item.value}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : null}
-
-          {/* 14 CA Ranking Table */}
+          {/* 14 CA Ranking Table (Fleet Summary & Critical Alerts removed per Direction request) */}
           <div style={{ marginBottom: '18px' }}>
             <div style={{ fontSize: '12px', fontWeight: 800, color: '#0f172a', marginBottom: '8px' }}>
               {t('directionMoreCaRanking')}
@@ -909,12 +875,13 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = React.mem
             >
               <thead>
                 <tr style={{ backgroundColor: '#0b3a8f', color: '#ffffff' }}>
-                  <th style={{ padding: '7px 10px', textAlign: 'left', fontSize: '9px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>CA</th>
-                  <th style={{ padding: '7px 8px', textAlign: 'right', fontSize: '9px', fontWeight: 700, textTransform: 'uppercase' }}>{t('directionKpiReported')}</th>
-                  <th style={{ padding: '7px 8px', textAlign: 'right', fontSize: '9px', fontWeight: 700, textTransform: 'uppercase' }}>{t('directionKpiInProgress')}</th>
-                  <th style={{ padding: '7px 8px', textAlign: 'right', fontSize: '9px', fontWeight: 700, textTransform: 'uppercase' }}>{t('directionKpiTreated')}</th>
-                  <th style={{ padding: '7px 8px', textAlign: 'right', fontSize: '9px', fontWeight: 700, textTransform: 'uppercase', width: '120px' }}>{t('directionTreatmentRate')}</th>
-                  <th style={{ padding: '7px 10px', textAlign: 'right', fontSize: '9px', fontWeight: 700, textTransform: 'uppercase' }}>{t('directionTerritoryCoverageRatio')}</th>
+                  <th style={{ padding: '8px 10px', textAlign: isAr ? 'right' : 'left', fontSize: '9px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>CA</th>
+                  <th style={{ padding: '8px 8px', textAlign: 'center', fontSize: '9px', fontWeight: 700, textTransform: 'uppercase' }}>{t('directionKpiReported')}</th>
+                  <th style={{ padding: '8px 8px', textAlign: 'center', fontSize: '9px', fontWeight: 700, textTransform: 'uppercase' }}>{t('directionKpiUntreated')}</th>
+                  <th style={{ padding: '8px 8px', textAlign: 'center', fontSize: '9px', fontWeight: 700, textTransform: 'uppercase' }}>{t('directionKpiTreated')}</th>
+                  <th style={{ padding: '8px 8px', textAlign: 'center', fontSize: '9px', fontWeight: 700, textTransform: 'uppercase' }}>{t('directionKpiCaptured')}</th>
+                  <th style={{ padding: '8px 8px', textAlign: 'center', fontSize: '9px', fontWeight: 700, textTransform: 'uppercase', width: '118px' }}>{t('directionTreatmentRate')}</th>
+                  <th style={{ padding: '8px 10px', textAlign: 'center', fontSize: '9px', fontWeight: 700, textTransform: 'uppercase' }}>{t('directionTerritoryCoverageRatio')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -935,21 +902,24 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = React.mem
                         borderBottom: '1px solid #e2e8f0',
                       }}
                     >
-                      <td style={{ padding: '6px 10px', fontWeight: 600, color: '#0f172a' }}>
+                      <td style={{ padding: '7px 10px', textAlign: isAr ? 'right' : 'left', fontWeight: 600, color: '#0f172a' }}>
                         {row.label}
                       </td>
-                      <td style={{ padding: '6px 8px', textAlign: 'right', color: '#0f172a', fontVariantNumeric: 'tabular-nums' }}>
+                      <td style={{ padding: '7px 8px', textAlign: 'center', color: '#0f172a', fontVariantNumeric: 'tabular-nums' }}>
                         {row.reported}
                       </td>
-                      <td style={{ padding: '6px 8px', textAlign: 'right', color: '#b45309', fontVariantNumeric: 'tabular-nums' }}>
-                        {row.inProgress}
+                      <td style={{ padding: '7px 8px', textAlign: 'center', color: '#b91c1c', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                        {row.untreated}
                       </td>
-                      <td style={{ padding: '6px 8px', textAlign: 'right', color: '#047857', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                      <td style={{ padding: '7px 8px', textAlign: 'center', color: '#047857', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
                         {row.treated}
                       </td>
-                      <td style={{ padding: '6px 8px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '6px' }}>
-                          <div style={{ width: '56px', height: '5px', backgroundColor: '#e2e8f0', borderRadius: '999px', overflow: 'hidden' }}>
+                      <td style={{ padding: '7px 8px', textAlign: 'center', color: '#b45309', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                        {row.captured}
+                      </td>
+                      <td style={{ padding: '7px 8px', textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
+                          <div style={{ width: '54px', height: '5px', backgroundColor: '#e2e8f0', borderRadius: '999px', overflow: 'hidden' }}>
                             <div
                               style={{
                                 width: `${row.reported > 0 ? Math.max(4, row.rate) : 0}%`,
@@ -964,7 +934,7 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = React.mem
                           </span>
                         </div>
                       </td>
-                      <td style={{ padding: '6px 10px', textAlign: 'right', color: '#334155', fontVariantNumeric: 'tabular-nums' }}>
+                      <td style={{ padding: '7px 10px', textAlign: 'center', color: '#334155', fontVariantNumeric: 'tabular-nums' }}>
                         {row.covered !== null ? `${row.covered}/${row.totalCommunes}` : '—'}
                       </td>
                     </tr>
@@ -973,46 +943,6 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = React.mem
               </tbody>
             </table>
           </div>
-
-          {/* Open Critical Alerts */}
-          {reportMetrics.criticalOpen.length > 0 ? (
-            <div style={{ marginBottom: '16px' }}>
-              <div style={{ fontSize: '12px', fontWeight: 800, color: '#b91c1c', marginBottom: '8px' }}>
-                {t('directionCriticalAlerts')} ({reportMetrics.criticalOpen.length})
-              </div>
-              <div style={{ border: '1px solid #fecaca', borderRadius: '8px', overflow: 'hidden' }}>
-                {reportMetrics.criticalOpen.map((a, idx) => (
-                  <div
-                    key={a.id}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      justifyContent: 'space-between',
-                      gap: '14px',
-                      padding: '8px 10px',
-                      backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fef2f2',
-                      borderBottom:
-                        idx < reportMetrics.criticalOpen.length - 1
-                          ? '1px solid #fecaca'
-                          : 'none',
-                      fontSize: '11px',
-                    }}
-                  >
-                    <div style={{ flex: 1, minWidth: 0, color: '#0f172a' }}>
-                      <strong style={{ color: '#0f172a' }}>{a.commune}</strong>
-                      <span style={{ color: '#64748b' }}> — </span>
-                      <span dir="auto" style={{ color: '#1e293b' }}>
-                        {a.location || t('directionNoLocation')}
-                      </span>
-                    </div>
-                    <div style={{ flexShrink: 0, textAlign: 'right', fontSize: '10px', fontWeight: 600, color: '#475569' }}>
-                      {a.reference} · {a.epic}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : null}
 
           {/* Official Footer */}
           <div

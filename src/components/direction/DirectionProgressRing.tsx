@@ -1,5 +1,10 @@
 import React from 'react';
 
+export interface RingSegment {
+  value: number;
+  color: string;
+}
+
 interface DirectionProgressRingProps {
   percent: number;
   size?: number;
@@ -8,6 +13,8 @@ interface DirectionProgressRingProps {
   onDarkSurface?: boolean;
   label: string;
   sublabel?: string;
+  segments?: RingSegment[];
+  className?: string;
 }
 
 export const DirectionProgressRing: React.FC<DirectionProgressRingProps> = React.memo(
@@ -19,6 +26,8 @@ export const DirectionProgressRing: React.FC<DirectionProgressRingProps> = React
     onDarkSurface,
     label,
     sublabel,
+    segments,
+    className,
   }) {
     const highContrastDark = onDarkSurface ?? isDark;
     const clamped = Number.isFinite(percent)
@@ -45,24 +54,40 @@ export const DirectionProgressRing: React.FC<DirectionProgressRingProps> = React
               : '#dc2626';
 
     const trackColor = highContrastDark
-      ? 'rgba(255, 255, 255, 0.16)'
+      ? 'rgba(255, 255, 255, 0.14)'
       : 'rgba(11, 58, 143, 0.11)';
     const tickColor = highContrastDark
-      ? 'rgba(255, 255, 255, 0.22)'
+      ? 'rgba(255, 255, 255, 0.18)'
       : 'rgba(11, 58, 143, 0.15)';
+
+    const validSegments = (segments ?? []).filter((s) => Number.isFinite(s.value) && s.value > 0);
+    const totalSegmentValue = validSegments.reduce((sum, s) => sum + s.value, 0);
+    const segmentArcs =
+      totalSegmentValue > 0
+        ? (() => {
+            const gap = validSegments.length > 1 ? 3 : 0;
+            let cursor = 0;
+            return validSegments.map((seg, idx) => {
+              const frac = seg.value / totalSegmentValue;
+              const rawLen = frac * circumference;
+              const len = Math.max(0, rawLen - gap);
+              const offset = -cursor;
+              cursor += rawLen;
+              return { key: `${idx}-${seg.color}`, color: seg.color, len, offset };
+            });
+          })()
+        : null;
 
     return (
       <div
-        className="relative inline-flex shrink-0 items-center justify-center"
-        style={{ width: size, height: size }}
+        className={`relative inline-flex shrink-0 items-center justify-center ${className ?? ''}`}
+        style={className ? undefined : { width: size, height: size }}
         role="img"
         aria-label={`${label}: ${Math.round(clamped)}%`}
       >
         <svg
-          width={size}
-          height={size}
           viewBox={`0 0 ${size} ${size}`}
-          className="-rotate-90"
+          className="h-full w-full -rotate-90"
           aria-hidden="true"
         >
           <circle
@@ -82,24 +107,44 @@ export const DirectionProgressRing: React.FC<DirectionProgressRingProps> = React
             stroke={trackColor}
             strokeWidth={strokeWidth}
           />
-          {clamped > 0 && (
-            <circle
-              cx={size / 2}
-              cy={size / 2}
-              r={radius}
-              fill="none"
-              stroke={strokeColor}
-              strokeWidth={strokeWidth}
-              strokeLinecap="round"
-              strokeDasharray={circumference}
-              strokeDashoffset={dashOffset}
-              className="transition-[stroke-dashoffset] duration-500 ease-out motion-reduce:transition-none"
-            />
+          {segmentArcs ? (
+            segmentArcs.map((arc) => (
+              <circle
+                key={arc.key}
+                cx={size / 2}
+                cy={size / 2}
+                r={radius}
+                fill="none"
+                stroke={arc.color}
+                strokeWidth={strokeWidth}
+                strokeLinecap="butt"
+                strokeDasharray={`${arc.len} ${circumference}`}
+                strokeDashoffset={arc.offset}
+                className="transition-[stroke-dasharray,stroke-dashoffset] duration-500 ease-out motion-reduce:transition-none"
+              />
+            ))
+          ) : (
+            clamped > 0 && (
+              <circle
+                cx={size / 2}
+                cy={size / 2}
+                r={radius}
+                fill="none"
+                stroke={strokeColor}
+                strokeWidth={strokeWidth}
+                strokeLinecap="round"
+                strokeDasharray={circumference}
+                strokeDashoffset={dashOffset}
+                className="transition-[stroke-dashoffset] duration-500 ease-out motion-reduce:transition-none"
+              />
+            )
           )}
         </svg>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
           <span
-            className={`font-display text-[1.65rem] font-extrabold tracking-tight tabular-nums leading-none ${
+            className={`font-display font-extrabold tracking-tight tabular-nums leading-none ${
+              className ? 'text-xl sm:text-[1.65rem]' : 'text-[1.65rem]'
+            } ${
               highContrastDark
                 ? 'text-white'
                 : clamped <= 0
@@ -111,7 +156,9 @@ export const DirectionProgressRing: React.FC<DirectionProgressRingProps> = React
           </span>
           {sublabel ? (
             <span
-              className={`mt-1 text-[10.5px] font-semibold tracking-wide ${
+              className={`font-semibold tracking-wide ${
+                className ? 'mt-0.5 text-[9.5px] sm:mt-1 sm:text-[10.5px]' : 'mt-1 text-[10.5px]'
+              } ${
                 highContrastDark ? 'text-slate-300' : 'text-[#5b6b82]'
               }`}
             >

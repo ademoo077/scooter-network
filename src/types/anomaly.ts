@@ -377,6 +377,110 @@ export interface AppSettings {
   mobileChecklistItems?: MobileChecklistItem[];
   // CA global default permissions (all enabled by default)
   caDefaultPermissions?: CaPermissions;
+  // Login & First-run setup page control
+  loginPageConfig?: LoginPageConfig;
+}
+
+export type LoginPageHeroPreset =
+  | 'algiers_twilight'
+  | 'algiers_day'
+  | 'algiers_night'
+  | 'gradient_only'
+  | 'custom';
+
+export type LoginPageBannerLevel = 'info' | 'warning' | 'urgent' | 'success';
+
+export interface LoginPageStatCard {
+  enabled: boolean;
+  value: string;
+  labelFr: string;
+  labelAr: string;
+}
+
+export interface LoginPageConfig {
+  // Header
+  showHeader: boolean;
+  showHeaderLogo: boolean;
+  brandFr: string;
+  brandAr: string;
+  showPwaButton: boolean;
+  showLangToggle: boolean;
+  showThemeToggle: boolean;
+
+  // Hero / Institutional panel
+  showHeroPanel: boolean;
+  heroPosition: 'start' | 'end';
+  heroBackgroundPreset: LoginPageHeroPreset;
+  heroCustomImageUrl: string;
+  heroImageOpacity: number;
+  showHeroEmblem: boolean;
+  republicFr: string;
+  republicAr: string;
+  agencyFr: string;
+  agencyAr: string;
+  heroTitleFr: string;
+  heroTitleAr: string;
+  heroDescFr: string;
+  heroDescAr: string;
+  showStatsCards: boolean;
+  stats: LoginPageStatCard[];
+  showHeroCaption: boolean;
+  heroCaptionFr: string;
+  heroCaptionAr: string;
+
+  // Auth card
+  showTopAccentBar: boolean;
+  showSecurityBadge: boolean;
+  securityBadgeFr: string;
+  securityBadgeAr: string;
+  titleFr: string;
+  titleAr: string;
+  subtitleFr: string;
+  subtitleAr: string;
+  setupTitleFr: string;
+  setupTitleAr: string;
+  setupSubtitleFr: string;
+  setupSubtitleAr: string;
+  submitLabelFr: string;
+  submitLabelAr: string;
+  setupSubmitLabelFr: string;
+  setupSubmitLabelAr: string;
+  showCapsLockWarning: boolean;
+  showForgotPassword: boolean;
+  forgotHintFr: string;
+  forgotHintAr: string;
+  showSecurityNote: boolean;
+  securityNoteFr: string;
+  securityNoteAr: string;
+  showSupportContact: boolean;
+  supportPhone: string;
+  supportEmail: string;
+  showSeedDemoCheckbox: boolean;
+
+  // Announcement & Maintenance
+  bannerEnabled: boolean;
+  bannerLevel: LoginPageBannerLevel;
+  bannerTitleFr: string;
+  bannerTitleAr: string;
+  bannerMessageFr: string;
+  bannerMessageAr: string;
+  maintenanceMode: boolean;
+  maintenanceBlockNonAdmin: boolean;
+  maintenanceMessageFr: string;
+  maintenanceMessageAr: string;
+
+  // Footer
+  showFooter: boolean;
+  footerTextFr: string;
+  footerTextAr: string;
+  showPrivacyLink: boolean;
+  showTermsLink: boolean;
+  showCookieLink: boolean;
+
+  // Atmosphere & Layout
+  showGlows: boolean;
+  layoutDensity: 'comfortable' | 'compact';
+  defaultColorScheme: 'system' | 'dark' | 'light';
 }
 
 export interface AnomalyRecord {

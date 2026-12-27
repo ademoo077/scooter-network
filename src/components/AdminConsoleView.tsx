@@ -16,6 +16,7 @@ import {
   History,
   KeyRound,
   Layers,
+  LogIn,
   LogOut,
   MapPin,
   Megaphone,
@@ -59,6 +60,7 @@ import {
 import { AdminAnalyticsCompliancePanel } from './AdminAnalyticsCompliancePanel';
 import { AdminBroadcastsPanel } from './AdminBroadcastsPanel';
 import { AdminDuplicatesPanel } from './AdminDuplicatesPanel';
+import { AdminLoginControlPanel } from './AdminLoginControlPanel';
 import { AdminMobileControlPanel } from './AdminMobileControlPanel';
 import { AdminOptionsPanel } from './AdminOptionsPanel';
 import { AdminScooterFleetPanel } from './AdminScooterFleetPanel';
@@ -71,6 +73,7 @@ export type AdminSubTab =
   | 'supervision'
   | 'scooters'
   | 'mobile-control'
+  | 'login-control'
   | 'broadcasts'
   | 'duplicates'
   | 'users'
@@ -857,6 +860,11 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             id: 'mobile-control' as const,
             label: 'Contrôle App Mobile',
             icon: Smartphone,
+          },
+          {
+            id: 'login-control' as const,
+            label: 'Page Connexion',
+            icon: LogIn,
           },
           {
             id: 'broadcasts' as const,
@@ -2052,6 +2060,17 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
           busy={busy}
           connectedCount={telemetry?.summary?.connectedCount}
           telemetryUnits={telemetry?.units ?? []}
+          onChange={setSettings}
+          onSave={handleSaveSettings}
+        />
+      )}
+
+      {/* TAB 4D: CONTROLE PAGE CONNEXION */}
+      {subTab === 'login-control' && settings && (
+        <AdminLoginControlPanel
+          settings={settings}
+          savedSettings={savedSettings}
+          busy={busy}
           onChange={setSettings}
           onSave={handleSaveSettings}
         />
