@@ -15,6 +15,7 @@ import {
   Printer,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { ANOMALY_TYPES, CIRCONSCRIPTIONS } from '../../data/anomaliesData';
@@ -35,6 +36,7 @@ import {
 export interface CaRegistryInitialFilter {
   commune?: string;
   status?: AnomalyStatus | 'all';
+  overdue?: boolean;
   nonce: number;
 }
 
@@ -62,6 +64,17 @@ interface FilterState {
   type: string;
   status: '' | AnomalyStatus;
   priority: '' | AnomalyPriority;
+  overdue: '' | '1';
+}
+
+const OVERDUE_DAYS = 7;
+
+function isOverdue(rec: AnomalyRecord, nowMs: number): boolean {
+  if (rec.status === 'treated') return false;
+  const iso = parseFrDateToIso(rec.reportedAt);
+  if (!iso) return false;
+  const ts = Date.parse(`${iso}T00:00:00Z`);
+  return Number.isFinite(ts) && (nowMs - ts) / 86_400_000 >= OVERDUE_DAYS;
 }
 
 type SortKey = 'commune' | 'epic' | 'date' | 'status';
@@ -90,6 +103,7 @@ function readFiltersFromUrl(): FilterState {
       type: '',
       status: '',
       priority: '',
+      overdue: '',
     };
   }
   const sp = new URLSearchParams(window.location.search);
@@ -106,6 +120,7 @@ function readFiltersFromUrl(): FilterState {
       st === 'untreated' || st === 'in_progress' || st === 'treated' ? st : '',
     priority:
       pr === 'critique' || pr === 'haute' || pr === 'normale' ? pr : '',
+    overdue: sp.get('overdue') === '1' ? '1' : '',
   };
 }
 
@@ -148,6 +163,7 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
   const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   // Sync deep-link filter jumps coming from Dashboard KPI/commune rows
   useEffect(() => {
@@ -162,6 +178,12 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
             ? ''
             : initialFilter.status
           : prev.status,
+      overdue:
+        initialFilter.overdue !== undefined
+          ? initialFilter.overdue
+            ? '1'
+            : ''
+          : prev.overdue,
     }));
   }, [initialFilter?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -194,7 +216,9 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
 
   const baseFiltered = useMemo(() => {
     const needle = filters.q.trim().toLowerCase();
+    const nowMs = Date.now();
     return anomalies.filter((a) => {
+      if (filters.overdue && !isOverdue(a, nowMs)) return false;
       if (filters.commune && a.commune !== filters.commune) return false;
       if (filters.epic && a.epic !== filters.epic) return false;
       if (filters.type && a.type !== filters.type) return false;
@@ -298,8 +322,33 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
     }
     if (filters.dateFrom) chips.push({ key: 'dateFrom', label: `≥ ${filters.dateFrom}` });
     if (filters.dateTo) chips.push({ key: 'dateTo', label: `≤ ${filters.dateTo}` });
+    if (filters.overdue) {
+      chips.push({ key: 'overdue', label: isAr ? 'متأخرة ≥ 7ي' : 'Retard ≥ 7 j' });
+    }
     return chips;
   }, [filters, isAr]);
+
+  const quickCounts = useMemo(() => {
+    const nowMs = Date.now();
+    let overdue = 0;
+    let critical = 0;
+    for (const a of anomalies) {
+      if (isOverdue(a, nowMs)) overdue += 1;
+      if (a.status !== 'treated' && a.priority === 'critique') critical += 1;
+    }
+    return { overdue, critical };
+  }, [anomalies]);
+
+  const mobileCollapsedCls = mobileFiltersOpen ? '' : 'hidden md:block';
+  const advancedFilterCount = [
+    filters.commune,
+    filters.status,
+    filters.epic,
+    filters.priority,
+    filters.type,
+    filters.dateFrom,
+    filters.dateTo,
+  ].filter(Boolean).length;
 
   const resetFilters = () =>
     setFilters({
@@ -311,6 +360,7 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
       type: '',
       status: '',
       priority: '',
+      overdue: '',
     });
 
   const handleSort = (key: SortKey) => {
@@ -505,12 +555,13 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
       </div>
 
       {/* Interactive Status Summary Strip */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 print:hidden">
+      <div className="grid grid-cols-4 gap-2 sm:gap-3 print:hidden">
         {(
           [
             {
               id: '' as const,
               label: isAr ? 'الإجمالي الظاهر' : 'Total affiché',
+              shortLabel: isAr ? 'الإجمالي' : 'Total',
               count: summaryCounts.all,
               dotCls: darkMode ? 'bg-slate-400' : 'bg-[#0b3a8f]',
               activeCls: darkMode
@@ -520,6 +571,7 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
             {
               id: 'untreated' as const,
               label: isAr ? 'غير معالج' : 'Non traités',
+              shortLabel: isAr ? 'غير معالج' : 'À traiter',
               count: summaryCounts.untreated,
               dotCls: 'bg-rose-500',
               activeCls: darkMode
@@ -529,6 +581,7 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
             {
               id: 'in_progress' as const,
               label: isAr ? 'قيد المعالجة' : 'En cours',
+              shortLabel: isAr ? 'قيد المعالجة' : 'En cours',
               count: summaryCounts.in_progress,
               dotCls: 'bg-sky-500',
               activeCls: darkMode
@@ -538,6 +591,7 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
             {
               id: 'treated' as const,
               label: isAr ? 'معالج' : 'Traités',
+              shortLabel: isAr ? 'معالج' : 'Traités',
               count: summaryCounts.treated,
               dotCls: 'bg-emerald-500',
               activeCls: darkMode
@@ -557,18 +611,19 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
                   status: prev.status === item.id ? '' : item.id,
                 }))
               }
-              className={`ca-card-lift flex min-h-16 cursor-pointer items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-start transition-all ${
+              className={`ca-card-lift flex min-h-14 cursor-pointer items-center justify-between gap-3 rounded-2xl border px-2.5 py-2 text-start transition-all sm:min-h-16 sm:px-4 sm:py-3 ${
                 isActive ? item.activeCls : panelCls
               }`}
             >
               <div className="min-w-0">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5 sm:gap-2">
                   <span className={`h-2 w-2 shrink-0 rounded-full ${item.dotCls}`} />
-                  <span className={`truncate text-[11px] font-semibold ${mutedCls}`}>
-                    {item.label}
+                  <span className={`truncate text-[10px] font-semibold sm:text-[11px] ${mutedCls}`}>
+                    <span className="sm:hidden">{item.shortLabel}</span>
+                    <span className="hidden sm:inline">{item.label}</span>
                   </span>
                 </div>
-                <p className="mt-1 font-mono text-xl font-extrabold tabular-nums">
+                <p className="mt-1 font-mono text-lg font-extrabold tabular-nums sm:text-xl">
                   {item.count}
                 </p>
               </div>
@@ -578,23 +633,39 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
       </div>
 
       {/* Filter Toolbar */}
-      <div className={`rounded-2xl border p-4 print:hidden ${panelCls}`}>
+      <div className={`rounded-2xl border p-3 sm:p-4 print:hidden ${panelCls}`}>
         <div className="grid gap-3 md:grid-cols-12">
-          <div className="relative md:col-span-4">
-            <Search
-              className={`pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 ${mutedCls}`}
-            />
-            <input
-              type="search"
-              value={filters.q}
-              onChange={(e) => setFilters((prev) => ({ ...prev, q: e.target.value }))}
-              placeholder={
-                isAr
-                  ? 'بحث (البلدية، العنوان، المجال، المؤسسة)...'
-                  : 'Rechercher (commune, adresse, domaine, EPIC)...'
-              }
-              className={`min-h-10 w-full border py-2 pe-3 ps-9 text-sm focus:outline-none ${inputCls}`}
-            />
+          <div className="flex gap-2 md:col-span-4">
+            <div className="relative min-w-0 flex-1">
+              <Search
+                className={`pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 ${mutedCls}`}
+              />
+              <input
+                type="search"
+                value={filters.q}
+                onChange={(e) => setFilters((prev) => ({ ...prev, q: e.target.value }))}
+                placeholder={
+                  isAr
+                    ? 'بحث (البلدية، العنوان، المجال، المؤسسة)...'
+                    : 'Rechercher (commune, adresse, domaine, EPIC)...'
+                }
+                className={`min-h-10 w-full border py-2 pe-3 ps-9 text-sm focus:outline-none ${inputCls}`}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setMobileFiltersOpen((v) => !v)}
+              aria-expanded={mobileFiltersOpen}
+              className={`inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors md:hidden ${secondaryBtnCls}`}
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+              <span>{isAr ? 'فلاتر' : 'Filtres'}</span>
+              {advancedFilterCount > 0 && (
+                <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-[#0b3a8f] px-1 font-mono text-[10px] font-bold leading-[18px] text-white">
+                  {advancedFilterCount}
+                </span>
+              )}
+            </button>
           </div>
 
           <select
@@ -603,7 +674,7 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
               setFilters((prev) => ({ ...prev, commune: e.target.value }))
             }
             aria-label={isAr ? 'البلدية' : 'Commune'}
-            className={`min-h-10 border px-3 py-2 text-sm focus:outline-none md:col-span-2 ${inputCls}`}
+            className={`min-h-10 border px-3 py-2 text-sm focus:outline-none md:col-span-2 ${inputCls} ${mobileCollapsedCls}`}
           >
             <option value="">
               {isAr ? 'كل البلديات' : 'Toutes communes'}
@@ -624,7 +695,7 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
               }))
             }
             aria-label={isAr ? 'الحالة' : 'Statut'}
-            className={`min-h-10 border px-3 py-2 text-sm focus:outline-none md:col-span-2 ${inputCls}`}
+            className={`min-h-10 border px-3 py-2 text-sm focus:outline-none md:col-span-2 ${inputCls} ${mobileCollapsedCls}`}
           >
             <option value="">{isAr ? 'كل الحالات' : 'Tous statuts'}</option>
             <option value="untreated">
@@ -640,7 +711,7 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
             value={filters.epic}
             onChange={(e) => setFilters((prev) => ({ ...prev, epic: e.target.value }))}
             aria-label="EPIC"
-            className={`min-h-10 border px-3 py-2 text-sm focus:outline-none md:col-span-2 ${inputCls}`}
+            className={`min-h-10 border px-3 py-2 text-sm focus:outline-none md:col-span-2 ${inputCls} ${mobileCollapsedCls}`}
           >
             <option value="">{isAr ? 'كل المؤسسات' : 'Tous EPIC'}</option>
             {availableEpics.map((ep) => (
@@ -659,7 +730,7 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
               }))
             }
             aria-label={isAr ? 'الأولوية' : 'Priorité'}
-            className={`min-h-10 border px-3 py-2 text-sm focus:outline-none md:col-span-2 ${inputCls}`}
+            className={`min-h-10 border px-3 py-2 text-sm focus:outline-none md:col-span-2 ${inputCls} ${mobileCollapsedCls}`}
           >
             <option value="">
               {isAr ? 'كل الأولويات' : 'Toutes priorités'}
@@ -672,8 +743,50 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
           </select>
         </div>
 
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-pressed={filters.overdue === '1'}
+            onClick={() =>
+              setFilters((prev) => ({ ...prev, overdue: prev.overdue ? '' : '1' }))
+            }
+            className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition-colors ${
+              filters.overdue
+                ? 'border-amber-500 bg-amber-500 text-white'
+                : darkMode
+                  ? 'border-amber-400/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
+                  : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+            }`}
+          >
+            <Clock className="h-3.5 w-3.5" />
+            <span>{isAr ? 'متأخرة ≥ 7ي' : 'Retard ≥ 7 j'}</span>
+            <span className="font-mono tabular-nums opacity-80">{quickCounts.overdue}</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={filters.priority === 'critique'}
+            onClick={() =>
+              setFilters((prev) => ({
+                ...prev,
+                priority: prev.priority === 'critique' ? '' : 'critique',
+              }))
+            }
+            className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition-colors ${
+              filters.priority === 'critique'
+                ? 'border-rose-600 bg-rose-600 text-white'
+                : darkMode
+                  ? 'border-rose-400/40 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20'
+                  : 'border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100'
+            }`}
+          >
+            <AlertTriangle className="h-3.5 w-3.5" />
+            <span>{isAr ? 'حرجة' : 'Critiques'}</span>
+            <span className="font-mono tabular-nums opacity-80">{quickCounts.critical}</span>
+          </button>
+        </div>
+
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className={`flex-wrap items-center gap-2 ${mobileFiltersOpen ? 'flex' : 'hidden md:flex'}`}>
             <select
               value={filters.type}
               onChange={(e) =>

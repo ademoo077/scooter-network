@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
+import type { useRealtimeNotifications } from '../../hooks/useRealtimeNotifications';
 import { useI18n } from '../../i18n';
 import { CIRCONSCRIPTIONS } from '../../data/anomaliesData';
 import type {
@@ -23,8 +24,10 @@ import type {
   AnomalyStatus,
   CaPermissions,
   CirconscriptionId,
+  NotificationRecord,
 } from '../../types/anomaly';
 import { api, ApiError } from '../../utils/api';
+import { NotificationCenter } from '../NotificationCenter';
 import { WilayaLogo } from '../WilayaLogo';
 import { CaDashboardView } from './CaDashboardView';
 import { CaIdentityBanner } from './CaIdentityBanner';
@@ -44,6 +47,7 @@ export type CaTabId = 'overview' | 'registry' | 'map' | 'synthesis' | 'social';
 export interface RegistryJumpFilter {
   commune?: string;
   status?: AnomalyStatus | 'all';
+  overdue?: boolean;
   nonce: number;
 }
 
@@ -55,6 +59,8 @@ interface CaAppProps {
   /** Global theme sync passed from App shell (falls back to observing <html>.dark) */
   darkMode?: boolean;
   onToggleDarkMode?: () => void;
+  /** Realtime notification state owned by the App shell (single WebSocket per session) */
+  notifications?: ReturnType<typeof useRealtimeNotifications>;
 }
 
 export const CaApp: React.FC<CaAppProps> = ({
@@ -63,6 +69,7 @@ export const CaApp: React.FC<CaAppProps> = ({
   onExitPreview,
   darkMode: controlledDarkMode,
   onToggleDarkMode,
+  notifications,
 }) => {
   const { user, caPermissions, logout, refreshMe } = useAuth();
   const { lang, toggleLang } = useI18n();
@@ -259,6 +266,35 @@ export const CaApp: React.FC<CaAppProps> = ({
     },
     [perms.canRegistry]
   );
+
+  const handleNotificationNavigate = useCallback(
+    (notif: NotificationRecord) => {
+      if (notif.entityType === 'anomaly' && notif.entityId) {
+        const rec = anomalies.find((a) => a.id === notif.entityId);
+        if (rec) {
+          setSelectedRecord(rec);
+          return;
+        }
+      }
+      if (!perms.canRegistry) return;
+      setRegistryJump({
+        status: 'all',
+        overdue: notif.kind === 'ca_overdue_digest',
+        nonce: Date.now(),
+      });
+      setActiveTab('registry');
+    },
+    [anomalies, perms.canRegistry]
+  );
+
+  useEffect(() => {
+    const onOpen = (ev: Event) => {
+      const notif = (ev as CustomEvent<NotificationRecord>).detail;
+      if (notif) handleNotificationNavigate(notif);
+    };
+    window.addEventListener('wilaya:ca-notification-open', onOpen);
+    return () => window.removeEventListener('wilaya:ca-notification-open', onOpen);
+  }, [handleNotificationNavigate]);
 
   const handleFocusOnMap = useCallback(
     (recordId: string) => {
@@ -523,6 +559,31 @@ export const CaApp: React.FC<CaAppProps> = ({
                 className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`}
               />
             </button>
+            {notifications && !isPreview && (
+              <div
+                className={`inline-flex shrink-0 items-center justify-center rounded-xl border ${
+                  darkMode ? 'border-slate-700/80 bg-[#0d1c30]' : 'border-[#dce4f0] bg-white'
+                }`}
+              >
+                <NotificationCenter
+                  compact
+                  notifications={notifications.notifications}
+                  unreadCount={notifications.unreadCount}
+                  toasts={notifications.toasts}
+                  pushPermission={notifications.pushPermission}
+                  soundEnabled={notifications.soundEnabled}
+                  onToggleSound={notifications.toggleSound}
+                  onRequestPushPermission={notifications.requestPushPermission}
+                  onMarkAsRead={notifications.markAsRead}
+                  onMarkAsUnread={notifications.markAsUnread}
+                  onMarkAllAsRead={notifications.markAllAsRead}
+                  onDeleteNotification={notifications.deleteNotification}
+                  onClearRead={notifications.clearReadNotifications}
+                  onDismissToast={notifications.dismissToast}
+                  onNavigate={handleNotificationNavigate}
+                />
+              </div>
+            )}
             <button
               type="button"
               onClick={toggleLang}

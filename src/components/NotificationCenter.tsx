@@ -422,6 +422,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                 ) : (
                   filteredNotifications.map((item) => {
                     const st = severityStyles(item.severity);
+                    if (item.kind === 'ca_overdue_digest') st.label = 'En retard';
                     const unread = item.readAt === null;
                     return (
                       <div
