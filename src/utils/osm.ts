@@ -1,8 +1,8 @@
 /**
  * Geocoding helpers backed by OpenStreetMap data — no paid API key required.
  * Search/reverse requests go through our own /api/geo proxy so Nominatim receives
- * a valid User-Agent. Tiles are served by CARTO / Esri (see OsMap.tsx), never by
- * the volunteer-run tile.openstreetmap.org servers.
+ * a valid User-Agent. Street tiles come from tile.openstreetmap.org and imagery
+ * from Esri (see OsMap.tsx).
  */
 
 import { CIRCONSCRIPTIONS } from '../data/anomaliesData';
