@@ -31,9 +31,22 @@ const EXTENDED_BACKUP_TABLES = [
   'fleet_broadcast_receipts',
   'scooter_gps_tracks',
   'notifications',
+  'ca_permissions',
+  'mobile_checklist_submissions',
+  'scooter_telemetry',
 ] as const;
 
-const ALL_BACKUP_TABLES = [...CORE_BACKUP_TABLES, ...EXTENDED_BACKUP_TABLES] as const;
+export const ALL_BACKUP_TABLES = [...CORE_BACKUP_TABLES, ...EXTENDED_BACKUP_TABLES] as const;
+
+// Runtime-only tables deliberately left out of backups (sessions, rate-limit
+// state, caches, migration bookkeeping, anonymous analytics).
+export const NON_BACKED_UP_TABLES = new Set([
+  'sessions',
+  'login_attempts',
+  'schema_migrations',
+  'ca_ai_summary_cache',
+  'analytics_events',
+]);
 
 interface TableSpec {
   columns: readonly string[];
@@ -41,9 +54,9 @@ interface TableSpec {
   hasSerialId?: boolean;
 }
 
-const TABLE_SPECS: Record<string, TableSpec> = {
+export const TABLE_SPECS: Record<string, TableSpec> = {
   sections: {
-    columns: ['id', 'name', 'name_ar', 'created_at'],
+    columns: ['id', 'name', 'name_ar', 'chef_user_id', 'created_at'],
     hasSerialId: true,
   },
   users: {
@@ -54,9 +67,11 @@ const TABLE_SPECS: Record<string, TableSpec> = {
       'full_name',
       'role',
       'section_id',
+      'circonscription_id',
       'phone',
       'must_change_password',
       'active',
+      'last_login_at',
       'created_at',
       'updated_at',
     ],
@@ -104,7 +119,9 @@ const TABLE_SPECS: Record<string, TableSpec> = {
       'active',
       'created_at',
       'source_project',
+      'source',
     ],
+    jsonbCols: new Set(['source']),
   },
   anomalies: {
     columns: [
@@ -117,8 +134,10 @@ const TABLE_SPECS: Record<string, TableSpec> = {
       'groupe_ordre',
       'domaine_ordre',
       'domaine_ar',
+      'domaine_fr',
       'sub_type_ordre',
       'sub_type_ar',
+      'sub_type_fr',
       'priority',
       'epic',
       'status',
@@ -134,6 +153,9 @@ const TABLE_SPECS: Record<string, TableSpec> = {
       'source_page_id',
       'source_platform',
       'source_url',
+      'source',
+      'photo_before',
+      'photo_after',
       'photo_before_legacy',
       'photo_after_legacy',
       'created_by',
@@ -142,11 +164,13 @@ const TABLE_SPECS: Record<string, TableSpec> = {
       'validation_status',
       'validated_by',
       'validation_comment',
+      'qualified_at',
       'source_project',
       'deleted_at',
       'created_at',
       'updated_at',
     ],
+    jsonbCols: new Set(['source']),
   },
   photos: {
     columns: [
@@ -216,6 +240,7 @@ const TABLE_SPECS: Record<string, TableSpec> = {
       'scope_ar',
       'scope_fr',
       'allowed_circonscriptions',
+      'note_scope',
       'active',
       'created_at',
       'updated_at',
@@ -229,8 +254,10 @@ const TABLE_SPECS: Record<string, TableSpec> = {
     columns: [
       'ordre',
       'group_ordre',
-      'label_ar',
       'label_fr',
+      'domaine_ar',
+      'macro_type',
+      'suggested_epic',
       'priority',
       'active',
       'created_at',
@@ -243,8 +270,6 @@ const TABLE_SPECS: Record<string, TableSpec> = {
       'domain_ordre',
       'label_ar',
       'label_fr',
-      'type_id',
-      'epic_code',
       'active',
       'created_at',
       'updated_at',
@@ -300,6 +325,55 @@ const TABLE_SPECS: Record<string, TableSpec> = {
     ],
     hasSerialId: true,
   },
+  ca_permissions: {
+    columns: [
+      'circonscription_id',
+      'can_treat',
+      'can_registry',
+      'can_export',
+      'can_bulk_export',
+      'can_print_pdf',
+      'can_synthesis',
+      'can_ai_synthesis',
+      'can_customize_synthesis',
+      'can_social_pages',
+      'can_map',
+      'can_view_history',
+      'updated_by',
+      'updated_at',
+    ],
+  },
+  mobile_checklist_submissions: {
+    columns: [
+      'id',
+      'user_id',
+      'submission_date',
+      'checked_ids_json',
+      'required_count',
+      'checked_required_count',
+      'all_required_ok',
+      'app_version',
+      'submitted_at',
+    ],
+    hasSerialId: true,
+  },
+  scooter_telemetry: {
+    columns: [
+      'user_id',
+      'battery_level',
+      'is_charging',
+      'avg_speed_kmh',
+      'current_speed_kmh',
+      'connection_state',
+      'signal_quality',
+      'lat',
+      'lng',
+      'source',
+      'last_seen_at',
+      'updated_at',
+      'app_version',
+    ],
+  },
 };
 
 const MAX_ZIP_ENTRIES = 10_000;
@@ -353,7 +427,7 @@ export async function createBackupZipBuffer(
       {
         createdAt: new Date().toISOString(),
         engine: 'postgresql',
-        version: 3,
+        version: 4,
       },
       null,
       2
@@ -398,8 +472,10 @@ async function insertRestoredTableRows(
     const values = presentCols.map((col) => {
       const v = rawRow[col];
       if (v === undefined) return null;
+      // pg returns jsonb already parsed, so a JSON string scalar such as
+      // "all" arrives as a bare JS string and must be re-encoded too.
       if (spec.jsonbCols?.has(col)) {
-        return typeof v === 'string' ? v : JSON.stringify(v);
+        return v === null ? null : JSON.stringify(v);
       }
       return v;
     });
@@ -565,6 +641,7 @@ export async function restoreBackupFromZipBuffer(
   // Delete order respects foreign keys (children before parents)
   const deleteOrder = [
     'notifications',
+    'mobile_checklist_submissions',
     'scooter_gps_tracks',
     'scooter_telemetry',
     'fleet_broadcast_receipts',
@@ -624,6 +701,11 @@ export async function restoreBackupFromZipBuffer(
     for (const tbl of deleteOrder) {
       await tx.run(`DELETE FROM ${tbl}`);
     }
+    // Older archives predate ca_permissions; keep current overrides in that case.
+    if (getRows('ca_permissions') !== null) {
+      await tx.run('DELETE FROM ca_permissions');
+    }
+    await tx.run('DELETE FROM ca_ai_summary_cache');
     if (hasAnyTaxonomyInDump) {
       for (const tbl of taxonomyDeleteOrder) {
         await tx.run(`DELETE FROM ${tbl}`);
@@ -662,6 +744,9 @@ export async function restoreBackupFromZipBuffer(
       'fleet_broadcast_receipts',
       'scooter_gps_tracks',
       'notifications',
+      'ca_permissions',
+      'mobile_checklist_submissions',
+      'scooter_telemetry',
     ];
 
     for (const tbl of coreAndExtendedInsertOrder) {
@@ -753,7 +838,7 @@ async function getBackupEncryptionKey(): Promise<Buffer> {
   const cfg = getServerConfig();
   const password = process.env[BACKUP_ENCRYPTION_KEY_ENV] || cfg.jwtSecret;
   if (!password) {
-    throw new Error('BACKUP_ENCRYPTION_KEY ou JWT_SECRET doit ?tre d?finie pour chiffrer les sauvegardes.');
+    throw new Error('BACKUP_ENCRYPTION_KEY ou JWT_SECRET doit être définie pour chiffrer les sauvegardes.');
   }
   return deriveBackupKey(password);
 }
@@ -773,8 +858,7 @@ async function runCliBackup() {
     const encryptedBuffer = await encryptBuffer(buffer, encryptionKey);
     const outFile = path.join(backupsDir, `wilaya-backup-${stamp}.zip.enc`);
     fs.writeFileSync(outFile, encryptedBuffer);
-    console.log(`Sauvegarde cr??e (chiffr?e) : ${outFile} (${encryptedBuffer.length} octets)`);
-    await db.close();
+    console.log(`Sauvegarde créée (chiffrée) : ${outFile} (${encryptedBuffer.length} octets)`);
   } finally {
     await db.close();
   }

@@ -20,8 +20,12 @@ mkdir -p ./data/uploads && sudo chown -R 1000:1000 ./data/uploads
 ## Sauvegarde quotidienne et copie hors serveur
 Planifiez chaque nuit (cron ou Planificateur de tâches) un export cohérent de PostgreSQL et des photos, suivi d'une copie hors du serveur (stockage externe, NAS ou bucket chiffré) :
 
+Les fichiers compose créent la base `untitled` avec l'utilisateur `postgres`. Remplacez `docker-compose.prod.yml` par le fichier compose réellement utilisé sur le serveur.
+
 ```bash
 # Exemple cron Linux (02h30 chaque nuit)
-30 2 * * * docker compose --env-file deploy.env -f docker-compose.prod.yml exec -T db pg_dump -U "${POSTGRES_USER:-wilaya}" -Fc "${POSTGRES_DB:-wilaya_anomalies}" > /var/backups/scooter/db-$(date +\%F).dump && tar -czf /var/backups/scooter/uploads-$(date +\%F).tar.gz ./data/uploads && rclone copy /var/backups/scooter remote:scooter-backups/
+30 2 * * * cd /chemin/vers/scooter-network && docker compose --env-file deploy.env -f docker-compose.prod.yml exec -T db pg_dump -U postgres -Fc untitled > /var/backups/scooter/db-$(date +\%F).dump && tar -czf /var/backups/scooter/uploads-$(date +\%F).tar.gz ./data/uploads && rclone copy /var/backups/scooter remote:scooter-backups/
 ```
+
+Vérifiez régulièrement qu'un dump se restaure (`pg_restore --list fichier.dump` au minimum).
 
