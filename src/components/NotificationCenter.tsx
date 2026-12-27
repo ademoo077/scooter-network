@@ -63,6 +63,8 @@ function formatRelativeTime(iso: string, _tick: number): string {
 function severityStyles(severity: NotificationSeverity): {
   border: string;
   accentBar: string;
+  tintBg: string;
+  labelCls: string;
   label: string;
   icon: React.ReactNode;
 } {
@@ -70,7 +72,9 @@ function severityStyles(severity: NotificationSeverity): {
     return {
       border: 'border-ruby/35',
       accentBar: 'bg-ruby',
-      label: 'Urgent',
+      tintBg: 'bg-ruby/12',
+      labelCls: 'text-ruby',
+      label: 'Critique',
       icon: <AlertTriangle className="h-4 w-4 text-ruby shrink-0" />,
     };
   }
@@ -78,7 +82,9 @@ function severityStyles(severity: NotificationSeverity): {
     return {
       border: 'border-amber/35',
       accentBar: 'bg-amber',
-      label: 'Attention',
+      tintBg: 'bg-amber/12',
+      labelCls: 'text-amber',
+      label: 'Capté / Attention',
       icon: <AlertTriangle className="h-4 w-4 text-amber shrink-0" />,
     };
   }
@@ -86,14 +92,18 @@ function severityStyles(severity: NotificationSeverity): {
     return {
       border: 'border-emerald/35',
       accentBar: 'bg-emerald',
-      label: 'Validé',
+      tintBg: 'bg-emerald/12',
+      labelCls: 'text-emerald',
+      label: 'Traité',
       icon: <CheckCircle2 className="h-4 w-4 text-emerald shrink-0" />,
     };
   }
   return {
     border: 'border-primary/30',
     accentBar: 'bg-primary',
-    label: 'Info',
+    tintBg: 'bg-primary/12',
+    labelCls: 'text-primary',
+    label: 'Nouveau',
     icon: <Info className="h-4 w-4 text-primary shrink-0" />,
   };
 }
@@ -400,7 +410,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
               })()}
 
               {/* Notification list */}
-              <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-line">
+              <div className="dir-scroll min-h-0 flex-1 overflow-y-auto divide-y divide-line">
                 {filteredNotifications.length === 0 ? (
                   <div className="px-4 py-10 text-center text-xs text-muted">
                     {filterMode === 'unread'
@@ -417,7 +427,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                       <div
                         key={item.id}
                         className={`group flex items-start gap-2 px-3.5 py-3 transition-colors hover:bg-canvas-soft ${
-                          unread ? 'bg-primary/[0.045]' : ''
+                          unread ? st.tintBg : ''
                         }`}
                       >
                         <button
@@ -429,32 +439,35 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                           }}
                           className="flex min-w-0 flex-1 items-start gap-2.5 text-start cursor-pointer"
                         >
-                          <div className="relative mt-0.5 shrink-0">
+                          <div className={`relative mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${st.tintBg}`}>
                             {st.icon}
                             {unread && (
                               <span
-                                className="absolute -end-1 -top-1 h-2 w-2 rounded-full bg-primary-bright ring-2 ring-surface"
+                                className={`absolute -end-0.5 -top-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-surface ${st.accentBar}`}
                                 aria-hidden="true"
                               />
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-baseline justify-between gap-2">
-                              <span
-                                className={`truncate text-xs ${
-                                  unread
-                                    ? 'font-extrabold text-ink'
-                                    : 'font-semibold text-ink'
-                                }`}
-                              >
-                                {item.title}
+                            <div className="flex items-center justify-between gap-2">
+                              <span className={`text-[10px] font-bold uppercase tracking-wide ${st.labelCls}`}>
+                                {st.label}
                               </span>
                               <span className="font-mono-tabular shrink-0 text-[10px] text-muted">
                                 {formatRelativeTime(item.createdAt, clockTick)}
                               </span>
                             </div>
-                            <p className="mt-0.5 text-xs leading-snug text-muted line-clamp-3">
-                              {item.body}
+                            <p
+                              className={`mt-0.5 truncate text-xs ${
+                                unread
+                                  ? 'font-extrabold text-ink'
+                                  : 'font-semibold text-ink'
+                              }`}
+                            >
+                              {item.title}
+                            </p>
+                            <p className="mt-0.5 text-xs leading-snug text-muted line-clamp-2">
+                              <span dir="auto">{item.body}</span>
                             </p>
                           </div>
                         </button>
