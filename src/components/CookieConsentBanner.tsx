@@ -41,15 +41,15 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({
           ? 'إعدادات ملفات تعريف الارتباط والخصوصية'
           : 'Gestion des cookies et confidentialité'
       }
-      className="no-print fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-[1350] mx-auto max-w-2xl rounded-2xl border border-line bg-surface p-4 text-ink shadow-4 lg:bottom-4"
+      className="no-print fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-[1350] mx-auto max-w-2xl rounded-2xl border border-line bg-surface p-3 text-ink shadow-4 sm:p-4 lg:bottom-4"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-2.5">
-          <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber/10 text-amber">
+          <div className="mt-0.5 hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber/10 text-amber sm:flex">
             <Cookie className="h-4.5 w-4.5" />
           </div>
           <div className="space-y-1.5 text-start">
-            <h2 className="font-display text-sm font-extrabold text-ink sm:text-[15px]">
+            <h2 className="hidden font-display text-sm font-extrabold text-ink sm:block sm:text-[15px]">
               {isAr
                 ? 'ملفات تعريف الارتباط وقياس الاستخدام الداخلي'
                 : 'Cookies & mesure d’audience interne'}
@@ -59,15 +59,22 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({
                 isAr ? 'text-[13px] leading-7' : 'text-xs leading-relaxed'
               }`}
             >
-              {isAr
-                ? 'تستخدم هذه المنصة ملفات تعريف ارتباط تقنية ضرورية لتأمين جلسة الدخول، بالإضافة إلى قياس داخلي مجهول الهوية للاستخدام دون أي إعلانات أو متتبعات خارجية.'
-                : 'Nous utilisons des cookies techniques essentiels à votre session sécurisée ainsi qu’une mesure d’audience interne anonymisée, sans aucun traceur tiers.'}{' '}
+              <span className="sm:hidden">
+                {isAr
+                  ? 'ملفات تقنية ضرورية وقياس داخلي مجهول الهوية، دون متتبعات خارجية.'
+                  : 'Cookies essentiels et mesure interne anonyme, sans traceur tiers.'}
+              </span>
+              <span className="hidden sm:inline">
+                {isAr
+                  ? 'تستخدم هذه المنصة ملفات تعريف ارتباط تقنية ضرورية لتأمين جلسة الدخول، بالإضافة إلى قياس داخلي مجهول الهوية للاستخدام دون أي إعلانات أو متتبعات خارجية.'
+                  : 'Nous utilisons des cookies techniques essentiels à votre session sécurisée ainsi qu’une mesure d’audience interne anonymisée, sans aucun traceur tiers.'}
+              </span>{' '}
               <button
                 type="button"
                 onClick={onOpenPrivacy}
                 className="font-bold text-primary underline underline-offset-4 hover:text-primary-bright cursor-pointer"
               >
-                {isAr ? 'الاطلاع على سياسة الخصوصية' : 'En savoir plus'}
+                {isAr ? 'التفاصيل' : 'En savoir plus'}
               </button>
             </p>
           </div>
@@ -134,14 +141,16 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({
         </div>
       )}
 
-      <div className="mt-3.5 flex flex-wrap items-center justify-end gap-2">
+      <div className="mt-2.5 flex flex-wrap items-center justify-end gap-2 sm:mt-3.5">
         <button
           type="button"
           onClick={() => setCustomizeOpen((v) => !v)}
+          aria-label={isAr ? 'تخصيص' : 'Personnaliser'}
+          aria-expanded={customizeOpen}
           className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-canvas-soft px-3 text-xs font-semibold text-ink hover:bg-surface cursor-pointer"
         >
           <SlidersHorizontal className="h-3.5 w-3.5" />
-          <span>{isAr ? 'تخصيص' : 'Personnaliser'}</span>
+          <span className="hidden sm:inline">{isAr ? 'تخصيص' : 'Personnaliser'}</span>
         </button>
         <button
           type="button"
