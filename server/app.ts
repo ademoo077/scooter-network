@@ -12,6 +12,7 @@ import multer from 'multer';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createAuthMiddleware, hashPassword, isOriginAllowed, requireRole } from './auth';
+import { startCaOverdueDigestScheduler } from './caOverdueDigest';
 import { getServerConfig, validateProductionConfig } from './config';
 import { openDatabase, type AppDatabase } from './db';
 import { createAdminCaRouter } from './routes/adminCaRoutes';
@@ -721,6 +722,7 @@ export async function startServer() {
   httpServer.headersTimeout = 66_000;
   httpServer.requestTimeout = 60_000;
   telemetryHub.attachWebSocketServer(httpServer);
+  const stopCaOverdueDigest = startCaOverdueDigestScheduler(db, telemetryHub);
 
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
@@ -782,6 +784,7 @@ export async function startServer() {
   }
 
   const shutdown = () => {
+    stopCaOverdueDigest();
     telemetryHub.close();
     httpServer.close(() => {
       void db.close().finally(() => process.exit(0));

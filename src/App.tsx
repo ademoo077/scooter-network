@@ -725,6 +725,12 @@ export default function App() {
   const handleNotificationNavigate = useCallback(
     (notif: NotificationRecord) => {
       if (!user) return;
+      if (user.role === 'responsable_ca') {
+        window.dispatchEvent(
+          new CustomEvent<NotificationRecord>('wilaya:ca-notification-open', { detail: notif })
+        );
+        return;
+      }
       const seq = Date.now();
       const targetAnomaly =
         notif.entityType === 'anomaly' && notif.entityId
@@ -1779,6 +1785,7 @@ export default function App() {
           <CaApp
             darkMode={darkMode}
             onToggleDarkMode={() => setDarkMode((prev) => !prev)}
+            notifications={realtimeNotifications}
           />
         </Suspense>
         {cookieBannerNode}
