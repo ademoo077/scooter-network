@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -357,7 +358,9 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
           ? 'red'
           : spot.hasInterceptionTodo
             ? 'amber'
-            : 'teal',
+            : 'emerald',
+        glyph:
+          spot.hasSignalementTodo || spot.hasInterceptionTodo ? 'x' : 'check',
         badge: spot.items.length > 1 ? String(spot.items.length) : undefined,
       };
     });
@@ -585,27 +588,32 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
     label: string;
     count: number;
     activeClass: string;
+    icon?: typeof X;
   }[] = [
     {
       id: 'todo',
+      icon: X,
       label: isAr ? 'للمعالجة' : 'À faire',
       count: counts.todo,
       activeClass: 'scooter-chip-active shadow-xs',
     },
     {
       id: 'interception',
+      icon: X,
       label: isAr ? 'مرصود' : 'Captés',
       count: counts.interceptions,
       activeClass: 'border-amber bg-amber text-white',
     },
     {
       id: 'signalement',
+      icon: X,
       label: isAr ? 'مبلّغ' : 'Signalés',
       count: counts.signalements,
       activeClass: 'border-ruby bg-ruby text-white',
     },
     {
       id: 'treated',
+      icon: Check,
       label: isAr ? 'معالج' : 'Traités',
       count: counts.treated,
       activeClass: 'border-emerald bg-emerald text-white',
@@ -722,6 +730,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
         <div className="pointer-events-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {filterChips.map((chip) => {
             const active = filterMode === chip.id;
+            const ChipIcon = chip.icon;
             return (
               <button
                 key={chip.id}
@@ -737,6 +746,9 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
                     : 'border-line/90 bg-surface/95 text-ink hover:bg-surface'
                 }`}
               >
+                {ChipIcon && (
+                  <ChipIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={3} />
+                )}
                 <span>{chip.label}</span>
                 <span
                   className={`tabular-nums text-[11px] ${
