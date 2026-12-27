@@ -15,14 +15,15 @@ describe('printFormat', () => {
     expect(PAPER_DIMENSIONS.a5.cssSize).toBe('A5 portrait');
   });
 
-  it('outputs proper @page size and media print width for A5 and A4', () => {
+  it('outputs @page size and margins so every printed sheet has margins', () => {
     const cssA5 = buildPrintPageStyleCss('a5');
     expect(cssA5).toContain('size: A5 portrait;');
-    expect(cssA5).toContain('width: 559px !important;');
-    expect(cssA5).toContain('min-height: 794px !important;');
+    expect(cssA5).toContain('margin: 7mm;');
+    expect(cssA5).toContain('min-height: 0 !important;');
 
     const cssA4 = buildPrintPageStyleCss('a4');
     expect(cssA4).toContain('size: A4 portrait;');
-    expect(cssA4).toContain('width: 794px !important;');
+    expect(cssA4).toContain('margin: 10mm;');
+    expect(cssA4).toContain('width: 100% !important;');
   });
 });

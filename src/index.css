@@ -1165,14 +1165,33 @@
     overflow: visible !important;
   }
 
+  /* Sections wrap several blocks; they must stay breakable or the whole group
+     jumps to the next sheet and leaves the first one empty. */
   .print-only-sheet header,
   .print-only-sheet footer,
-  .print-only-sheet section,
   .print-only-sheet article,
   .print-only-sheet tr,
   .print-only-sheet .ca-kpi-card {
     break-inside: avoid !important;
     page-break-inside: avoid !important;
+  }
+
+  /* On A5 a block (table stacked above its chart) is often taller than the space
+     left under the indicators: let it split between table and chart instead of
+     pushing it whole to the next sheet, but keep its title with what follows. */
+  .print-only-sheet[data-paper-format='a5'] article {
+    break-inside: auto !important;
+    page-break-inside: auto !important;
+  }
+
+  .print-only-sheet[data-paper-format='a5'] article > :first-child {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .print-only-sheet[data-paper-format='a5'] article > div > div {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 
   .print-only-sheet svg {
