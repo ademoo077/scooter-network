@@ -462,7 +462,7 @@ export const CaApp: React.FC<CaAppProps> = ({
                     darkMode ? 'text-white' : 'text-[#0a192f]'
                   }`}
                 >
-                  {lang === 'ar' ? 'فضاء المقاطعة الإدارية' : 'Cabinet CA'}
+                  {lang === 'ar' ? 'ولاية الجزائر' : "Wilaya d'Alger"}
                 </p>
                 <p
                   className={`max-w-[190px] truncate text-[11px] font-medium ${

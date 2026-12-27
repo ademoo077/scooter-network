@@ -6,6 +6,7 @@ import {
   BarChart3,
   CheckCircle2,
   Clock,
+  ExternalLink,
   Eye,
   Filter,
   Layers,
@@ -14,6 +15,7 @@ import {
   Search,
   SlidersHorizontal,
   Table2,
+  TrendingUp,
   X,
 } from 'lucide-react';
 import { ANOMALY_TYPES, CIRCONSCRIPTIONS, EPICS } from '../../data/anomaliesData';
@@ -26,6 +28,13 @@ import type {
 import { parseFrDateToIso, resolveRecordDomainMeta } from '../../utils/aggregateReport';
 import { AuthImg } from '../ui';
 import { DirectionProgressRing } from '../direction/DirectionProgressRing';
+import { DirectionMonthlyCurveChart } from '../direction/DirectionMonthlyCurveChart';
+import {
+  buildAnomalyReadModel,
+  buildDailyBuckets,
+  buildMonthlyBuckets,
+  getEpicColorClasses,
+} from '../direction/directionHelpers';
 
 interface CaDashboardViewProps {
   circonscriptionId: CirconscriptionId;
@@ -200,8 +209,10 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
         if (dateTo && iso > dateTo) return false;
       }
       if (q) {
+        const rm = buildAnomalyReadModel(a, ANOMALY_DOMAINS, ANOMALY_TYPES, isAr);
         const hay = [
-          a.reference,
+          rm.domainLabel,
+          rm.subTypeLabel,
           a.commune,
           a.epic,
           a.location,
@@ -225,6 +236,7 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
     statusFilter,
     dateFrom,
     dateTo,
+    isAr,
   ]);
 
   const kpis = useMemo(() => {
@@ -406,25 +418,20 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
     [allDomainStats]
   );
 
-  // Weekly trend chart series
-  const weeklyTrend = useMemo(() => {
-    const map = new Map<string, { week: string; total: number; treated: number }>();
-    for (const a of filteredAnomalies) {
-      const w = a.week || 'S?';
-      const cur = map.get(w) ?? { week: w, total: 0, treated: 0 };
-      cur.total += 1;
-      if (a.status === 'treated') cur.treated += 1;
-      map.set(w, cur);
+  // Monthly curve trend (auto-falls back to daily points when all data is in a single month)
+  const monthlyTrend = useMemo(() => {
+    const months = buildMonthlyBuckets(filteredAnomalies, isAr, 12);
+    if (months.length === 1) {
+      return {
+        mode: 'daily' as const,
+        buckets: buildDailyBuckets(filteredAnomalies, isAr, 14),
+      };
     }
-    return Array.from(map.values())
-      .sort((a, b) => a.week.localeCompare(b.week))
-      .slice(-10);
-  }, [filteredAnomalies]);
-
-  const maxWeeklyTotal = useMemo(
-    () => Math.max(1, ...weeklyTrend.map((w) => w.total)),
-    [weeklyTrend]
-  );
+    return {
+      mode: 'monthly' as const,
+      buckets: months,
+    };
+  }, [filteredAnomalies, isAr]);
 
   // Cross-table columns (Commune × EPIC or Commune × 9 Groups)
   const crossColumns = useMemo(() => {
@@ -1786,19 +1793,16 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
                             : 'border-slate-200/80 bg-slate-50/75 opacity-75 hover:border-slate-300 hover:opacity-100'
                     }`}
                   >
-                    {/* Top row: Code / EPIC / Group + Big Count */}
+                    {/* Top row: EPIC badge + Domain/Group + Big Count */}
                     <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className={`flex flex-wrap items-center gap-1.5 text-[10.5px] font-semibold ${mutedCls}`}>
-                          <span className="font-mono font-bold tabular-nums">
-                            #{String(d.ordre).padStart(2, '0')}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span className={darkMode ? 'text-sky-300' : 'text-[#0b3a8f]'}>
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-semibold">
+                          <span
+                            className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-bold tracking-wide ${getEpicColorClasses(d.suggestedEpic, darkMode).badge}`}
+                          >
                             {d.suggestedEpic}
                           </span>
-                          <span aria-hidden="true">·</span>
-                          <span className="truncate">
+                          <span className={`truncate ${mutedCls}`}>
                             {isAr ? d.groupLabelAr : d.groupLabelFr}
                           </span>
                         </div>
@@ -1809,7 +1813,7 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
                           {d.domaineAr}
                         </p>
                         {!isAr && d.macroLabelFr && (
-                          <p className={`truncate text-[11px] ${mutedCls}`}>
+                          <p className={`truncate text-[11px] font-medium ${mutedCls}`}>
                             {d.macroLabelFr}
                           </p>
                         )}
@@ -1952,50 +1956,62 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
         </div>
       </section>
 
-      {/* 4. Weekly Trend + Cross-Table */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Weekly Trend Animated Bars */}
+      {/* 4. Monthly Curve Trend + Cross-Table */}
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        {/* Monthly / Daily Curve Chart (same design system as Direction) */}
         <section className={`ca-enter overflow-hidden rounded-2xl border ${panelCls}`}>
-          <div className={`border-b px-5 py-3.5 ${dividerCls}`}>
-            <h2 className="text-sm font-bold tracking-tight">
-              {isAr ? 'التطور الأسبوعي للتبليغات' : 'Évolution hebdomadaire'}
-            </h2>
-          </div>
-          {weeklyTrend.length === 0 ? (
-            <p className={`p-10 text-center text-xs ${mutedCls}`}>
-              {isAr ? 'لا توجد بيانات زمنية حالياً.' : 'Aucune donnée hebdomadaire sur la sélection.'}
-            </p>
-          ) : (
-            <div className="flex h-52 items-end justify-around gap-2 px-5 pt-6 pb-5">
-              {weeklyTrend.map((w) => {
-                const totalH = Math.max(8, (w.total / maxWeeklyTotal) * 100);
-                const treatedH = w.total > 0 ? (w.treated / w.total) * 100 : 0;
-                return (
-                  <div
-                    key={w.week}
-                    className="flex h-full flex-1 flex-col items-center justify-end gap-1.5"
-                    title={`${w.week}: ${w.total} total, ${w.treated} traités`}
-                  >
-                    <span className="font-mono text-[10px] font-bold tabular-nums opacity-85">
-                      {w.total}
-                    </span>
-                    <div
-                      className={`relative flex w-full max-w-[34px] flex-col justify-end overflow-hidden rounded-t-md ${
-                        darkMode ? 'bg-slate-800' : 'bg-slate-200'
-                      }`}
-                      style={{ height: `${totalH}%` }}
-                    >
-                      <div
-                        className="w-full bg-emerald-500 transition-all duration-500"
-                        style={{ height: `${treatedH}%` }}
-                      />
-                    </div>
-                    <span className={`font-mono text-[10px] ${mutedCls}`}>{w.week}</span>
-                  </div>
-                );
-              })}
+          <div className={`flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3.5 ${dividerCls}`}>
+            <div>
+              <h2 className="flex items-center gap-2 text-sm font-bold tracking-tight">
+                <TrendingUp className="h-4 w-4 text-sky-500" />
+                {monthlyTrend.mode === 'daily'
+                  ? isAr
+                    ? 'التطور اليومي للبلاغات'
+                    : 'Tendance du mois'
+                  : isAr
+                    ? 'الاتجاه الشهري'
+                    : 'Tendance par mois'}
+              </h2>
+              <p className={`mt-0.5 text-[11px] ${mutedCls}`}>
+                {monthlyTrend.mode === 'daily'
+                  ? isAr
+                    ? 'تطور البلاغات مقابل المعالجة خلال الشهر'
+                    : 'Évolution quotidienne signalés vs traités'
+                  : isAr
+                    ? 'تطور البلاغات مقابل المعالجة حسب الشهر'
+                    : 'Évolution mensuelle signalés vs traités'}
+              </p>
             </div>
-          )}
+            <div className="flex items-center gap-3 text-[11px] font-semibold">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-blue-500" />
+                {isAr ? 'مبلّغ عنها' : 'Signalés'}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                {isAr ? 'معالجة' : 'Traités'}
+              </span>
+            </div>
+          </div>
+          <div className="p-4">
+            {monthlyTrend.buckets.length === 0 ? (
+              <p className={`py-12 text-center text-xs ${mutedCls}`}>
+                {isAr
+                  ? 'لا توجد بيانات زمنية حالياً.'
+                  : 'Aucune donnée temporelle sur la sélection.'}
+              </p>
+            ) : (
+              <DirectionMonthlyCurveChart
+                buckets={monthlyTrend.buckets}
+                isDark={darkMode}
+                isAr={isAr}
+                reportedLabel={isAr ? 'مبلّغ عنها' : 'Signalés'}
+                treatedLabel={isAr ? 'معالجة' : 'Traités'}
+                untreatedLabel={isAr ? 'غير معالجة' : 'Non traités'}
+                capturedLabel={isAr ? 'مرصودة' : 'Captés'}
+              />
+            )}
+          </div>
         </section>
 
         {/* Cross-Table: Commune × EPIC / Commune × Group (9) */}
@@ -2139,56 +2155,91 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
           </p>
         ) : (
           <div className="ca-stagger grid gap-3.5 p-5 sm:grid-cols-2 lg:grid-cols-3">
-            {untreatedPreview.map((rec) => (
-              <article
-                key={rec.id}
-                className={`ca-card-lift flex flex-col overflow-hidden rounded-xl border ${subSurfaceCls}`}
-              >
-                <div
-                  className={`relative h-32 w-full overflow-hidden ${
-                    darkMode ? 'bg-slate-900' : 'bg-[#eef3fa]'
-                  }`}
+            {untreatedPreview.map((rec) => {
+              const rm = buildAnomalyReadModel(rec, ANOMALY_DOMAINS, ANOMALY_TYPES, isAr);
+              const epicTone = getEpicColorClasses(rec.epic, darkMode);
+              return (
+                <article
+                  key={rec.id}
+                  className={`ca-card-lift flex flex-col overflow-hidden rounded-xl border ${subSurfaceCls}`}
                 >
-                  {rec.photoBefore && (
-                    <AuthImg
-                      src={rec.photoBefore}
-                      alt={rec.reference}
-                      className="h-full w-full object-cover transition-transform duration-500 hover:scale-105"
-                    />
-                  )}
-                  <span className="absolute top-2 right-2 rounded bg-[#07111f]/80 px-2 py-0.5 font-mono text-[10px] font-bold text-red-300 backdrop-blur-xs">
-                    {rec.epic}
-                  </span>
-                </div>
-                <div className="flex flex-1 flex-col justify-between p-3.5">
-                  <div>
-                    <p className="font-mono text-[11px] font-bold tabular-nums opacity-85">
-                      {rec.reference} · {rec.reportedAt}
-                    </p>
-                    <p className="mt-1 truncate text-sm font-bold">{rec.commune}</p>
-                    <p className={`mt-0.5 line-clamp-2 text-xs ${mutedCls}`}>
-                      {rec.location || rec.domaineAr || '—'}
-                    </p>
-                  </div>
-                  <div className="mt-3 flex items-center justify-end">
-                    <button
-                      type="button"
-                      onClick={() => onOpenRecord(rec)}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-500/60 bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500"
+                  <div
+                    className={`relative h-32 w-full overflow-hidden ${
+                      darkMode ? 'bg-slate-900' : 'bg-[#eef3fa]'
+                    }`}
+                  >
+                    {rec.photoBefore && (
+                      <AuthImg
+                        src={rec.photoBefore}
+                        alt={rm.subTypeLabel || rec.commune}
+                        className="h-full w-full object-cover transition-transform duration-500 hover:scale-105"
+                      />
+                    )}
+                    <span
+                      className={`absolute top-2 end-2 rounded-md border px-2 py-0.5 text-[10px] font-bold tracking-wide backdrop-blur-sm ${epicTone.badge}`}
                     >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      {canTreat
-                        ? isAr
-                          ? 'معالجة'
-                          : 'Traiter'
-                        : isAr
-                          ? 'عرض'
-                          : 'Voir'}
-                    </button>
+                      {rm.epicLabel}
+                    </span>
                   </div>
-                </div>
-              </article>
-            ))}
+                  <div className="flex flex-1 flex-col justify-between p-3.5">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs leading-snug">
+                        {rm.domainLabel && (
+                          <span dir="auto" className={mutedCls}>
+                            {rm.domainLabel}
+                          </span>
+                        )}
+                        {rm.domainLabel && rm.subTypeLabel && (
+                          <span aria-hidden="true" className={mutedCls}>·</span>
+                        )}
+                        <span dir="auto" className="font-bold">
+                          {rm.subTypeLabel || '—'}
+                        </span>
+                      </div>
+                      <p dir="auto" className={`line-clamp-2 text-xs ${mutedCls}`}>
+                        {rec.location || '—'}
+                      </p>
+                      <p className={`text-[11px] font-medium tabular-nums ${mutedCls}`}>
+                        <span>{rec.commune}</span>
+                        <span className="mx-1.5" aria-hidden="true">·</span>
+                        <span>{rm.dateLabel}</span>
+                      </p>
+                    </div>
+                    <div className="mt-3 flex items-center justify-between gap-2">
+                      {rm.safeSourceUrl ? (
+                        <a
+                          href={rm.safeSourceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`inline-flex items-center gap-1 text-[11px] font-semibold hover:underline ${
+                            darkMode ? 'text-sky-400' : 'text-[#0b3a8f]'
+                          }`}
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                          {isAr ? 'المصدر' : 'Lien source'}
+                        </a>
+                      ) : (
+                        <span />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onOpenRecord(rec)}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-500/60 bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        {canTreat
+                          ? isAr
+                            ? 'معالجة'
+                            : 'Traiter'
+                          : isAr
+                            ? 'عرض'
+                            : 'Voir'}
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
       </section>
@@ -2300,6 +2351,13 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
                   return (
                     <div className="space-y-3">
                       {shown.map((rec) => {
+                        const rm = buildAnomalyReadModel(
+                          rec,
+                          ANOMALY_DOMAINS,
+                          ANOMALY_TYPES,
+                          isAr
+                        );
+                        const epicTone = getEpicColorClasses(rec.epic, darkMode);
                         const actionable =
                           (rec.status === 'untreated' || rec.status === 'in_progress') && canTreat;
                         return (
@@ -2319,15 +2377,17 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
                               {rec.photoBefore && (
                                 <AuthImg
                                   src={rec.photoBefore}
-                                  alt={rec.reference}
+                                  alt={rm.subTypeLabel || rec.commune}
                                   className="h-full w-full object-cover"
                                 />
                               )}
                             </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-mono text-[11px] font-bold tabular-nums">
-                                  {rec.reference}
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span
+                                  className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-bold tracking-wide ${epicTone.badge}`}
+                                >
+                                  {rm.epicLabel}
                                 </span>
                                 <span
                                   className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
@@ -2364,16 +2424,41 @@ export const CaDashboardView: React.FC<CaDashboardViewProps> = ({
                                         : 'Non traité'}
                                 </span>
                               </div>
-                              <p className="mt-0.5 truncate text-xs font-semibold">
-                                {rec.commune} · {rec.epic}
-                              </p>
-                              <p className={`truncate text-xs ${mutedCls}`}>
-                                {rec.location}
-                              </p>
-                              <div className="mt-2 flex items-center justify-between">
-                                <span className={`font-mono text-[10px] tabular-nums ${mutedCls}`}>
-                                  {rec.reportedAt}
+                              <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs leading-snug">
+                                {rm.domainLabel && (
+                                  <span dir="auto" className={mutedCls}>
+                                    {rm.domainLabel}
+                                  </span>
+                                )}
+                                {rm.domainLabel && rm.subTypeLabel && (
+                                  <span aria-hidden="true" className={mutedCls}>·</span>
+                                )}
+                                <span dir="auto" className="font-bold">
+                                  {rm.subTypeLabel || '—'}
                                 </span>
+                              </div>
+                              <p dir="auto" className={`truncate text-xs ${mutedCls}`}>
+                                {rec.location || '—'}
+                              </p>
+                              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                                <div className={`flex flex-wrap items-center gap-x-2 text-[10.5px] tabular-nums ${mutedCls}`}>
+                                  <span className="font-semibold">{rec.commune}</span>
+                                  <span aria-hidden="true">·</span>
+                                  <span>{rm.dateLabel}</span>
+                                  {rm.safeSourceUrl && (
+                                    <a
+                                      href={rm.safeSourceUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className={`inline-flex items-center gap-1 font-semibold hover:underline ${
+                                        darkMode ? 'text-sky-400' : 'text-[#0b3a8f]'
+                                      }`}
+                                    >
+                                      <ExternalLink className="h-3 w-3" />
+                                      {isAr ? 'المصدر' : 'Lien'}
+                                    </a>
+                                  )}
+                                </div>
                                 <button
                                   type="button"
                                   onClick={() => {

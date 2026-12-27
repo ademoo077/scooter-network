@@ -651,7 +651,7 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
                           className="inline-flex min-h-[40px] w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-white/20 bg-white/15 px-4 text-xs font-semibold text-white transition-colors duration-150 hover:bg-white/25 motion-reduce:transition-none cursor-pointer sm:min-h-[44px] md:w-auto md:min-w-[210px]"
                         >
                           <Megaphone className="h-4 w-4 text-[#a8c8ff]" aria-hidden="true" />
-                          {isAr ? 'إرسال توجيه للأسطول' : 'Diffuser une consigne'}
+                          {isAr ? 'إرسال تعليمة' : 'Diffuser une consigne'}
                         </button>
                       </div>
                     </div>

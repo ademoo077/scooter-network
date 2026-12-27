@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { ANOMALY_TYPES, CIRCONSCRIPTIONS } from '../../data/anomaliesData';
+import { ANOMALY_DOMAINS } from '../../data/anomalyTaxonomy';
 import type {
   AnomalyRecord,
   AnomalyStatus,
@@ -30,6 +31,10 @@ import type {
 import { parseFrDateToIso } from '../../utils/aggregateReport';
 import { BeforeAfterSlider } from '../BeforeAfterSlider';
 import { AuthImg } from '../ui';
+import {
+  buildAnomalyReadModel,
+  getEpicColorClasses,
+} from '../direction/directionHelpers';
 
 interface CaSatelliteViewProps {
   circonscriptionId: CirconscriptionId;
@@ -236,12 +241,13 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
       if (epicFilter && a.epic !== epicFilter) return false;
       if (critiqueOnly && a.priority !== 'critique') return false;
       if (q) {
-        const hay = `${a.reference} ${a.commune} ${a.location ?? ''} ${a.epic} ${a.domaineAr ?? ''}`.toLowerCase();
+        const rm = buildAnomalyReadModel(a, ANOMALY_DOMAINS, ANOMALY_TYPES, isAr);
+        const hay = `${rm.domainLabel} ${rm.subTypeLabel} ${a.commune} ${a.location ?? ''} ${a.epic} ${a.domaineAr ?? ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [geoAnomalies, statusFilter, communeFilter, epicFilter, critiqueOnly, searchQuery]);
+  }, [geoAnomalies, statusFilter, communeFilter, epicFilter, critiqueOnly, searchQuery, isAr]);
 
   const activeFilterCount =
     (statusFilter !== 'all' ? 1 : 0) +
@@ -792,6 +798,8 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
               ) : (
                 filtered.map((rec) => {
                   const active = rec.id === selectedId;
+                  const rm = buildAnomalyReadModel(rec, ANOMALY_DOMAINS, ANOMALY_TYPES, isAr);
+                  const epicTone = getEpicColorClasses(rec.epic, darkMode);
                   return (
                     <button
                       key={rec.id}
@@ -816,12 +824,20 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
                               : 'bg-red-500'
                         }`}
                       />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-mono text-[11px] font-bold tabular-nums">
-                          {rec.reference} · {rec.epic}
-                        </p>
-                        <p className={`truncate text-[11px] ${mutedCls}`}>
-                          {rec.commune} — {rec.location}
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`inline-flex shrink-0 items-center rounded border px-1.5 py-0.5 text-[9.5px] font-bold tracking-wide ${epicTone.badge}`}
+                          >
+                            {rm.epicLabel}
+                          </span>
+                          <span dir="auto" className="truncate text-[11px] font-bold">
+                            {rm.subTypeLabel || rm.domainLabel || rec.commune}
+                          </span>
+                        </div>
+                        <p dir="auto" className={`truncate text-[11px] ${mutedCls}`}>
+                          {rec.commune}
+                          {rec.location ? ` — ${rec.location}` : ''}
                         </p>
                       </div>
                     </button>
@@ -948,16 +964,18 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
           <div className={`flex items-start justify-between gap-2 border-b px-4 py-3 ${dividerCls}`}>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <p className="font-mono text-xs font-bold tabular-nums">
-                  {selectedRecord.reference} · {selectedRecord.epic}
-                </p>
+                <span
+                  className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10.5px] font-bold tracking-wide ${getEpicColorClasses(selectedRecord.epic, darkMode).badge}`}
+                >
+                  {selectedRecord.epic || '—'}
+                </span>
                 {selectedIndex >= 0 && filtered.length > 1 && (
                   <span className={`font-mono text-[10.5px] tabular-nums ${mutedCls}`}>
                     {selectedIndex + 1}/{filtered.length}
                   </span>
                 )}
               </div>
-              <p className="mt-0.5 truncate text-sm font-bold">{selectedRecord.commune}</p>
+              <p className="mt-1 truncate text-sm font-bold">{selectedRecord.commune}</p>
             </div>
             <div className="flex shrink-0 items-center gap-1">
               {filtered.length > 1 && (
@@ -1016,7 +1034,7 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
                 >
                   <AuthImg
                     src={selectedRecord.photoBefore}
-                    alt={selectedRecord.reference}
+                    alt={selectedRecord.commune}
                     className="h-full w-full object-cover"
                   />
                   <span className="absolute start-2 top-2 rounded bg-slate-950/80 px-2 py-0.5 text-[10px] font-bold text-white uppercase">
@@ -1026,30 +1044,67 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
               )
             )}
 
-            <div className="space-y-1.5 text-xs">
-              <p className="font-semibold leading-snug">{selectedRecord.location}</p>
-              <p className={mutedCls}>
-                {isAr
-                  ? selectedRecord.domaineAr || typeMeta?.labelAr || selectedRecord.type
-                  : typeMeta?.labelFr || selectedRecord.type}{' '}
-                · {selectedRecord.reportedAt} · {selectedRecord.priority}
-              </p>
-              {selectedRecord.coordinates && (
-                <a
-                  href={`https://www.google.com/maps?q=${selectedRecord.coordinates.lat},${selectedRecord.coordinates.lng}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={`inline-flex items-center gap-1 font-mono tabular-nums hover:underline ${
-                    darkMode ? 'text-sky-400' : 'text-[#0b3a8f]'
-                  }`}
-                >
-                  <MapPin className="h-3.5 w-3.5" />
-                  {selectedRecord.coordinates.lat.toFixed(5)},{' '}
-                  {selectedRecord.coordinates.lng.toFixed(5)}
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-              )}
-            </div>
+            {(() => {
+              const selRm = buildAnomalyReadModel(
+                selectedRecord,
+                ANOMALY_DOMAINS,
+                ANOMALY_TYPES,
+                isAr
+              );
+              return (
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 leading-snug">
+                    {selRm.domainLabel && (
+                      <span dir="auto" className={mutedCls}>
+                        {selRm.domainLabel}
+                      </span>
+                    )}
+                    {selRm.domainLabel && selRm.subTypeLabel && (
+                      <span aria-hidden="true" className={mutedCls}>·</span>
+                    )}
+                    <span dir="auto" className="font-bold">
+                      {selRm.subTypeLabel || typeMeta?.labelFr || selectedRecord.type}
+                    </span>
+                  </div>
+                  <p dir="auto" className="font-medium leading-snug">
+                    {selectedRecord.location}
+                  </p>
+                  <p className={`tabular-nums ${mutedCls}`}>
+                    {selRm.dateLabel} · {selectedRecord.priority}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5">
+                    {selRm.mapsUrl && selRm.gpsLabel && (
+                      <a
+                        href={selRm.mapsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        dir="ltr"
+                        className={`inline-flex items-center gap-1 font-mono tabular-nums hover:underline ${
+                          darkMode ? 'text-sky-400' : 'text-[#0b3a8f]'
+                        }`}
+                      >
+                        <MapPin className="h-3.5 w-3.5" />
+                        {selRm.gpsLabel}
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                    {selRm.safeSourceUrl && (
+                      <a
+                        href={selRm.safeSourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={`inline-flex items-center gap-1 font-semibold hover:underline ${
+                          darkMode ? 'text-sky-400' : 'text-[#0b3a8f]'
+                        }`}
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        {isAr ? 'رابط المنشور' : 'Lien source'}
+                      </a>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className={`border-t pt-3 ${dividerCls}`}>
               {(selectedRecord.status === 'untreated' ||
