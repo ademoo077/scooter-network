@@ -1730,11 +1730,14 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     ...(showPagesTab
       ? [{ id: 'pages' as const, label: t('tabPages'), icon: Share2 }]
       : []),
+    { id: 'mine', label: t('tabMyDoneShort'), icon: CheckCircle2 },
     { id: 'map', label: t('tabMap'), icon: MapIcon },
     { id: 'profile', label: t('tabProfile'), icon: User },
   ];
   const mobileGridClass =
-    navItems.length === 5
+    navItems.length === 6
+      ? 'grid-cols-6'
+      : navItems.length === 5
       ? 'grid-cols-5'
       : navItems.length === 4
         ? 'grid-cols-4'
@@ -2166,14 +2169,14 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
               className="scooter-hero-scrim pointer-events-none absolute inset-0"
             />
 
-            <div className="relative z-10 p-4.5 sm:p-5.5 space-y-3.5">
+            <div className="relative z-10 space-y-2.5 p-3.5 sm:space-y-3.5 sm:p-5.5">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="text-[13px] font-bold tracking-tight text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]">
                     {isAr ? 'تنظيم العمل الميداني' : 'Organisation terrain'}
                   </div>
                   <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
-                    <span className="font-display text-[38px] sm:text-[44px] font-extrabold leading-none tracking-tight tabular-nums text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]">
+                    <span className="font-display text-[30px] sm:text-[44px] font-extrabold leading-none tracking-tight tabular-nums text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]">
                       {counts.rate}%
                     </span>
                     <span className="tabular-nums text-[13px] font-semibold text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]">
@@ -2312,7 +2315,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
           </section>
 
           {/* 2×2 Crisp White / Midnight Bento Stage Cards */}
-          <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <section className="grid grid-cols-4 gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-4">
             {/* 1. Capté réseaux */}
             <button
               type="button"
@@ -2323,25 +2326,26 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 if (tab === 'mine') setTab('todo');
                 setStage('captured');
               }}
-              className={`scooter-tile flex min-h-[124px] flex-col justify-between p-4 text-start cursor-pointer ${
+              className={`scooter-tile flex min-h-[72px] flex-col justify-between p-2.5 text-start cursor-pointer sm:min-h-[124px] sm:p-4 ${
                 (tab === 'todo' || tab === 'mine') && effectiveStage === 'captured'
                   ? 'border-amber/60 ring-2 ring-amber/30'
                   : ''
               }`}
             >
               <div className="flex w-full items-center justify-between gap-2">
-                <span className="scooter-well-amber inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full">
-                  <Share2 className="h-[19px] w-[19px]" strokeWidth={2} />
+                <span className="scooter-well-amber inline-flex h-7 w-7 shrink-0 sm:h-11 sm:w-11 items-center justify-center rounded-full">
+                  <Share2 className="h-3.5 w-3.5 sm:h-[19px] sm:w-[19px]" strokeWidth={2} />
                 </span>
-                <span className="font-display text-[28px] font-extrabold leading-none tabular-nums text-ink">
+                <span className="font-display text-xl font-extrabold leading-none tabular-nums text-ink sm:text-[28px]">
                   {counts.interceptions}
                 </span>
               </div>
-              <div className="mt-3">
-                <div className="text-[15px] font-extrabold leading-tight text-ink">
-                  {isAr ? 'مرصود الشبكات' : 'Capté réseaux'}
+              <div className="mt-1.5 sm:mt-3">
+                <div className="truncate text-[11px] font-extrabold leading-tight text-ink sm:whitespace-normal sm:text-[15px]">
+                  <span className="sm:hidden">{isAr ? 'مرصود' : 'Captés'}</span>
+                  <span className="hidden sm:inline">{isAr ? 'مرصود الشبكات' : 'Capté réseaux'}</span>
                 </div>
-                <div className="mt-0.5 text-xs font-medium text-muted">
+                <div className="mt-0.5 hidden text-xs font-medium text-muted sm:block">
                   {isAr ? 'صورة قبل + GPS' : 'À capter sur place'}
                 </div>
               </div>
@@ -2357,25 +2361,26 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 if (tab === 'mine') setTab('todo');
                 setStage('reported');
               }}
-              className={`scooter-tile flex min-h-[124px] flex-col justify-between p-4 text-start cursor-pointer ${
+              className={`scooter-tile flex min-h-[72px] flex-col justify-between p-2.5 text-start cursor-pointer sm:min-h-[124px] sm:p-4 ${
                 (tab === 'todo' || tab === 'mine') && effectiveStage === 'reported'
                   ? 'border-ruby/60 ring-2 ring-ruby/30'
                   : ''
               }`}
             >
               <div className="flex w-full items-center justify-between gap-2">
-                <span className="scooter-well-coral inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full">
-                  <Camera className="h-[19px] w-[19px]" strokeWidth={2} />
+                <span className="scooter-well-coral inline-flex h-7 w-7 shrink-0 sm:h-11 sm:w-11 items-center justify-center rounded-full">
+                  <Camera className="h-3.5 w-3.5 sm:h-[19px] sm:w-[19px]" strokeWidth={2} />
                 </span>
-                <span className="font-display text-[28px] font-extrabold leading-none tabular-nums text-ink">
+                <span className="font-display text-xl font-extrabold leading-none tabular-nums text-ink sm:text-[28px]">
                   {counts.readyTodo}
                 </span>
               </div>
-              <div className="mt-3">
-                <div className="text-[15px] font-extrabold leading-tight text-ink">
-                  {isAr ? 'مبلّغ' : 'Signalé'}
+              <div className="mt-1.5 sm:mt-3">
+                <div className="truncate text-[11px] font-extrabold leading-tight text-ink sm:whitespace-normal sm:text-[15px]">
+                  <span className="sm:hidden">{isAr ? 'مبلّغ' : 'Signalés'}</span>
+                  <span className="hidden sm:inline">{isAr ? 'مبلّغ' : 'Signalé'}</span>
                 </div>
-                <div className="mt-0.5 text-xs font-medium text-muted">
+                <div className="mt-0.5 hidden text-xs font-medium text-muted sm:block">
                   {isAr ? 'جاهز للمعالجة' : 'Prêt à clôturer'}
                 </div>
               </div>
@@ -2392,25 +2397,26 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 if (tab === 'mine') setTab('todo');
                 setStage('treated');
               }}
-              className={`scooter-tile flex min-h-[124px] flex-col justify-between p-4 text-start cursor-pointer ${
+              className={`scooter-tile flex min-h-[72px] flex-col justify-between p-2.5 text-start cursor-pointer sm:min-h-[124px] sm:p-4 ${
                 (tab === 'todo' || tab === 'mine') && effectiveStage === 'treated'
                   ? 'border-emerald/60 ring-2 ring-emerald/30'
                   : ''
               }`}
             >
               <div className="flex w-full items-center justify-between gap-2">
-                <span className="scooter-well-mint inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full">
-                  <CheckCircle2 className="h-[19px] w-[19px]" strokeWidth={2} />
+                <span className="scooter-well-mint inline-flex h-7 w-7 shrink-0 sm:h-11 sm:w-11 items-center justify-center rounded-full">
+                  <CheckCircle2 className="h-3.5 w-3.5 sm:h-[19px] sm:w-[19px]" strokeWidth={2} />
                 </span>
-                <span className="font-display text-[28px] font-extrabold leading-none tabular-nums text-ink">
+                <span className="font-display text-xl font-extrabold leading-none tabular-nums text-ink sm:text-[28px]">
                   {counts.treated}
                 </span>
               </div>
-              <div className="mt-3">
-                <div className="text-[15px] font-extrabold leading-tight text-ink">
-                  {isAr ? 'نقطة معالجة' : 'Point traité'}
+              <div className="mt-1.5 sm:mt-3">
+                <div className="truncate text-[11px] font-extrabold leading-tight text-ink sm:whitespace-normal sm:text-[15px]">
+                  <span className="sm:hidden">{isAr ? 'معالجة' : 'Traités'}</span>
+                  <span className="hidden sm:inline">{isAr ? 'نقطة معالجة' : 'Point traité'}</span>
                 </div>
-                <div className="mt-0.5 text-xs font-medium text-muted">
+                <div className="mt-0.5 hidden text-xs font-medium text-muted sm:block">
                   {isAr ? `${counts.myTreated} من إنجازي` : `${counts.myTreated} par moi`}
                 </div>
               </div>
@@ -2426,23 +2432,23 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 if (tab === 'mine') setTab('todo');
                 setStage('history');
               }}
-              className={`scooter-tile flex min-h-[124px] flex-col justify-between p-4 text-start cursor-pointer ${
+              className={`scooter-tile flex min-h-[72px] flex-col justify-between p-2.5 text-start cursor-pointer sm:min-h-[124px] sm:p-4 ${
                 (tab === 'todo' || tab === 'mine') && effectiveStage === 'history'
                   ? 'border-primary/50 ring-2 ring-primary/25'
                   : ''
               }`}
             >
               <div className="flex w-full items-center justify-between gap-2">
-                <span className="scooter-well-blue inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full">
-                  <History className="h-[19px] w-[19px]" strokeWidth={2} />
+                <span className="scooter-well-blue inline-flex h-7 w-7 shrink-0 sm:h-11 sm:w-11 items-center justify-center rounded-full">
+                  <History className="h-3.5 w-3.5 sm:h-[19px] sm:w-[19px]" strokeWidth={2} />
                 </span>
-                <ArrowRight className={`h-5 w-5 text-muted ${isAr ? 'rotate-180' : ''}`} />
+                <ArrowRight className={`h-4 w-4 text-muted sm:h-5 sm:w-5 ${isAr ? 'rotate-180' : ''}`} />
               </div>
-              <div className="mt-3">
-                <div className="text-[15px] font-extrabold leading-tight text-ink">
+              <div className="mt-1.5 sm:mt-3">
+                <div className="truncate text-[11px] font-extrabold leading-tight text-ink sm:whitespace-normal sm:text-[15px]">
                   {isAr ? 'السجل' : 'Historique'}
                 </div>
-                <div className="mt-0.5 text-xs font-medium text-muted">
+                <div className="mt-0.5 hidden text-xs font-medium text-muted sm:block">
                   {isAr ? 'تتبع كل التدخلات' : 'Journal terrain'}
                 </div>
               </div>
@@ -3309,7 +3315,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
         </button>
       )}
 
-      {/* Mobile Fixed 5-Tab Bottom Thumb-Zone Dock with Active Rounded Pill */}
+      {/* Mobile Fixed Bottom Thumb-Zone Dock with Active Rounded Pill */}
       <nav
         aria-label="Navigation scooter"
         className="no-print fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/96 backdrop-blur-md pb-[env(safe-area-inset-bottom)] lg:hidden"
