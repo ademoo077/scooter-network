@@ -571,7 +571,7 @@ export const CaRegistryView: React.FC<CaRegistryViewProps> = ({
             {
               id: 'untreated' as const,
               label: isAr ? 'غير معالج' : 'Non traités',
-              shortLabel: isAr ? 'غير معالج' : 'Non traités',
+              shortLabel: isAr ? 'غير معالج' : 'À traiter',
               count: summaryCounts.untreated,
               dotCls: 'bg-rose-500',
               activeCls: darkMode
