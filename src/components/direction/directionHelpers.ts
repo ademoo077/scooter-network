@@ -430,3 +430,62 @@ export function buildMonthlyBuckets(
     };
   });
 }
+
+export function buildDailyBuckets(
+  anomalies: AnomalyRecord[],
+  isAr: boolean,
+  maxDays = 14
+): MonthlyBucket[] {
+  const map = new Map<
+    string,
+    { reported: number; treated: number; untreated: number; captured: number }
+  >();
+
+  for (const a of anomalies) {
+    const iso =
+      parseFrDateToIso(a.reportedAt) ??
+      (a.createdAt ? parseFrDateToIso(a.createdAt.slice(0, 10)) : null);
+    if (!iso || iso.length < 10) continue;
+    const dayKey = iso.slice(0, 10);
+    let bucket = map.get(dayKey);
+    if (!bucket) {
+      bucket = { reported: 0, treated: 0, untreated: 0, captured: 0 };
+      map.set(dayKey, bucket);
+    }
+    bucket.reported += 1;
+    const state = getDirectionStatusBucket(a);
+    if (state === 'treated') bucket.treated += 1;
+    else if (state === 'captured') bucket.captured += 1;
+    else bucket.untreated += 1;
+  }
+
+  const locale = isAr ? 'ar-DZ' : 'fr-FR';
+  const shortFmt = getFormatter(locale, 'day-short', {
+    day: 'numeric',
+    month: 'short',
+  });
+  const fullFmt = getFormatter(locale, 'day-full', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+
+  const sortedKeys = Array.from(map.keys()).sort((a, b) => a.localeCompare(b));
+  const sliced = sortedKeys.slice(-maxDays);
+
+  return sliced.map((key) => {
+    const [y, m, d] = key.split('-').map(Number);
+    const dt = new Date(Date.UTC(y || 2026, (m || 1) - 1, d || 1));
+    const entry = map.get(key)!;
+    return {
+      key,
+      label: shortFmt.format(dt),
+      fullLabel: fullFmt.format(dt),
+      reported: entry.reported,
+      treated: entry.treated,
+      untreated: entry.untreated,
+      captured: entry.captured,
+      rate: entry.reported > 0 ? Math.round((entry.treated / entry.reported) * 100) : 0,
+    };
+  });
+}

@@ -20,6 +20,7 @@ import { useI18n } from '../../i18n';
 import { useTaxonomy } from '../../context/TaxonomyContext';
 import { parseFrDateToIso } from '../../utils/aggregateReport';
 import {
+  buildDailyBuckets,
   buildMonthlyBuckets,
   CONTENT_VISIBILITY_ITEM_STYLE,
   getCirconscriptionLabel,
@@ -169,11 +170,25 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
       });
     };
 
-    // Monthly smooth curve series (replaces weekly Sxx bar chart)
+    // Monthly smooth curve series (falls back to daily curve when only 1 month has data)
     const monthlySeries = useMemo(
       () => buildMonthlyBuckets(anomalies, isAr, 12),
       [anomalies, isAr]
     );
+    const isDailyCurveFallback = monthlySeries.length === 1;
+    const chartSeries = useMemo(
+      () =>
+        isDailyCurveFallback
+          ? buildDailyBuckets(anomalies, isAr, 14)
+          : monthlySeries,
+      [anomalies, isAr, isDailyCurveFallback, monthlySeries]
+    );
+    const peakBucket = useMemo(() => {
+      if (chartSeries.length === 0) return null;
+      return chartSeries.reduce((best, cur) =>
+        cur.reported > best.reported ? cur : best
+      );
+    }, [chartSeries]);
 
     const monthlyRateDelta = useMemo<number | null>(() => {
       if (monthlySeries.length < 2) return null;
@@ -259,6 +274,7 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
       const bestCa = rankedCas[0] ?? null;
       const laggingCa =
         rankedCas.length > 1 ? rankedCas[rankedCas.length - 1] : null;
+      const topCas = rankedCas.slice(0, 4);
 
       const epicBreakdownList: EpicBreakdownRow[] = Array.from(epicMap.entries())
         .map(([epic, vals]) => {
@@ -280,6 +296,7 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
         avgDelayLabel,
         bestCa,
         laggingCa,
+        topCas,
         epicBreakdownList,
       };
     }, [scopedAnomalies, isAr]);
@@ -784,8 +801,8 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
                   </div>
                 ) : null}
 
-                {/* Balanced 2-col split: Monthly smooth curves + Improved Critical alerts */}
-                <div className="grid items-stretch gap-4 lg:grid-cols-12">
+                {/* Balanced 2-col split: Smooth curves + Capped scrollable Critical alerts */}
+                <div className="grid items-start gap-4 lg:grid-cols-12">
                   <section className={`${cardClass} flex min-w-0 flex-col p-4 sm:p-5 lg:col-span-7 space-y-3.5`}>
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
@@ -795,7 +812,11 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
                               className={`h-4 w-4 ${isDark ? 'text-[#7aa7ff]' : 'text-[#0b3a8f]'}`}
                               aria-hidden="true"
                             />
-                            {t('directionWeeklyTrend')}
+                            {isDailyCurveFallback
+                              ? isAr
+                                ? 'التطور اليومي'
+                                : 'Tendance du mois'
+                              : t('directionWeeklyTrend')}
                           </h3>
                           {monthlyRateDelta !== null && monthlyRateDelta !== 0 ? (
                             <span
@@ -819,7 +840,11 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
                           ) : null}
                         </div>
                         <p className={`mt-0.5 text-xs ${subtleText}`}>
-                          {t('directionWeeklyTrendSub')}
+                          {isDailyCurveFallback
+                            ? isAr
+                              ? `تطور يومي للبلاغات والمعالجة · ${monthlySeries[0]?.fullLabel ?? ''}`
+                              : `Évolution quotidienne · ${monthlySeries[0]?.fullLabel ?? ''}`
+                            : t('directionWeeklyTrendSub')}
                         </p>
                       </div>
                       <div className={`flex items-center gap-3 text-[11px] font-medium ${mutedText}`}>
@@ -840,14 +865,14 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
                       </div>
                     </div>
 
-                    {monthlySeries.length === 0 ? (
+                    {chartSeries.length === 0 ? (
                       <p className={`py-8 text-center text-sm ${subtleText}`}>
                         {t('directionEmptyTitle')}
                       </p>
                     ) : (
-                      <div className="mt-auto">
+                      <>
                         <DirectionMonthlyCurveChart
-                          buckets={monthlySeries}
+                          buckets={chartSeries}
                           isDark={isDark}
                           isAr={isAr}
                           reportedLabel={t('directionKpiReported')}
@@ -855,7 +880,38 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
                           untreatedLabel={t('directionKpiUntreated')}
                           capturedLabel={t('directionKpiCaptured')}
                         />
-                      </div>
+                        <div className={`grid grid-cols-3 gap-3 border-t pt-3 text-xs ${dividerClass}`}>
+                          <div>
+                            <p className={`text-[11px] ${subtleText}`}>
+                              {isAr ? 'أعلى حجم' : 'Pic enregistré'}
+                            </p>
+                            <p className={`font-bold tabular-nums ${primaryText}`}>
+                              {peakBucket ? `${peakBucket.reported}` : '—'}
+                              {peakBucket ? (
+                                <span className={`ms-1.5 font-normal ${subtleText}`}>
+                                  {peakBucket.label}
+                                </span>
+                              ) : null}
+                            </p>
+                          </div>
+                          <div>
+                            <p className={`text-[11px] ${subtleText}`}>
+                              {isAr ? 'تنبيهات حرجة' : 'Alertes critiques'}
+                            </p>
+                            <p className={`font-bold tabular-nums ${criticalOpenAlerts.length > 0 ? (isDark ? 'text-rose-400' : 'text-red-700') : primaryText}`}>
+                              {criticalOpenAlerts.length}
+                            </p>
+                          </div>
+                          <div>
+                            <p className={`text-[11px] ${subtleText}`}>
+                              {isAr ? 'نسبة المعالجة' : 'Taux sur période'}
+                            </p>
+                            <p className={`font-bold tabular-nums ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                              {Math.round(counts.rate)}%
+                            </p>
+                          </div>
+                        </div>
+                      </>
                     )}
                   </section>
 
@@ -873,6 +929,11 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
                           aria-hidden="true"
                         />
                         {t('directionCriticalAlerts')}
+                        {criticalOpenAlerts.length > 0 ? (
+                          <span className={`text-xs font-semibold tabular-nums ${subtleText}`}>
+                            · {criticalOpenAlerts.length}
+                          </span>
+                        ) : null}
                       </h3>
                       <button
                         type="button"
@@ -892,7 +953,7 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
                         {t('directionCriticalEmpty')}
                       </div>
                     ) : (
-                      <ul className={`divide-y ${dividerClass}`}>
+                      <ul className={`max-h-[356px] overflow-y-auto divide-y pe-1 ${dividerClass}`}>
                         {criticalOpenAlerts.map((item) => (
                           <li
                             key={item.id}
@@ -926,14 +987,14 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
                 </div>
 
                 {/* Executive Insights Row: Key Metrics + Color-Coded EPIC Breakdown (Green Treated / Red Untreated + %) */}
-                <div className="grid items-stretch gap-4 lg:grid-cols-12">
-                  <section className={`${cardClass} flex flex-col justify-between gap-5 p-4 sm:p-5 lg:col-span-5`}>
-                    <div className="space-y-2">
+                <div className="grid items-start gap-4 lg:grid-cols-12">
+                  <section className={`${cardClass} space-y-4 p-4 sm:p-5 lg:col-span-5`}>
+                    <div className="space-y-2.5">
                       <h3 className={`text-sm font-semibold ${primaryText}`}>
                         {isAr ? 'مؤشرات الأداء' : 'Indicateurs clés'}
                       </h3>
-                      <div className="grid grid-cols-2 gap-4 pt-1">
-                        <div className="space-y-1">
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="space-y-0.5">
                           <p className={`text-xs font-medium ${subtleText}`}>
                             {isAr ? 'متوسط مدة المعالجة' : 'Délai moyen'}
                           </p>
@@ -944,7 +1005,7 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
                             {isAr ? 'على الملفات المعالجة' : 'Sur dossiers clôturés'}
                           </p>
                         </div>
-                        <div className="space-y-1">
+                        <div className="space-y-0.5">
                           <p className={`text-xs font-medium ${subtleText}`}>
                             {isAr ? 'بانتظار المصادقة' : 'À valider'}
                           </p>
@@ -957,6 +1018,69 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
                         </div>
                       </div>
                     </div>
+
+                    {executiveMetrics.topCas.length > 0 ? (
+                      <div className={`space-y-2.5 border-t pt-4 ${dividerClass}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className={`text-xs font-semibold ${mutedText}`}>
+                            {isAr ? 'ترتيب المقاطعات الإدارية' : 'Circonscriptions actives'}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => onNavigateTab('territory')}
+                            className={`text-[11px] font-semibold cursor-pointer ${
+                              isDark ? 'text-[#7aa7ff] hover:text-white' : 'text-[#0b3a8f] hover:text-slate-950'
+                            }`}
+                          >
+                            {t('directionViewAll')}
+                          </button>
+                        </div>
+                        <div className="space-y-2.5">
+                          {executiveMetrics.topCas.map((ca) => {
+                            const barCls =
+                              ca.rate >= 70
+                                ? 'bg-emerald-500'
+                                : ca.rate >= 40
+                                  ? 'bg-amber-400'
+                                  : 'bg-rose-500';
+                            const textCls =
+                              ca.rate >= 70
+                                ? isDark
+                                  ? 'text-emerald-400'
+                                  : 'text-emerald-700'
+                                : ca.rate >= 40
+                                  ? isDark
+                                    ? 'text-amber-300'
+                                    : 'text-amber-700'
+                                  : isDark
+                                    ? 'text-rose-400'
+                                    : 'text-red-700';
+                            return (
+                              <div key={ca.label} className="space-y-1">
+                                <div className="flex items-center justify-between gap-2 text-xs">
+                                  <span className={`truncate font-medium ${primaryText}`}>
+                                    {ca.label}
+                                  </span>
+                                  <span className={`shrink-0 font-semibold tabular-nums ${textCls}`}>
+                                    {ca.rate}% · {ca.treated}/{ca.reported}
+                                  </span>
+                                </div>
+                                <div
+                                  className={`h-1.5 w-full overflow-hidden rounded-full ${
+                                    isDark ? 'bg-white/10' : 'bg-slate-200/80'
+                                  }`}
+                                >
+                                  <div
+                                    style={{ width: `${ca.rate}%` }}
+                                    className={`h-full rounded-full transition-[width] duration-300 ${barCls}`}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : null}
 
                     {(executiveMetrics.bestCa || executiveMetrics.laggingCa) ? (
                       <div className={`grid grid-cols-2 gap-4 border-t pt-4 ${dividerClass}`}>
