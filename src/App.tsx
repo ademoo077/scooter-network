@@ -1805,7 +1805,9 @@ export default function App() {
               ? t('tabMyDone')
               : fieldTab === 'map'
                 ? t('tabMap')
-                : t('tabProfile');
+                : fieldTab === 'pages'
+                  ? t('tabPages')
+                  : t('tabProfile');
 
     return (
       <div className="scooter-shell min-h-dvh w-full min-w-0 overflow-x-clip bg-canvas text-ink transition-colors duration-200 motion-reduce:transition-none">
