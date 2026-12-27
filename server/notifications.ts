@@ -55,6 +55,7 @@ export async function resolveScopedRecipients(
     communes?: { circonscriptionId: string; commune: string }[] | null;
     sectionId?: number | null;
     includeAdmins?: boolean;
+    includeResponsableGeneral?: boolean;
     includeChefs?: boolean;
     includeScooters?: boolean;
     includeResponsableCa?: boolean;
@@ -88,6 +89,14 @@ export async function resolveScopedRecipients(
   if (options.includeAdmins) {
     for (const u of allActiveUsers) {
       if (u.role === 'admin') {
+        recipientIds.add(u.id);
+      }
+    }
+  }
+
+  if (options.includeResponsableGeneral) {
+    for (const u of allActiveUsers) {
+      if (u.role === 'responsable_general') {
         recipientIds.add(u.id);
       }
     }

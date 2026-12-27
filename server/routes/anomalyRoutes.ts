@@ -1137,6 +1137,7 @@ export function createAnomalyRouter(
         circonscription: d.circonscription,
         commune: d.commune,
         includeAdmins: d.priority === 'critique' || d.priority === 'haute' || user.role !== 'admin',
+        includeResponsableGeneral: true,
         includeChefs: true,
         includeScooters:
           user.role !== 'scooter' &&
@@ -1161,11 +1162,11 @@ export function createAnomalyRouter(
             : d.priority === 'critique'
               ? `Urgence critique · ${d.commune}`
               : `Nouveau signalement · ${d.commune}`,
-        body: `${reference} — ${d.location} (${d.epic})`,
+        body: `${d.epic} — ${d.location}`,
         severity:
           d.priority === 'critique'
             ? 'urgent'
-            : d.priority === 'haute'
+            : reportNature === 'interception' || d.priority === 'haute'
               ? 'warning'
               : 'info',
         entityType: 'anomaly',
@@ -1677,6 +1678,7 @@ export function createAnomalyRouter(
           circonscription: row.circonscription,
           commune: row.commune,
           includeAdmins: true,
+          includeResponsableGeneral: true,
           includeChefs: true,
           includeResponsableCa: statusCaVisible,
           excludeUserId: user.id,
@@ -1688,7 +1690,7 @@ export function createAnomalyRouter(
             validationStatus === 'en_attente'
               ? `Validation requise · ${row.commune}`
               : `Signalement clôturé · ${row.commune}`,
-          body: `${row.reference} traité par ${user.fullName}.`,
+          body: `${row.epic} — traité par ${user.fullName}.`,
           severity: validationStatus === 'en_attente' ? 'warning' : 'success',
           entityType: 'anomaly',
           entityId: row.id,
@@ -1902,6 +1904,7 @@ export function createAnomalyRouter(
           row.priority === 'critique' ||
           row.priority === 'haute' ||
           req.authUser!.role !== 'admin',
+        includeResponsableGeneral: true,
         includeChefs: true,
         includeResponsableCa: true,
         excludeUserId: req.authUser!.id,
@@ -1910,13 +1913,8 @@ export function createAnomalyRouter(
         userIds: qualifyRecipients,
         kind: 'interception_qualified',
         title: `Interception captée · ${row.commune}`,
-        body: `${row.reference} qualifiée sur le terrain par ${req.authUser!.fullName}.`,
-        severity:
-          row.priority === 'critique'
-            ? 'urgent'
-            : row.priority === 'haute'
-              ? 'warning'
-              : 'info',
+        body: `${row.epic} — qualifiée sur le terrain par ${req.authUser!.fullName}.`,
+        severity: row.priority === 'critique' ? 'urgent' : 'warning',
         entityType: 'anomaly',
         entityId: row.id,
         linkTab: 'registry',
@@ -2491,6 +2489,7 @@ export function createAnomalyRouter(
         circonscription: row.circonscription,
         commune: row.commune,
         includeAdmins: true,
+        includeResponsableGeneral: true,
         includeChefs: true,
         includeScooters: true,
         userIds: row.assigned_to ? [row.assigned_to] : [],
@@ -2500,7 +2499,7 @@ export function createAnomalyRouter(
         userIds: recipients,
         kind: 'anomaly_treated',
         title: `Signalement traité par CA · ${row.commune}`,
-        body: `${row.reference} clôturé avec photo APRÈS par ${user.fullName}.`,
+        body: `${row.epic} — clôturé avec photo APRÈS par ${user.fullName}.`,
         severity: 'success',
         entityType: 'anomaly',
         entityId: row.id,

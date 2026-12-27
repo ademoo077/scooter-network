@@ -19,6 +19,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import type {
+  AnomalyRecord,
   ScooterGpsTrackResponse,
   ScooterTelemetrySnapshot,
   ScooterTelemetryUnit,
@@ -28,12 +29,17 @@ import { api, type ScooterLeaderboardItem } from '../../utils/api';
 import { useI18n } from '../../i18n';
 import { OsMap, type OsMapHandle, type OsMapMarker, type OsmTileLayer } from '../OsMap';
 import { ScooterLogo } from '../ScooterLogo';
-import { CONTENT_VISIBILITY_ITEM_STYLE, formatShortTime } from './directionHelpers';
+import {
+  CONTENT_VISIBILITY_ITEM_STYLE,
+  formatShortTime,
+  getDirectionStatusBucket,
+} from './directionHelpers';
 
 interface DirectionScootersScreenProps {
   isDark: boolean;
   telemetry: ScooterTelemetrySnapshot | null;
   leaderboard: ScooterLeaderboardItem[];
+  anomalies?: AnomalyRecord[];
   loading: boolean;
   error: string | null;
   onRetry: () => void;
@@ -61,6 +67,7 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> =
     isDark,
     telemetry,
     leaderboard,
+    anomalies,
     loading,
     error,
     onRetry,
@@ -133,6 +140,68 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> =
     if (selectedUserId === null) return null;
     return units.find((u) => u.userId === selectedUserId) ?? null;
   }, [units, selectedUserId]);
+
+  const missionCountsByUserId = useMemo(() => {
+    const map = new Map<
+      number,
+      { treated: number; untreated: number; captured: number; reported: number }
+    >();
+    if (!anomalies) return map;
+
+    const addForUser = (userId: number, item: AnomalyRecord) => {
+      let entry = map.get(userId);
+      if (!entry) {
+        entry = { treated: 0, untreated: 0, captured: 0, reported: 0 };
+        map.set(userId, entry);
+      }
+      entry.reported += 1;
+      const bucket = getDirectionStatusBucket(item);
+      if (bucket === 'treated') entry.treated += 1;
+      else if (bucket === 'captured') entry.captured += 1;
+      else entry.untreated += 1;
+    };
+
+    for (const item of anomalies) {
+      const assignedId = item.assignedTo ?? null;
+      const treatedId = item.treatedBy ?? null;
+      if (assignedId !== null) {
+        addForUser(assignedId, item);
+      }
+      if (treatedId !== null && treatedId !== assignedId) {
+        addForUser(treatedId, item);
+      }
+    }
+    return map;
+  }, [anomalies]);
+
+  const getMissionCounts = useCallback(
+    (userId: number) => {
+      if (anomalies) {
+        return (
+          missionCountsByUserId.get(userId) ?? {
+            treated: 0,
+            untreated: 0,
+            captured: 0,
+            reported: 0,
+          }
+        );
+      }
+      const lb = leaderboardByUserId.get(userId);
+      if (!lb) return null;
+      return {
+        treated: lb.treatedCount,
+        untreated: lb.openCount,
+        captured: 0,
+        reported: lb.assignedCount,
+      };
+    },
+    [anomalies, missionCountsByUserId, leaderboardByUserId]
+  );
+
+  const selectedMissionCounts = useMemo(() => {
+    if (selectedUserId === null) return null;
+    return getMissionCounts(selectedUserId);
+  }, [getMissionCounts, selectedUserId]);
 
   const selectedStats = useMemo(() => {
     if (selectedUserId === null) return null;
@@ -618,43 +687,43 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> =
               )}
             </div>
 
-            {/* Missions treated (from real statsSummary.scooterLeaderboard) */}
+            {/* Missions (aligned with Direction status buckets: Traité, Non traité, Capté, Signalé) */}
             <div className="px-4 py-3.5 space-y-2.5">
               <span className={`text-xs font-semibold ${primaryText}`}>
                 {t('directionScootersMissions')}
               </span>
-              {selectedStats ? (
+              {selectedMissionCounts ? (
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                   <div>
-                    <div className={`text-[11px] ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
+                    <div className={`text-[11px] font-medium whitespace-nowrap ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
                       {t('directionScootersTreated')}
                     </div>
                     <div className={`text-lg font-bold tabular-nums ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
-                      {selectedStats.treatedCount}
+                      {selectedMissionCounts.treated}
                     </div>
                   </div>
                   <div>
-                    <div className={`text-[11px] ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
-                      {t('directionScootersInProgress')}
+                    <div className={`text-[11px] font-medium whitespace-nowrap ${selectedMissionCounts.untreated > 0 ? (isDark ? 'text-rose-300' : 'text-red-700') : subtleText}`}>
+                      {t('directionScootersUntreated')}
                     </div>
-                    <div className={`text-lg font-bold tabular-nums ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
-                      {selectedStats.inProgressCount}
+                    <div className={`text-lg font-bold tabular-nums ${selectedMissionCounts.untreated > 0 ? (isDark ? 'text-rose-300' : 'text-red-700') : primaryText}`}>
+                      {selectedMissionCounts.untreated}
                     </div>
                   </div>
                   <div>
-                    <div className={`text-[11px] ${subtleText}`}>
-                      {t('directionScootersOpen')}
+                    <div className={`text-[11px] font-medium whitespace-nowrap ${selectedMissionCounts.captured > 0 ? (isDark ? 'text-amber-300' : 'text-amber-700') : subtleText}`}>
+                      {t('directionScootersCaptured')}
+                    </div>
+                    <div className={`text-lg font-bold tabular-nums ${selectedMissionCounts.captured > 0 ? (isDark ? 'text-amber-300' : 'text-amber-700') : primaryText}`}>
+                      {selectedMissionCounts.captured}
+                    </div>
+                  </div>
+                  <div>
+                    <div className={`text-[11px] font-medium whitespace-nowrap ${subtleText}`}>
+                      {t('directionScootersReported')}
                     </div>
                     <div className={`text-lg font-bold tabular-nums ${primaryText}`}>
-                      {selectedStats.openCount}
-                    </div>
-                  </div>
-                  <div>
-                    <div className={`text-[11px] ${selectedStats.overdueCount > 0 ? (isDark ? 'text-red-300' : 'text-red-700') : subtleText}`}>
-                      {t('directionScootersOverdue')}
-                    </div>
-                    <div className={`text-lg font-bold tabular-nums ${selectedStats.overdueCount > 0 ? (isDark ? 'text-red-300' : 'text-red-700') : primaryText}`}>
-                      {selectedStats.overdueCount}
+                      {selectedMissionCounts.reported}
                     </div>
                   </div>
                 </div>
@@ -722,7 +791,7 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> =
             <ul className={`divide-y ${dividerClass}`}>
               {filteredUnits.map((unit) => {
                 const status = getStatusMeta(unit.connectionState);
-                const lb = leaderboardByUserId.get(unit.userId);
+                const missionCounts = getMissionCounts(unit.userId);
                 return (
                   <li key={unit.userId} style={CONTENT_VISIBILITY_ITEM_STYLE}>
                     <button
@@ -758,11 +827,11 @@ export const DirectionScootersScreen: React.FC<DirectionScootersScreenProps> =
                           </span>
                           <span>·</span>
                           <span>{formatTime(unit.gpsUpdatedAt || unit.lastSeenAt)}</span>
-                          {lb ? (
+                          {missionCounts ? (
                             <>
                               <span>·</span>
                               <span className={`font-semibold ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
-                                {lb.treatedCount} {t('directionScootersTreated').toLowerCase()}
+                                {missionCounts.treated} {t('directionScootersTreated').toLowerCase()}
                               </span>
                             </>
                           ) : null}

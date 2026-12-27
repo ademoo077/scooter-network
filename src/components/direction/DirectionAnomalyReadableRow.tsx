@@ -10,9 +10,10 @@ import type {
   AnomalyRecord,
   AnomalyTypeMeta,
 } from '../../types/anomaly';
+import { AuthImg } from '../ui';
 import {
   buildAnomalyReadModel,
-  countAnomalyPhotos,
+  getAnomalyBeforeAfterPhotos,
   getDirectionStatusBucket,
   getEpicColorClasses,
 } from './directionHelpers';
@@ -41,7 +42,8 @@ interface DirectionAnomalyReadableRowProps {
  * Shared readable anomaly row for Direction views (Overview critical alerts,
  * Daily feed, Territory communes). Intentionally omits raw technical IDs
  * (ANM-...) and highlights: Domain, bold Sub-type, color-coded EPIC,
- * GPS coordinates below, and safe clickable links to the anomaly & source.
+ * optional Avant/Après thumbnails (only when images exist), GPS below,
+ * and safe clickable links to the anomaly & source.
  */
 export const DirectionAnomalyReadableRow: React.FC<DirectionAnomalyReadableRowProps> =
   React.memo(function DirectionAnomalyReadableRow({
@@ -66,7 +68,8 @@ export const DirectionAnomalyReadableRow: React.FC<DirectionAnomalyReadableRowPr
     const readModel = buildAnomalyReadModel(item, domains, anomalyTypes, isAr);
     const epicColor = getEpicColorClasses(readModel.epicLabel, isDark);
     const bucket = getDirectionStatusBucket(item);
-    const photoCount = countAnomalyPhotos(item);
+    const { beforeUrl, afterUrl, totalCount: photoCount } = getAnomalyBeforeAfterPhotos(item);
+    const hasPhotos = Boolean(beforeUrl || afterUrl);
 
     const statusMeta = forceCriticalBadge
       ? {
@@ -92,13 +95,22 @@ export const DirectionAnomalyReadableRow: React.FC<DirectionAnomalyReadableRowPr
     const mutedText = isDark ? 'text-slate-300' : 'text-slate-600';
     const subtleText = isDark ? 'text-slate-400' : 'text-slate-500';
     const linkText = isDark ? 'text-[#7aa7ff] hover:text-white' : 'text-[#0b3a8f] hover:text-slate-950';
+    const thumbFrame = isDark
+      ? 'border-white/10 bg-[#050e1c]'
+      : 'border-slate-200 bg-slate-100';
 
     const showSeparateDomain =
       Boolean(readModel.domainLabel) &&
       readModel.domainLabel.toLowerCase() !== readModel.subTypeLabel.toLowerCase();
 
     const descriptionText = (item.location || '').trim();
-    const hasMetaLine = Boolean(showCommune && item.commune) || (showDate && readModel.dateLabel !== '—') || photoCount > 0;
+    const hasMetaLine =
+      Boolean(showCommune && item.commune) ||
+      (showDate && readModel.dateLabel !== '—') ||
+      photoCount > 0;
+
+    const beforeLabel = isAr ? 'قبل' : 'Avant';
+    const afterLabel = isAr ? 'بعد' : 'Après';
 
     return (
       <div
@@ -106,66 +118,85 @@ export const DirectionAnomalyReadableRow: React.FC<DirectionAnomalyReadableRowPr
           isDark ? 'hover:bg-white/[0.04]' : 'hover:bg-slate-50/95'
         }`}
       >
-        <div className="flex items-start justify-between gap-3">
-          {/* Primary readable content (opens detail modal) */}
+        {/* Top line: Colored EPIC badge (start) + Status & chevron (end) */}
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              dir="ltr"
+              className={`inline-flex shrink-0 items-center rounded-md border px-2 py-0.5 text-[10px] font-bold tracking-wide whitespace-nowrap ${epicColor.badge}`}
+            >
+              {readModel.epicLabel}
+            </span>
+            {showCommune && item.commune ? (
+              <span
+                dir="auto"
+                className={`truncate text-[11.5px] font-semibold ${
+                  isDark ? 'text-slate-200' : 'text-slate-800'
+                }`}
+              >
+                {item.commune}
+              </span>
+            ) : null}
+          </div>
+
           <button
             type="button"
             onClick={() => onSelect?.(item)}
-            className="min-w-0 flex-1 space-y-1.5 text-start cursor-pointer"
+            className="flex shrink-0 items-center gap-1 cursor-pointer"
+            aria-label={openLinkLabel}
           >
-            {/* Line 1: Domain · Bold Sub-type · Colored EPIC */}
-            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+            <span className={`whitespace-nowrap text-[11px] font-bold ${statusMeta.cls}`}>
+              {statusMeta.label}
+            </span>
+            <ChevronRight
+              className={`h-4 w-4 shrink-0 ${subtleText} ${
+                dir === 'rtl' ? 'rotate-180' : ''
+              }`}
+              aria-hidden="true"
+            />
+          </button>
+        </div>
+
+        {/* Main readable content + optional Avant/Après thumbnails (only if images exist) */}
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between">
+          <button
+            type="button"
+            onClick={() => onSelect?.(item)}
+            className="min-w-0 flex-1 space-y-1 text-start cursor-pointer"
+          >
+            {/* Domain · Bold Sub-type (isolated bidi spans inside text-start block) */}
+            <p className="text-start leading-snug">
               {showSeparateDomain ? (
                 <>
-                  <span dir="auto" className={`inline-block text-xs font-medium ${mutedText}`}>
+                  <span dir="auto" className={`text-xs font-medium ${mutedText}`}>
                     {readModel.domainLabel}
                   </span>
-                  <span aria-hidden="true" className={`text-xs ${subtleText}`}>
+                  <span aria-hidden="true" className={`mx-1.5 text-xs ${subtleText}`}>
                     ·
                   </span>
                 </>
               ) : null}
-              <span
-                dir="auto"
-                className={`inline-block text-[13.5px] font-bold leading-snug ${primaryText}`}
-              >
-                {readModel.subTypeLabel || (descriptionText || noLocationLabel)}
+              <span dir="auto" className={`text-[13.5px] font-bold ${primaryText}`}>
+                {readModel.subTypeLabel || descriptionText || noLocationLabel}
               </span>
-              <span
-                dir="ltr"
-                className={`ms-1 inline-flex shrink-0 items-center rounded-md border px-1.5 py-0.5 text-[10px] font-bold tracking-wide whitespace-nowrap ${epicColor.badge}`}
-              >
-                {readModel.epicLabel}
-              </span>
-            </div>
-
-            {/* Line 2: Isolated description / location text (prevents Arabic/French bidi scramble) */}
-            <p
-              dir="auto"
-              className={`line-clamp-2 text-xs leading-relaxed ${mutedText}`}
-            >
-              {descriptionText || noLocationLabel}
             </p>
 
-            {/* Line 3: Bidi-safe metadata row (Commune · Date · Photos) */}
+            {/* Description / location: aligned with UI direction, inner span preserves natural RTL/LTR words */}
+            <p className={`line-clamp-2 text-start text-xs leading-relaxed ${mutedText}`}>
+              <span dir="auto">{descriptionText || noLocationLabel}</span>
+            </p>
+
+            {/* Metadata row: Date · Photo count */}
             {hasMetaLine ? (
-              <div className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] ${subtleText}`}>
-                {showCommune && item.commune ? (
-                  <span dir="auto" className={`font-semibold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
-                    {item.commune}
-                  </span>
-                ) : null}
-                {showCommune && item.commune && showDate && readModel.dateLabel !== '—' ? (
-                  <span aria-hidden="true">·</span>
-                ) : null}
+              <div className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 pt-0.5 text-[11px] ${subtleText}`}>
                 {showDate && readModel.dateLabel !== '—' ? (
-                  <span dir="auto" className="tabular-nums whitespace-nowrap">
+                  <span className="tabular-nums whitespace-nowrap">
                     {readModel.dateLabel}
                   </span>
                 ) : null}
                 {photoCount > 0 ? (
                   <>
-                    {(Boolean(showCommune && item.commune) || (showDate && readModel.dateLabel !== '—')) ? (
+                    {showDate && readModel.dateLabel !== '—' ? (
                       <span aria-hidden="true">·</span>
                     ) : null}
                     <span
@@ -181,26 +212,62 @@ export const DirectionAnomalyReadableRow: React.FC<DirectionAnomalyReadableRowPr
             ) : null}
           </button>
 
-          {/* Right status & chevron */}
-          <button
-            type="button"
-            onClick={() => onSelect?.(item)}
-            className="flex shrink-0 items-center gap-1 self-start pt-0.5 cursor-pointer"
-            aria-label={openLinkLabel}
-          >
-            <span className={`whitespace-nowrap text-[11px] font-bold ${statusMeta.cls}`}>
-              {statusMeta.label}
-            </span>
-            <ChevronRight
-              className={`h-4 w-4 shrink-0 ${subtleText} ${
-                dir === 'rtl' ? 'rotate-180' : ''
-              }`}
-              aria-hidden="true"
-            />
-          </button>
+          {hasPhotos ? (
+            <button
+              type="button"
+              onClick={() => onSelect?.(item)}
+              className="flex shrink-0 items-center gap-1.5 self-start cursor-pointer"
+              aria-label={
+                beforeUrl && afterUrl
+                  ? isAr
+                    ? 'عرض صور قبل وبعد'
+                    : 'Voir les photos avant et après'
+                  : beforeUrl
+                    ? isAr
+                      ? 'عرض صورة قبل'
+                      : 'Voir la photo avant'
+                    : isAr
+                      ? 'عرض صورة بعد'
+                      : 'Voir la photo après'
+              }
+            >
+              {beforeUrl ? (
+                <div
+                  className={`relative overflow-hidden rounded-lg border ${thumbFrame} ${
+                    afterUrl ? 'h-14 w-[70px] sm:h-[60px] sm:w-[76px]' : 'h-14 w-[96px] sm:h-[60px] sm:w-[104px]'
+                  }`}
+                >
+                  <AuthImg
+                    src={beforeUrl}
+                    alt={beforeLabel}
+                    className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                  />
+                  <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-slate-950/75 px-1 py-0.5 text-center text-[9px] font-bold uppercase tracking-wider text-white">
+                    {beforeLabel}
+                  </span>
+                </div>
+              ) : null}
+              {afterUrl ? (
+                <div
+                  className={`relative overflow-hidden rounded-lg border ${thumbFrame} ${
+                    beforeUrl ? 'h-14 w-[70px] sm:h-[60px] sm:w-[76px]' : 'h-14 w-[96px] sm:h-[60px] sm:w-[104px]'
+                  }`}
+                >
+                  <AuthImg
+                    src={afterUrl}
+                    alt={afterLabel}
+                    className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                  />
+                  <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-emerald-700/90 px-1 py-0.5 text-center text-[9px] font-bold uppercase tracking-wider text-white">
+                    {afterLabel}
+                  </span>
+                </div>
+              ) : null}
+            </button>
+          ) : null}
         </div>
 
-        {/* Line 4: Clean footer with GPS coordinates + anomaly/source links */}
+        {/* Clean footer with GPS coordinates + anomaly/source links */}
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
           {readModel.gpsLabel && readModel.mapsUrl ? (
             <a
