@@ -51,6 +51,12 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+// Keeps the current reference when the server returns identical data, so a
+// session check does not re-trigger every effect that depends on it.
+function keepIfEqual<T>(next: T): (prev: T) => T {
+  return (prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next);
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
@@ -76,10 +82,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     async (): Promise<{ ok: boolean; error?: unknown }> => {
       try {
         const data = await api.me();
-        setUser(data.user);
-        setScope(data.scope);
-        setSettings(data.settings);
-        setCaPermissions(data.caPermissions ?? null);
+        setUser(keepIfEqual<UserRecord | null>(data.user));
+        setScope(keepIfEqual<EffectiveScopePayload | null>(data.scope));
+        setSettings(keepIfEqual<AppSettings | null>(data.settings));
+        setCaPermissions(keepIfEqual<CaPermissions | null>(data.caPermissions ?? null));
         setNeedsSetup(false);
         saveOfflineAuthSnapshot({
           user: data.user,
@@ -107,10 +113,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         if (isOfflineNetworkError(err)) {
           const cached = loadOfflineAuthSnapshot();
           if (cached) {
-            setUser(cached.user);
-            setScope(cached.scope);
-            setSettings(cached.settings);
-            setCaPermissions(cached.caPermissions ?? null);
+            setUser(keepIfEqual<UserRecord | null>(cached.user));
+            setScope(keepIfEqual<EffectiveScopePayload | null>(cached.scope));
+            setSettings(keepIfEqual<AppSettings | null>(cached.settings));
+            setCaPermissions(keepIfEqual<CaPermissions | null>(cached.caPermissions ?? null));
             setNeedsSetup(false);
             return { ok: true };
           }
@@ -181,12 +187,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       settings?: AppSettings | null;
       caPermissions?: CaPermissions | null;
     }) => {
-      setUser(payload.user);
-      setScope(payload.scope);
+      setUser(keepIfEqual<UserRecord | null>(payload.user));
+      setScope(keepIfEqual<EffectiveScopePayload | null>(payload.scope));
       const nextSettings = payload.settings ?? null;
       const nextCaPerms = payload.caPermissions ?? null;
-      setSettings(nextSettings);
-      setCaPermissions(nextCaPerms);
+      setSettings(keepIfEqual<AppSettings | null>(nextSettings));
+      setCaPermissions(keepIfEqual<CaPermissions | null>(nextCaPerms));
       if (
         nextSettings ||
         payload.user.role === 'responsable_general' ||

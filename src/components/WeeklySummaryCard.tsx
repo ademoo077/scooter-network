@@ -113,6 +113,10 @@ export const WeeklySummaryCard: React.FC<WeeklySummaryCardProps> = ({
       persistentHotspots: hotspots,
     };
   }, [metrics, anomaliesInPeriod]);
+  // The summary is keyed on cacheKey; a payload that is only a new reference of
+  // the same period must not abort and resend the request.
+  const payloadRef = useRef(payload);
+  payloadRef.current = payload;
 
   useEffect(() => {
     if (readOnly) {
@@ -147,7 +151,7 @@ export const WeeklySummaryCard: React.FC<WeeklySummaryCardProps> = ({
         'Content-Type': 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(payloadRef.current),
       signal: controller.signal,
     })
       .then(async (res) => {
@@ -176,7 +180,7 @@ export const WeeklySummaryCard: React.FC<WeeklySummaryCardProps> = ({
       });
 
     return () => controller.abort();
-  }, [cacheKey, payload, metrics.total, refreshToken, readOnly]);
+  }, [cacheKey, metrics.total, refreshToken, readOnly]);
 
   const handleRegenerate = () => {
     if (readOnly) return;
