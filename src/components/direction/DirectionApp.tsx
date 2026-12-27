@@ -15,16 +15,19 @@ import {
 import type {
   AnomalyRecord,
   FleetBroadcastReceiptSummary,
+  NotificationRecord,
   ScooterTelemetrySnapshot,
 } from '../../types/anomaly';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../i18n';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
+import { useRealtimeNotifications } from '../../hooks/useRealtimeNotifications';
 import { api, type ScooterLeaderboardItem } from '../../utils/api';
 import {
   loadDirectionCache,
   saveDirectionCache,
 } from '../../utils/offlineCache';
+import { NotificationCenter } from '../NotificationCenter';
 import { WilayaLogo } from '../WilayaLogo';
 import {
   EMPTY_DATE_FILTER,
@@ -367,6 +370,47 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
     setSelectedAnomaly(null);
   }, []);
 
+  const anomaliesRef = useRef<AnomalyRecord[]>(anomalies);
+  anomaliesRef.current = anomalies;
+
+  const handleNotificationNavigate = useCallback(
+    (notif: NotificationRecord) => {
+      if (notif.entityType === 'anomaly' && notif.entityId) {
+        const local = anomaliesRef.current.find((a) => a.id === notif.entityId);
+        if (local) {
+          setSelectedAnomaly(local);
+          return;
+        }
+        void api
+          .listAnomalies()
+          .then((res) => {
+            if (!mountedRef.current) return;
+            setAnomalies(res.anomalies);
+            const found = res.anomalies.find((a) => a.id === notif.entityId);
+            if (found) setSelectedAnomaly(found);
+          })
+          .catch(() => {
+            setActiveTab('overview');
+          });
+        return;
+      }
+      if (notif.linkTab === 'broadcast' || notif.entityType === 'broadcast') {
+        setActiveTab('broadcast');
+        return;
+      }
+      setActiveTab('overview');
+    },
+    []
+  );
+
+  const realtimeNotifications = useRealtimeNotifications({
+    enabled: Boolean(user),
+    userRole: user?.role ?? null,
+    hasExternalWsListener: true,
+    onAnomalyChanged: handleRefreshSilent,
+    onNavigateNotification: handleNotificationNavigate,
+  });
+
   // Idle prefetch of Territory & Fleet chunks after first paint for snappy navigation
   useEffect(() => {
     const win = window as Window & {
@@ -442,6 +486,14 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
                 receiptSummary: msg.payload.receiptSummary as FleetBroadcastReceiptSummary,
                 seq: Date.now(),
               });
+            } else if (msg.type === 'notification:new' && msg.payload) {
+              window.dispatchEvent(
+                new CustomEvent('wilaya:notification-new', { detail: msg.payload })
+              );
+            } else if (msg.type === 'notifications:sync' && msg.payload) {
+              window.dispatchEvent(
+                new CustomEvent('wilaya:notification-sync', { detail: msg.payload })
+              );
             } else if (
               msg.type === 'telemetry:update' ||
               msg.type === 'anomaly:changed'
@@ -636,6 +688,24 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
               <span className="whitespace-nowrap">{timestampLabel}</span>
             </span>
 
+            <NotificationCenter
+              compact
+              notifications={realtimeNotifications.notifications}
+              unreadCount={realtimeNotifications.unreadCount}
+              toasts={realtimeNotifications.toasts}
+              pushPermission={realtimeNotifications.pushPermission}
+              soundEnabled={realtimeNotifications.soundEnabled}
+              onToggleSound={realtimeNotifications.toggleSound}
+              onRequestPushPermission={realtimeNotifications.requestPushPermission}
+              onMarkAsRead={realtimeNotifications.markAsRead}
+              onMarkAsUnread={realtimeNotifications.markAsUnread}
+              onMarkAllAsRead={realtimeNotifications.markAllAsRead}
+              onDeleteNotification={realtimeNotifications.deleteNotification}
+              onClearRead={realtimeNotifications.clearReadNotifications}
+              onDismissToast={realtimeNotifications.dismissToast}
+              onNavigate={handleNotificationNavigate}
+            />
+
             <button
               type="button"
               onClick={handleRefreshSilent}
@@ -775,6 +845,7 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
               isDark={darkMode}
               telemetry={telemetry}
               leaderboard={leaderboard}
+              anomalies={dateFilteredAnomalies}
               loading={loading}
               error={error}
               onRetry={handleRetry}

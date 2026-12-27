@@ -37,8 +37,8 @@ export const WeeklySummaryCard: React.FC<WeeklySummaryCardProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const reduce = useReducedMotion();
-  const [refreshToken, setRefreshToken] = useState(0);
   const cacheRef = useRef<Map<string, WeeklyAiSummaryResponse>>(new Map());
+  const abortRef = useRef<AbortController | null>(null);
 
   const cacheKey = useMemo(
     () =>
@@ -114,29 +114,35 @@ export const WeeklySummaryCard: React.FC<WeeklySummaryCardProps> = ({
     };
   }, [metrics, anomaliesInPeriod]);
 
+  // Never auto-call Gemini: restore from in-memory cache if this period was already generated,
+  // and abort any in-flight request when the period/scope changes or the component unmounts.
   useEffect(() => {
-    if (readOnly) {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setLoading(false);
+    setErrorMsg(null);
+
+    if (readOnly || metrics.total === 0) {
       setSummary(null);
-      setErrorMsg(null);
-      setLoading(false);
-      return;
-    }
-    if (metrics.total === 0) {
-      setSummary(null);
-      setErrorMsg(null);
-      setLoading(false);
       return;
     }
 
     const cached = cacheRef.current.get(cacheKey);
-    if (cached && refreshToken === 0) {
-      setSummary(cached);
-      setErrorMsg(null);
-      setLoading(false);
-      return;
-    }
+    setSummary(cached ?? null);
+  }, [cacheKey, metrics.total, readOnly]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  const handleGenerate = () => {
+    if (readOnly || metrics.total === 0 || loading) return;
+    abortRef.current?.abort();
 
     const controller = new AbortController();
+    abortRef.current = controller;
     setLoading(true);
     setErrorMsg(null);
 
@@ -157,6 +163,7 @@ export const WeeklySummaryCard: React.FC<WeeklySummaryCardProps> = ({
           res.headers.get('content-type'),
           rawText
         );
+        if (controller.signal.aborted) return;
         cacheRef.current.set(cacheKey, normalized);
         setSummary(normalized);
         setErrorMsg(null);
@@ -166,22 +173,17 @@ export const WeeklySummaryCard: React.FC<WeeklySummaryCardProps> = ({
         setErrorMsg(
           err instanceof Error
             ? err.message
-            : 'Erreur lors de la génération du résumé.'
+            : isAr
+              ? 'حدث خطأ أثناء إنشاء الملخص.'
+              : 'Erreur lors de la génération du résumé.'
         );
       })
       .finally(() => {
         if (!controller.signal.aborted) {
           setLoading(false);
+          abortRef.current = null;
         }
       });
-
-    return () => controller.abort();
-  }, [cacheKey, payload, metrics.total, refreshToken, readOnly]);
-
-  const handleRegenerate = () => {
-    if (readOnly) return;
-    cacheRef.current.delete(cacheKey);
-    setRefreshToken((n) => n + 1);
   };
 
   return (
@@ -246,24 +248,51 @@ export const WeeklySummaryCard: React.FC<WeeklySummaryCardProps> = ({
             </div>
             <p className={`text-[11px] ${darkMode ? 'text-slate-400' : 'text-muted'}`}>
               {isAr
-                ? `تحليل آلي للنتائج والنقاط السوداء (${metrics.total} بلاغ)`
-                : `Analyse automatisée des réussites et des points noirs persistants (${metrics.total} signalements)`}
+                ? `تحليل بالذكاء الاصطناعي عند الطلب (${metrics.total} بلاغ)`
+                : `Analyse IA à la demande des réussites et des points noirs persistants (${metrics.total} signalements)`}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          {!readOnly && (
+          {!readOnly && (summary || collapsed) && (
             <button
               type="button"
-              onClick={handleRegenerate}
+              onClick={handleGenerate}
               disabled={loading || metrics.total === 0}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-surface px-2.5 text-xs font-semibold text-ink hover:bg-canvas-soft transition-colors disabled:opacity-50 cursor-pointer"
+              className={`inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-control)] px-3 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer ${
+                summary
+                  ? darkMode
+                    ? 'border border-slate-700 bg-[#07111f] text-slate-100 hover:bg-slate-800'
+                    : 'border border-line bg-surface text-ink hover:bg-canvas-soft'
+                  : 'text-white hover:opacity-90'
+              }`}
+              style={summary ? undefined : { backgroundColor: accentColor }}
+              aria-busy={loading}
             >
-              <RefreshCw
-                className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
-              />
-              Actualiser
+              {summary ? (
+                <>
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
+                  />
+                  <span>{isAr ? 'تحديث' : 'Actualiser'}</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles
+                    className={`w-3.5 h-3.5 ${loading ? 'animate-pulse' : ''}`}
+                  />
+                  <span>
+                    {loading
+                      ? isAr
+                        ? 'جاري الإنشاء...'
+                        : 'Génération...'
+                      : isAr
+                        ? 'إنشاء الملخص'
+                        : 'Générer la synthèse'}
+                  </span>
+                </>
+              )}
             </button>
           )}
           <button
@@ -318,15 +347,15 @@ export const WeeklySummaryCard: React.FC<WeeklySummaryCardProps> = ({
           ) : errorMsg ? (
             <div
               role="alert"
-              className="rounded-[var(--radius-control)] flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-control)] border border-amber/25 bg-amber/10 px-3.5 py-2.5 text-xs text-amber"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-control)] border border-amber/25 bg-amber/10 px-3.5 py-2.5 text-xs text-amber"
             >
               <span>{errorMsg}</span>
               <button
                 type="button"
-                onClick={handleRegenerate}
+                onClick={handleGenerate}
                 className="font-semibold underline hover:no-underline cursor-pointer shrink-0"
               >
-                Réessayer
+                {isAr ? 'إعادة المحاولة' : 'Réessayer'}
               </button>
             </div>
           ) : summary ? (
@@ -385,7 +414,7 @@ export const WeeklySummaryCard: React.FC<WeeklySummaryCardProps> = ({
               </div>
 
               {summary.recommendation && (
-                <div className="rounded-[var(--radius-control)] flex items-start gap-2 rounded-[var(--radius-control)] border border-line bg-canvas-soft px-3 py-2 text-xs text-ink">
+                <div className="flex items-start gap-2 rounded-[var(--radius-control)] border border-line bg-canvas-soft px-3 py-2 text-xs text-ink">
                   <Lightbulb
                     className="w-4 h-4 shrink-0 mt-0.5"
                     style={{ color: accentColor }}
@@ -399,7 +428,33 @@ export const WeeklySummaryCard: React.FC<WeeklySummaryCardProps> = ({
                 </div>
               )}
             </div>
-          ) : null}
+          ) : (
+            <div
+              className={`flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-control)] border border-dashed px-4 py-3 text-xs ${
+                darkMode
+                  ? 'border-slate-700 bg-[#07111f]/60 text-slate-300'
+                  : 'border-line bg-canvas-soft/70 text-muted'
+              }`}
+            >
+              <span>
+                {isAr
+                  ? 'تم إيقاف الإنشاء التلقائي لتوفير الاستهلاك. اضغط على الزر لإنشاء الملخص السردي لهذه الفترة.'
+                  : 'Génération manuelle activée pour économiser les tokens. Cliquez sur le bouton pour lancer la synthèse narrative de cette période.'}
+              </span>
+              <button
+                type="button"
+                onClick={handleGenerate}
+                disabled={loading || metrics.total === 0}
+                className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] px-3 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                style={{ backgroundColor: accentColor }}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>
+                  {isAr ? 'إنشاء الملخص بالذكاء الاصطناعي' : 'Générer la synthèse IA'}
+                </span>
+              </button>
+            </div>
+          )}
         </div>
       )}
     </motion.section>

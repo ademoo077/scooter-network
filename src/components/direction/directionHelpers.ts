@@ -103,6 +103,23 @@ export function countAnomalyPhotos(item: {
   return seen.size;
 }
 
+export function getAnomalyBeforeAfterPhotos(item: {
+  photoBefore?: string;
+  photoAfter?: string;
+  photosAvant?: { url: string }[];
+  photosApres?: { url: string }[];
+}): { beforeUrl: string | null; afterUrl: string | null; totalCount: number } {
+  const beforeUrl =
+    (item.photosAvant?.find((p) => Boolean(p?.url))?.url ?? item.photoBefore) || null;
+  const afterUrl =
+    (item.photosApres?.find((p) => Boolean(p?.url))?.url ?? item.photoAfter) || null;
+  return {
+    beforeUrl,
+    afterUrl,
+    totalCount: countAnomalyPhotos(item),
+  };
+}
+
 export type DirectionQuickFilter =
   | 'today'
   | 'reported'

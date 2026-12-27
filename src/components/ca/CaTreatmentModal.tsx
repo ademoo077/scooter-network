@@ -354,14 +354,6 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
                 )}
               </p>
             </div>
-            {record.notes && (
-              <div className={`border-t pt-2.5 sm:col-span-2 ${borderCls}`}>
-                <p className={`text-[11px] font-semibold uppercase tracking-wide ${mutedCls}`}>
-                  {isAr ? 'ملاحظات ميدانية' : 'Observations'}
-                </p>
-                <p className="mt-0.5 text-sm leading-relaxed opacity-90">{record.notes}</p>
-              </div>
-            )}
           </div>
 
           {/* Confirmed banner */}

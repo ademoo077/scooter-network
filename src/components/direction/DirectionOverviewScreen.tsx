@@ -953,7 +953,7 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
                         {t('directionCriticalEmpty')}
                       </div>
                     ) : (
-                      <ul className={`max-h-[356px] overflow-y-auto divide-y pe-1 ${dividerClass}`}>
+                      <ul className={`dir-scroll max-h-[420px] overflow-y-auto divide-y pe-1.5 ${dividerClass}`}>
                         {criticalOpenAlerts.map((item) => (
                           <li
                             key={item.id}
