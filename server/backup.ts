@@ -128,6 +128,7 @@ export const TABLE_SPECS: Record<string, TableSpec> = {
       'id',
       'reference',
       'week',
+      'week_id',
       'circonscription',
       'commune',
       'type',
