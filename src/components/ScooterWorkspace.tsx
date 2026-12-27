@@ -1730,14 +1730,11 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     ...(showPagesTab
       ? [{ id: 'pages' as const, label: t('tabPages'), icon: Share2 }]
       : []),
-    { id: 'mine', label: t('tabMyDoneShort'), icon: CheckCircle2 },
     { id: 'map', label: t('tabMap'), icon: MapIcon },
     { id: 'profile', label: t('tabProfile'), icon: User },
   ];
   const mobileGridClass =
-    navItems.length === 6
-      ? 'grid-cols-6'
-      : navItems.length === 5
+    navItems.length === 5
       ? 'grid-cols-5'
       : navItems.length === 4
         ? 'grid-cols-4'
