@@ -93,6 +93,7 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
   const [showMapAdjust, setShowMapAdjust] = useState(false);
   const [geocoding, setGeocoding] = useState(false);
   const [gpsBusy, setGpsBusy] = useState(false);
+  const [readingPhoto, setReadingPhoto] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -267,6 +268,7 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
   const handlePhotoChange = async (file: File | undefined) => {
     if (!file) return;
     setError(null);
+    setReadingPhoto(true);
     try {
       const [compressed, exifGps] = await Promise.all([
         readImageAsCompressedDataUrl(file),
@@ -281,6 +283,8 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
       setError(
         err instanceof Error ? err.message : 'Impossible de lire la photo.'
       );
+    } finally {
+      setReadingPhoto(false);
     }
   };
 
@@ -518,6 +522,21 @@ export const FieldTreatmentModal: React.FC<FieldTreatmentModalProps> = ({
                   >
                     <X className="h-4 w-4" />
                   </button>
+                </div>
+              )}
+
+              {readingPhoto && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="mb-2.5 flex items-center gap-2 rounded-xl border border-emerald/30 bg-surface px-3 py-2 text-xs font-semibold text-emerald"
+                >
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                  <span>
+                    {isAr
+                      ? 'جاري تجهيز الصورة وتحويلها…'
+                      : 'Préparation et conversion de la photo…'}
+                  </span>
                 </div>
               )}
 
