@@ -925,6 +925,11 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
         isDark={darkMode}
         online={online}
         onClose={handleCloseAnomaly}
+        onQualified={(updated) => {
+          setAnomalies((prev) =>
+            prev.map((a) => (a.id === updated.id ? updated : a))
+          );
+        }}
       />
     </div>
   );

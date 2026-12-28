@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   Calendar,
+  Crosshair,
   ExternalLink,
   Image as ImageIcon,
   MapPin,
@@ -10,12 +11,15 @@ import {
   X,
 } from 'lucide-react';
 import { CIRCONSCRIPTIONS } from '../../data/anomaliesData';
+import { useAuth } from '../../context/AuthContext';
 import type {
   AnomalyDomainMeta,
   AnomalyRecord,
   SocialPageRecord,
 } from '../../types/anomaly';
 import { isSafeExternalUrl } from '../../utils/consentAndAnalytics';
+import { canRoleQualifyInterception } from '../../utils/qualifyPolicy';
+import { QualifyInterceptionModal } from '../QualifyInterceptionModal';
 import {
   formatAnomalyAge,
   formatShortDate,
@@ -31,6 +35,7 @@ interface AnomalySideDrawerProps {
   domains: AnomalyDomainMeta[];
   socialPages: SocialPageRecord[];
   onClose: () => void;
+  onQualified?: (updated: AnomalyRecord) => void | Promise<void>;
 }
 
 export const AnomalySideDrawer: React.FC<AnomalySideDrawerProps> = ({
@@ -40,9 +45,20 @@ export const AnomalySideDrawer: React.FC<AnomalySideDrawerProps> = ({
   domains,
   socialPages,
   onClose,
+  onQualified,
 }) => {
+  const { user, settings } = useAuth();
   const prefersReduced = useReducedMotion();
   const [zoomedPhoto, setZoomedPhoto] = useState<string | null>(null);
+  const [qualifyOpen, setQualifyOpen] = useState(false);
+
+  const canQualifyThis = Boolean(
+    anomaly &&
+      canRoleQualifyInterception(user?.role, settings) &&
+      (anomaly.reportNature ?? 'signalement') === 'interception' &&
+      anomaly.status !== 'treated' &&
+      (user?.role === 'admin' || anomaly.validationStatus !== 'valide')
+  );
 
   useEffect(() => {
     if (!anomaly) return;
@@ -63,6 +79,7 @@ export const AnomalySideDrawer: React.FC<AnomalySideDrawerProps> = ({
 
   useEffect(() => {
     setZoomedPhoto(null);
+    setQualifyOpen(false);
   }, [anomaly?.id]);
 
   const stateKey = anomaly ? getInterceptionVisualState(anomaly) : 'interception';
@@ -171,7 +188,13 @@ export const AnomalySideDrawer: React.FC<AnomalySideDrawerProps> = ({
                   </span>
                 </div>
                 <div className={`text-xs ${mutedCls}`}>
-                  {isAr ? 'قراءة فقط · ' : 'Lecture seule · '}
+                  {canQualifyThis
+                    ? isAr
+                      ? 'قابل للتوثيق · '
+                      : 'Captation autorisée · '
+                    : isAr
+                      ? 'قراءة فقط · '
+                      : 'Lecture seule · '}
                   <span className="font-mono tabular-nums">{age?.label}</span>
                 </div>
               </div>
@@ -418,7 +441,41 @@ export const AnomalySideDrawer: React.FC<AnomalySideDrawerProps> = ({
                 )}
               </div>
             </div>
+
+            {canQualifyThis && anomaly && (
+              <div
+                className={`border-t px-5 py-3.5 ${
+                  darkMode ? 'border-white/[0.09]' : 'border-slate-200/90'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => setQualifyOpen(true)}
+                  className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 text-xs font-extrabold text-white shadow-sm hover:bg-amber-500 cursor-pointer"
+                >
+                  <Crosshair className="h-4 w-4 shrink-0" />
+                  <span>
+                    {isAr ? 'توثيق الرصد (صورة قبل + GPS)' : 'Capter l’interception'}
+                  </span>
+                </button>
+              </div>
+            )}
           </motion.aside>
+
+          {qualifyOpen && anomaly && (
+            <QualifyInterceptionModal
+              anomaly={anomaly}
+              settings={settings}
+              darkMode={darkMode}
+              onClose={() => setQualifyOpen(false)}
+              onQualified={async (updated) => {
+                setQualifyOpen(false);
+                if (onQualified) {
+                  await onQualified(updated);
+                }
+              }}
+            />
+          )}
 
           <AnimatePresence>
             {zoomedPhoto && (

@@ -156,7 +156,8 @@ export async function filterRowsForUserRole<T extends CaVisibilityCandidate>(
   db: QueryableDb,
   user: Pick<AuthUser, 'role'>,
   scope: EffectiveScope,
-  rows: T[]
+  rows: T[],
+  options?: { hideScooterInterceptions?: boolean }
 ): Promise<T[]> {
   if (user.role === 'responsable_ca') {
     if (rows.length === 0 || scope.circonscriptions.size === 0) return [];
@@ -166,8 +167,12 @@ export async function filterRowsForUserRole<T extends CaVisibilityCandidate>(
     );
     return rows.filter((r) => isAnomalyVisibleToCa(r, scope, avantIds));
   }
-  if (scope.all) return rows;
-  return rows.filter((r) => isLocationInScope(r.circonscription, r.commune, scope));
+  const baseRows =
+    user.role === 'scooter' && options?.hideScooterInterceptions
+      ? rows.filter((r) => (r.report_nature ?? 'signalement') !== 'interception')
+      : rows;
+  if (scope.all) return baseRows;
+  return baseRows.filter((r) => isLocationInScope(r.circonscription, r.commune, scope));
 }
 
 export async function isSingleAnomalyVisibleToCa(

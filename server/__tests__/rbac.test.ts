@@ -399,7 +399,8 @@ describe('RBAC, Perimeter Scope, Photos & Assignments', () => {
     );
     expect(scGetRouibaPhoto.status).toBe(404);
 
-    // 6. Scooter creates an anomaly in Alger-Centre, cannot set treated without photoAfter (400), then uploads before+after & treats
+    // 6. Scooter creates a signalement in Alger-Centre (with mandatory photoBefore + video link + GPS), cannot set treated without photoAfter (400)
+    const initBeforeBuf = await createSampleJpegBuffer('AVANT-INIT');
     const scCreateCenter = await scooterClient.request('/api/anomalies', {
       method: 'POST',
       json: {
@@ -413,6 +414,9 @@ describe('RBAC, Perimeter Scope, Photos & Assignments', () => {
         location: 'Rue Didouche Mourad, Alger-Centre',
         origin: 'terrain',
         reportNature: 'interception',
+        sourceUrl: 'https://facebook.com/alger-centre/videos/1001',
+        coordinates: { lat: 36.771, lng: 3.056 },
+        photoBefore: `data:image/jpeg;base64,${initBeforeBuf.toString('base64')}`,
       },
     });
     expect(scCreateCenter.status).toBe(201);
@@ -420,7 +424,7 @@ describe('RBAC, Perimeter Scope, Photos & Assignments', () => {
       anomaly: { id: string; week: string; origin: string; reportNature: string };
     };
     expect(scCreatedBody.anomaly.week).toBe(getCurrentWeekId());
-    expect(scCreatedBody.anomaly.origin).toBe('terrain');
+    expect(scCreatedBody.anomaly.origin).toBe('reseaux_sociaux');
     expect(scCreatedBody.anomaly.reportNature).toBe('signalement');
     const scAnoId = scCreatedBody.anomaly.id;
 

@@ -341,12 +341,27 @@ describe('Public Launch Readiness: CORS, Proxy CSRF, Validation, Scope & Interce
     expect(interAno.reportNature).toBe('interception');
     expect(interAno.status).toBe('untreated');
 
-    // 2. Scooter qualifies interception on site with photoBefore + GPS -> becomes 'signalement'
+    // 2. Scooter is blocked from qualifying interceptions by default (403); admin qualifies it on site
     const beforeJpg = await createSampleJpegBuffer('INTERCEPTION-CAPTEE');
-    const qualRes = await fetch(`${baseUrl}/api/anomalies/${interAno.id}/qualify`, {
+    const scooterQualBlocked = await fetch(`${baseUrl}/api/anomalies/${interAno.id}/qualify`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${scooterCentreToken}`,
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({
+        coordinates: { lat: 36.768, lng: 3.053 },
+        location: 'Place Audin, Alger-Centre',
+        photoBefore: `data:image/jpeg;base64,${beforeJpg.toString('base64')}`,
+      }),
+    });
+    expect(scooterQualBlocked.status).toBe(403);
+
+    const qualRes = await fetch(`${baseUrl}/api/anomalies/${interAno.id}/qualify`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
         'Content-Type': 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
       },
@@ -370,8 +385,8 @@ describe('Public Launch Readiness: CORS, Proxy CSRF, Validation, Scope & Interce
     expect(qualAno.status).toBe('untreated');
     expect(qualAno.photosAvant.length).toBeGreaterThanOrEqual(1);
 
-    // 2b. Scooter social report without GPS/photo -> 'interception' in current week; terrain -> always 'signalement' in current week
-    const socialInterRes = await fetch(`${baseUrl}/api/anomalies`, {
+    // 2b. Scooter report without Photo AVANT + video link + GPS -> rejected 400
+    const incompleteScooterRes = await fetch(`${baseUrl}/api/anomalies`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${scooterCentreToken}`,
@@ -390,13 +405,7 @@ describe('Public Launch Readiness: CORS, Proxy CSRF, Validation, Scope & Interce
         origin: 'reseaux_sociaux',
       }),
     });
-    expect(socialInterRes.status).toBe(201);
-    const socialInterAno = ((await socialInterRes.json()) as {
-      anomaly: { week: string; origin: string; reportNature: string };
-    }).anomaly;
-    expect(socialInterAno.week).toBe(getCurrentWeekId());
-    expect(socialInterAno.origin).toBe('reseaux_sociaux');
-    expect(socialInterAno.reportNature).toBe('interception');
+    expect(incompleteScooterRes.status).toBe(400);
 
     const socialReadyRes = await fetch(`${baseUrl}/api/anomalies`, {
       method: 'POST',
@@ -415,6 +424,7 @@ describe('Public Launch Readiness: CORS, Proxy CSRF, Validation, Scope & Interce
         status: 'untreated',
         location: 'Rue Larbi Ben Mhidi',
         origin: 'reseaux_sociaux',
+        sourceUrl: 'https://facebook.com/alger-propre/videos/123456',
         coordinates: { lat: 36.772, lng: 3.058 },
         photoBefore: `data:image/jpeg;base64,${beforeJpg.toString('base64')}`,
       }),

@@ -5,6 +5,7 @@ import {
   Camera,
   CheckCircle2,
   Clock,
+  Crosshair,
   ExternalLink,
   Image as ImageIcon,
   Info,
@@ -16,9 +17,12 @@ import {
 } from 'lucide-react';
 import { ANOMALY_TYPES } from '../../data/anomaliesData';
 import { ANOMALY_DOMAINS } from '../../data/anomalyTaxonomy';
+import { useAuth } from '../../context/AuthContext';
 import type { AnomalyRecord } from '../../types/anomaly';
 import { api, ApiError } from '../../utils/api';
+import { canRoleQualifyInterception } from '../../utils/qualifyPolicy';
 import { BeforeAfterSlider } from '../BeforeAfterSlider';
+import { QualifyInterceptionModal } from '../QualifyInterceptionModal';
 import { AuthImg } from '../ui';
 import { buildAnomalyReadModel, getEpicColorClasses } from '../direction/directionHelpers';
 
@@ -31,6 +35,7 @@ interface CaTreatmentModalProps {
   lang: 'fr' | 'ar';
   onClose: () => void;
   onTreated: (updated: AnomalyRecord) => void;
+  onQualified?: (updated: AnomalyRecord) => void | Promise<void>;
 }
 
 function formatFileSize(bytes: number): string {
@@ -47,7 +52,9 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
   lang,
   onClose,
   onTreated,
+  onQualified,
 }) => {
+  const { user, settings } = useAuth();
   const isAr = lang === 'ar';
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -56,6 +63,14 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [qualifyOpen, setQualifyOpen] = useState(false);
+
+  const canQualifyThis = Boolean(
+    canRoleQualifyInterception(user?.role, settings) &&
+      (record.reportNature ?? 'signalement') === 'interception' &&
+      record.status !== 'treated' &&
+      (user?.role === 'admin' || record.validationStatus !== 'valide')
+  );
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
@@ -355,6 +370,35 @@ export const CaTreatmentModal: React.FC<CaTreatmentModalProps> = ({
               </p>
             </div>
           </div>
+
+          {canQualifyThis && (
+            <>
+              <button
+                type="button"
+                onClick={() => setQualifyOpen(true)}
+                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 text-xs font-extrabold text-white shadow-sm hover:bg-amber-500 cursor-pointer"
+              >
+                <Crosshair className="h-4 w-4 shrink-0" />
+                <span>
+                  {isAr ? 'توثيق الرصد (صورة قبل + GPS)' : 'Capter l’interception'}
+                </span>
+              </button>
+              {qualifyOpen && (
+                <QualifyInterceptionModal
+                  anomaly={record}
+                  settings={settings}
+                  darkMode={darkMode}
+                  onClose={() => setQualifyOpen(false)}
+                  onQualified={async (updated) => {
+                    setQualifyOpen(false);
+                    if (onQualified) {
+                      await onQualified(updated);
+                    }
+                  }}
+                />
+              )}
+            </>
+          )}
 
           {/* Confirmed banner */}
           {confirmed && (

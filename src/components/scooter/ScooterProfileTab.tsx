@@ -33,6 +33,7 @@ import type { LocalScooterDeviceTelemetry } from '../../hooks/useScooterTelemetr
 import { useI18n } from '../../i18n';
 import type { AnomalyRecord } from '../../types/anomaly';
 import { useOfflineQueue } from '../../utils/offlineQueue';
+import { canRoleQualifyInterception } from '../../utils/qualifyPolicy';
 import { PWAInstallGuideModal } from '../PWAInstallButton';
 import { ScooterLogo } from '../ScooterLogo';
 
@@ -600,17 +601,35 @@ export const ScooterProfileTab: React.FC<ScooterProfileTabProps> = ({
                 enabled: settings?.scooterCanCreateAnomaly ?? true,
               },
               {
-                label: isAr ? 'التقاط صور الميدان' : 'Prendre photos sur place',
-                enabled: settings?.scooterCanQualifyInterception ?? true,
+                label: isAr ? 'صورة "قبل" إجبارية' : 'Photo AVANT obligatoire',
+                enabled: settings?.requireBeforePhoto ?? true,
               },
               {
-                label: isAr ? 'تعديل العنوان يدوياً' : 'Modifier l’adresse',
-                enabled: settings?.scooterCanEditLocation ?? true,
+                label: isAr ? 'رابط الفيديو إجباري' : 'Lien de la vidéo obligatoire',
+                enabled: settings?.scooterRequireVideoLink !== false,
+              },
+              {
+                label: isAr ? 'موقع GPS إجباري عند التبليغ' : 'GPS obligatoire au signalement',
+                enabled: settings?.scooterRequireGpsOnCreate !== false,
               },
               {
                 label: isAr ? 'صورة "بعد" إجبارية' : 'Photo APRÈS obligatoire',
                 enabled: settings?.requireAfterPhoto ?? true,
               },
+              {
+                label: isAr ? 'تعديل العنوان يدوياً' : 'Modifier l’adresse',
+                enabled: settings?.scooterCanEditLocation ?? true,
+              },
+              ...(canRoleQualifyInterception(user?.role, settings)
+                ? [
+                    {
+                      label: isAr
+                        ? 'توثيق رصد الشبكات'
+                        : 'Capter les interceptions réseaux',
+                      enabled: true,
+                    },
+                  ]
+                : []),
             ].map((rule) => (
               <div
                 key={rule.label}

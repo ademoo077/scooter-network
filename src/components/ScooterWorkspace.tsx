@@ -106,6 +106,10 @@ import {
   normalizeSocialPageUrlClient,
 } from '../utils/socialPageHelpers';
 import {
+  canRoleQualifyInterception,
+  isValidHttpUrl,
+} from '../utils/qualifyPolicy';
+import {
   matchQuickCategoryDomain,
   QUICK_TREATMENT_PRESETS,
   QuickCategoryIconKey,
@@ -238,9 +242,11 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
 
   const canCreate =
     user?.role !== 'scooter' || (settings?.scooterCanCreateAnomaly ?? true);
-  const canQualify =
-    user?.role !== 'scooter' ||
-    (settings?.scooterCanQualifyInterception ?? true);
+  const canQualify = canRoleQualifyInterception(user?.role, settings);
+  const scooterDirectSignalement = user?.role === 'scooter' && !canQualify;
+  const requireBeforePhoto = settings?.requireBeforePhoto ?? true;
+  const requireVideoLink = settings?.scooterRequireVideoLink !== false;
+  const requireGpsOnCreate = settings?.scooterRequireGpsOnCreate !== false;
   const canEditLocation =
     user?.role !== 'scooter' || (settings?.scooterCanEditLocation ?? true);
   const canAddSocialPage =
@@ -729,42 +735,50 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
       .finally(() => setEventsLoading(false));
   }, [selectedAnomaly?.id]);
 
+  const baseAnomalies = useMemo(
+    () =>
+      scooterDirectSignalement
+        ? anomalies.filter((a) => (a.reportNature ?? 'signalement') !== 'interception')
+        : anomalies,
+    [anomalies, scooterDirectSignalement]
+  );
+
   const rejectedAlerts = useMemo(
     () =>
-      anomalies.filter(
+      baseAnomalies.filter(
         (a) =>
           a.validationStatus === 'rejete' &&
           (a.treatedBy === user?.id || a.assignedTo === user?.id)
       ),
-    [anomalies, user?.id]
+    [baseAnomalies, user?.id]
   );
 
   const distanceById = useMemo(() => {
     const map = new Map<string, number>();
     if (!userGps) return map;
-    for (const item of anomalies) {
+    for (const item of baseAnomalies) {
       if (item.coordinates) {
         map.set(item.id, haversineMeters(userGps, item.coordinates));
       }
     }
     return map;
-  }, [anomalies, userGps]);
+  }, [baseAnomalies, userGps]);
 
   const availableCommunes = useMemo(() => {
     const set = new Set<string>();
     if (scope && !scope.all) {
       scope.communes.forEach((c) => set.add(c));
     }
-    anomalies.forEach((a) => {
+    baseAnomalies.forEach((a) => {
       if (a.commune) set.add(a.commune);
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'fr'));
-  }, [scope, anomalies]);
+  }, [scope, baseAnomalies]);
 
   const scopedAnomalies = useMemo(() => {
-    if (weekScope === 'all') return anomalies;
-    return anomalies.filter((a) => a.week === currentCalendarWeek);
-  }, [anomalies, weekScope, currentCalendarWeek]);
+    if (weekScope === 'all') return baseAnomalies;
+    return baseAnomalies.filter((a) => a.week === currentCalendarWeek);
+  }, [baseAnomalies, weekScope, currentCalendarWeek]);
 
   const perimeterStats = useMemo(() => {
     return availableCommunes.map((com) => {
@@ -808,7 +822,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     stageAutoPickedRef.current = true;
     if (counts.readyTodo > 0) {
       setStage('reported');
-    } else if (counts.interceptions > 0) {
+    } else if (canQualify && counts.interceptions > 0) {
       setStage('captured');
     } else if (counts.treated > 0) {
       setStage('treated');
@@ -818,10 +832,15 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
     counts.readyTodo,
     counts.interceptions,
     counts.treated,
+    canQualify,
   ]);
 
   const effectiveStage: ScooterStage =
-    tab === 'mine' && stage !== 'history' ? 'treated' : stage;
+    tab === 'mine' && stage !== 'history'
+      ? 'treated'
+      : !canQualify && stage === 'captured'
+        ? 'reported'
+        : stage;
 
   const visibleAnomalies = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -1147,12 +1166,14 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
 
   const activeCalendarWeek = currentCalendarWeek;
   const hasSocialMeta = Boolean(sourcePageId) || Boolean(sourceUrl.trim());
-  const effectiveCreateOrigin: AnomalyOrigin =
-    createOrigin === 'reseaux_sociaux' || hasSocialMeta
+  const effectiveCreateOrigin: AnomalyOrigin = scooterDirectSignalement
+    ? 'reseaux_sociaux'
+    : createOrigin === 'reseaux_sociaux' || hasSocialMeta
       ? 'reseaux_sociaux'
       : 'terrain';
-  const predictedReportNature: ReportNature =
-    effectiveCreateOrigin === 'terrain'
+  const predictedReportNature: ReportNature = scooterDirectSignalement
+    ? 'signalement'
+    : effectiveCreateOrigin === 'terrain'
       ? 'signalement'
       : beforePreview && coords
         ? 'signalement'
@@ -1314,6 +1335,41 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
             : `Ce lien est déjà déclaré dans ${sourceUrlDup.commune} (${sourceUrlDup.reference}, hors de votre secteur).`
       );
       return;
+    }
+    if (scooterDirectSignalement) {
+      if (requireBeforePhoto && !beforePreview) {
+        setCreateError(
+          isAr
+            ? 'صورة "قبل" إجبارية لإنشاء التبليغ.'
+            : 'La photo AVANT est obligatoire pour créer un signalement.'
+        );
+        return;
+      }
+      const trimmedVideo = sourceUrl.trim();
+      if (requireVideoLink && !trimmedVideo) {
+        setCreateError(
+          isAr
+            ? 'رابط الفيديو إجباري (HTTP/HTTPS).'
+            : 'Le lien de la vidéo (http:// ou https://) est obligatoire.'
+        );
+        return;
+      }
+      if (trimmedVideo && !isValidHttpUrl(trimmedVideo)) {
+        setCreateError(
+          isAr
+            ? 'يرجى إدخال رابط فيديو صالح يبدأ بـ http:// أو https://.'
+            : 'Veuillez saisir un lien vidéo HTTP ou HTTPS valide.'
+        );
+        return;
+      }
+      if (requireGpsOnCreate && !coords) {
+        setCreateError(
+          isAr
+            ? 'موقع GPS إجباري لإنشاء التبليغ.'
+            : 'La position GPS est obligatoire pour créer un signalement.'
+        );
+        return;
+      }
     }
     if (!commune || !location.trim()) {
       setCreateError('Veuillez renseigner la commune et le lieu précis.');
@@ -2003,7 +2059,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
         />
       ) : tab === 'map' ? (
         <ScooterMobileMap
-          anomalies={anomalies}
+          anomalies={baseAnomalies}
           availableCommunes={availableCommunes}
           userGps={
             deviceTelemetry.lat !== null && deviceTelemetry.lng !== null
@@ -2311,9 +2367,16 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
             </div>
           </section>
 
-          {/* 2×2 Crisp White / Midnight Bento Stage Cards */}
-          <section className="grid grid-cols-4 gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-4">
-            {/* 1. Capté réseaux */}
+          {/* Bento Stage Cards */}
+          <section
+            className={`grid gap-2 sm:gap-3 ${
+              canQualify
+                ? 'grid-cols-4 sm:grid-cols-2 lg:grid-cols-4'
+                : 'grid-cols-3 sm:grid-cols-3 lg:grid-cols-3'
+            }`}
+          >
+            {/* 1. Capté réseaux (only visible when role has captation enabled) */}
+            {canQualify && (
             <button
               type="button"
               aria-pressed={
@@ -2347,6 +2410,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 </div>
               </div>
             </button>
+            )}
 
             {/* 2. Signalé */}
             <button
@@ -2851,6 +2915,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 )}
 
               {tab === 'perimeter' &&
+                canQualify &&
                 (
                   [
                     { id: 'all' as const, label: t('natureAll') },
@@ -2949,21 +3014,27 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                         style={{ width: `${st.rate}%` }}
                       />
                     </div>
-                    <div className="grid grid-cols-3 gap-1.5 text-center text-[11px] font-mono-tabular">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCommuneFilter(st.commune);
-                          setStage('captured');
-                          setTab('todo');
-                        }}
-                        className="min-h-10 rounded-xl bg-amber/10 px-1.5 py-1 text-amber hover:bg-amber/15 cursor-pointer"
-                      >
-                        <div className="font-extrabold">{st.interceptions}</div>
-                        <div className="font-sans text-[10px]">
-                          {isAr ? 'شبكات' : 'Captés'}
-                        </div>
-                      </button>
+                    <div
+                      className={`grid gap-1.5 text-center text-[11px] font-mono-tabular ${
+                        canQualify ? 'grid-cols-3' : 'grid-cols-2'
+                      }`}
+                    >
+                      {canQualify && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCommuneFilter(st.commune);
+                            setStage('captured');
+                            setTab('todo');
+                          }}
+                          className="min-h-10 rounded-xl bg-amber/10 px-1.5 py-1 text-amber hover:bg-amber/15 cursor-pointer"
+                        >
+                          <div className="font-extrabold">{st.interceptions}</div>
+                          <div className="font-sans text-[10px]">
+                            {isAr ? 'شبكات' : 'Captés'}
+                          </div>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -3003,7 +3074,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
           {(tab === 'todo' || tab === 'mine') &&
           effectiveStage === 'history' ? (
             <ScooterHistorySection
-              anomalies={anomalies}
+              anomalies={baseAnomalies}
               userId={user?.id}
               communeFilter={communeFilter}
               search={search}
@@ -3479,7 +3550,26 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                 </div>
               )}
 
-              {/* Explicit Origin Switcher: Réseaux sociaux (défaut) vs Constat terrain */}
+              {/* Explicit Origin Switcher (hidden for scooters when captation is disabled -> direct signalement) */}
+              {scooterDirectSignalement ? (
+                <div className="rounded-xl border border-emerald/35 bg-emerald/8 px-3 py-2.5 text-xs">
+                  <div className="font-extrabold text-emerald">
+                    {isAr
+                      ? 'تبليغ مباشر (غير معالج)'
+                      : 'Signalement direct (non traité)'}
+                  </div>
+                  <p className="mt-0.5 text-[11px] font-medium text-ink/80">
+                    {[
+                      requireBeforePhoto ? (isAr ? 'صورة قبل' : 'Photo AVANT') : null,
+                      requireVideoLink ? (isAr ? 'رابط الفيديو' : 'Lien vidéo') : null,
+                      requireGpsOnCreate ? 'GPS' : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' + ') || (isAr ? 'معلومات الموقع' : 'Informations de lieu')}{' '}
+                    {isAr ? 'إجبارية.' : 'obligatoire(s).'}
+                  </p>
+                </div>
+              ) : (
               <div className="min-w-0 space-y-2">
                 <div className="grid w-full min-w-0 grid-cols-2 gap-2">
                   <button
@@ -3538,6 +3628,7 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                         : `Signalement réseaux sociaux prêt (${activeCalendarWeek}).`}
                 </p>
               </div>
+              )}
 
               {createStep === 1 ? (
                 <>
@@ -3551,13 +3642,29 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                           <Share2 className="h-3.5 w-3.5 text-amber" />
                           <span>
                             1.{' '}
-                            {isAr
-                              ? 'رابط المنشور (شبكات التواصل)'
-                              : 'Lien de la publication'}
+                            {scooterDirectSignalement
+                              ? isAr
+                                ? 'رابط الفيديو'
+                                : 'Lien de la vidéo'
+                              : isAr
+                                ? 'رابط المنشور (شبكات التواصل)'
+                                : 'Lien de la publication'}
                           </span>
                         </label>
-                        <span className="text-[11px] font-semibold text-amber">
-                          {isAr ? 'أولاً' : 'En premier'}
+                        <span
+                          className={`text-[11px] font-semibold ${
+                            scooterDirectSignalement && requireVideoLink
+                              ? 'text-ruby'
+                              : 'text-amber'
+                          }`}
+                        >
+                          {scooterDirectSignalement && requireVideoLink
+                            ? isAr
+                              ? 'إجباري'
+                              : 'Obligatoire'
+                            : isAr
+                              ? 'أولاً'
+                              : 'En premier'}
                         </span>
                       </div>
 
@@ -3703,9 +3810,16 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
 
                   {/* Dual Photo AVANT (Caméra + Galerie téléphone) + Auto EXIF GPS */}
                   <div>
-                    <label className="mb-1.5 block text-xs font-extrabold text-ink">
-                      {effectiveCreateOrigin === 'reseaux_sociaux' ? '2.' : '1.'}{' '}
-                      {t('photoBefore')}
+                    <label className="mb-1.5 flex items-center justify-between gap-2 text-xs font-extrabold text-ink">
+                      <span>
+                        {effectiveCreateOrigin === 'reseaux_sociaux' ? '2.' : '1.'}{' '}
+                        {t('photoBefore')}
+                      </span>
+                      {scooterDirectSignalement && requireBeforePhoto && (
+                        <span className="text-[11px] font-semibold text-ruby">
+                          {isAr ? 'إجبارية' : 'Obligatoire'}
+                        </span>
+                      )}
                     </label>
                     <DualPhotoPicker
                       hasPhoto={Boolean(beforePreview)}
@@ -3746,9 +3860,16 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                   {/* Instant 1-Tap GPS + Address + Voice */}
                   <div className="min-w-0 max-w-full space-y-2.5 overflow-hidden rounded-2xl border border-line bg-canvas-soft p-3 sm:p-3.5">
                     <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                      <span className="text-xs font-extrabold text-ink">
-                        {effectiveCreateOrigin === 'reseaux_sociaux' ? '3.' : '2.'}{' '}
-                        {isAr ? 'أين يوجد المشكل؟' : 'Où est le problème ?'}
+                      <span className="inline-flex items-center gap-2 text-xs font-extrabold text-ink">
+                        <span>
+                          {effectiveCreateOrigin === 'reseaux_sociaux' ? '3.' : '2.'}{' '}
+                          {isAr ? 'أين يوجد المشكل؟' : 'Où est le problème ?'}
+                        </span>
+                        {scooterDirectSignalement && requireGpsOnCreate && (
+                          <span className="text-[11px] font-semibold text-ruby">
+                            {isAr ? 'GPS إجباري' : 'GPS obligatoire'}
+                          </span>
+                        )}
                       </span>
                       <button
                         type="button"
@@ -4225,6 +4346,41 @@ export const ScooterWorkspace: React.FC<ScooterWorkspaceProps> = ({
                           : 'Ce lien est déjà déclaré. Ouvrez le signalement existant ou modifiez le lien.'
                       );
                       return;
+                    }
+                    if (scooterDirectSignalement) {
+                      const trimmedVideo = sourceUrl.trim();
+                      if (requireVideoLink && !trimmedVideo) {
+                        setCreateError(
+                          isAr
+                            ? 'رابط الفيديو إجباري قبل المتابعة.'
+                            : 'Le lien de la vidéo (http:// ou https://) est obligatoire.'
+                        );
+                        return;
+                      }
+                      if (trimmedVideo && !isValidHttpUrl(trimmedVideo)) {
+                        setCreateError(
+                          isAr
+                            ? 'الرابط غير صالح. يجب أن يبدأ بـ http:// أو https://.'
+                            : 'Veuillez saisir un lien vidéo HTTP ou HTTPS valide.'
+                        );
+                        return;
+                      }
+                      if (requireBeforePhoto && !beforePreview) {
+                        setCreateError(
+                          isAr
+                            ? 'صورة "قبل" إجبارية قبل المتابعة.'
+                            : 'La photo AVANT est obligatoire pour créer un signalement.'
+                        );
+                        return;
+                      }
+                      if (requireGpsOnCreate && !coords) {
+                        setCreateError(
+                          isAr
+                            ? 'موقع GPS إجباري قبل المتابعة.'
+                            : 'La position GPS est obligatoire pour créer un signalement.'
+                        );
+                        return;
+                      }
                     }
                     if (!commune || !location.trim()) {
                       setCreateError(

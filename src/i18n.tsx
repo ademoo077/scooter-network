@@ -152,6 +152,8 @@ const DICTIONARY = {
     loginErrorSpam:
       'Soumission automatisée bloquée. Patientez une seconde puis réessayez.',
     loginErrorGeneric: 'Erreur de connexion au serveur.',
+    loginSecurityNote:
+      'Cookie HttpOnly signé · Blocage temporaire après 5 essais · Périmètre par circonscription et commune.',
     loginSetupDemoHint:
       'Génère les comptes de démarrage et affiche leurs mots de passe temporaires une seule fois après création.',
     loginFooterLegalLabel: 'Informations légales',
@@ -519,6 +521,8 @@ const DICTIONARY = {
     loginErrorSpam:
       'تم حظر إرسال آلي. يرجى الانتظار لحظة ثم إعادة المحاولة.',
     loginErrorGeneric: 'خطأ في الاتصال بالخادم.',
+    loginSecurityNote:
+      'ملف ارتباط HttpOnly موقّع · حظر مؤقت بعد 5 محاولات · صلاحيات حسب المقاطعة والبلدية.',
     loginSetupDemoHint:
       'ينشئ الحسابات الأولية ويعرض كلمات المرور المؤقتة مرة واحدة فقط بعد الإنشاء.',
     loginFooterLegalLabel: 'معلومات قانونية',

@@ -5,6 +5,7 @@ import {
   Camera,
   CheckCircle2,
   Clock,
+  Crosshair,
   ExternalLink,
   FileText,
   Image as ImageIcon,
@@ -28,6 +29,7 @@ import {
   getDefaultTaxonomyForMacro,
   resolveAnomalyPriority,
 } from '../data/anomalyTaxonomy';
+import { useAuth } from '../context/AuthContext';
 import { useTaxonomy } from '../context/TaxonomyContext';
 import { getSocialPlatformLabel } from '../data/socialPagesData';
 import { useI18n } from '../i18n';
@@ -43,12 +45,14 @@ import { api } from '../utils/api';
 import { readImageAsCompressedDataUrl } from '../utils/imageUpload';
 import { buildDirectionsUrl, buildMapPinUrl } from '../utils/platform';
 import { isSafeExternalUrl } from '../utils/consentAndAnalytics';
+import { canRoleQualifyInterception } from '../utils/qualifyPolicy';
 import {
   formatTreatmentDateTime,
   formatTreatmentRole,
 } from '../utils/treatmentFormat';
 import { BeforeAfterSlider } from './BeforeAfterSlider';
 import { OsMap, OsMapMarker, OsmTileLayer } from './OsMap';
+import { QualifyInterceptionModal } from './QualifyInterceptionModal';
 import { AuthImg } from './ui';
 
 export type AnomalyModalTab = 'details' | 'edit';
@@ -77,6 +81,7 @@ interface AnomalyDetailModalProps {
     decision: 'valide' | 'rejete',
     comment?: string
   ) => Promise<boolean | void> | boolean | void;
+  onQualified?: (updated: AnomalyRecord) => void | Promise<void>;
 }
 
 const PRIORITY_META: Record<
@@ -110,7 +115,9 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
   onLocateOnSatellite,
   canValidate = false,
   onValidate,
+  onQualified,
 }) => {
+  const { user, settings } = useAuth();
   const { lang, t, formatValidation } = useI18n();
   const { groups, anomalyTypes } = useTaxonomy();
   const reduce = useReducedMotion();
@@ -121,6 +128,7 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
     url: string;
     title: string;
   } | null>(null);
+  const [qualifyOpen, setQualifyOpen] = useState(false);
 
   // Evidence edit states
   const [sourcePageId, setSourcePageId] = useState<string>('');
@@ -219,6 +227,11 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
   const isTreated = record.status === 'treated';
   const isInterception =
     (record.reportNature ?? 'signalement') === 'interception';
+  const canQualifyThis =
+    canRoleQualifyInterception(user?.role, settings) &&
+    isInterception &&
+    !isTreated &&
+    (user?.role === 'admin' || record.validationStatus !== 'valide');
   const sourcePage = socialPages.find((p) => p.id === record.sourcePageId);
 
   const displayBefore = record.photosAvant?.[0]?.url || record.photoBefore || '';
@@ -1228,7 +1241,17 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {canQualifyThis && (
+                <button
+                  type="button"
+                  onClick={() => setQualifyOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-amber-500 cursor-pointer"
+                >
+                  <Crosshair className="h-3.5 w-3.5" />
+                  <span>{lang === 'ar' ? 'توثيق الرصد' : 'Capter l’interception'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setTab('edit')}
@@ -1279,6 +1302,20 @@ export const AnomalyDetailModal: React.FC<AnomalyDetailModalProps> = ({
             className="max-h-[82dvh] max-w-full rounded-xl object-contain shadow-2xl"
           />
         </div>
+      )}
+
+      {qualifyOpen && (
+        <QualifyInterceptionModal
+          anomaly={record}
+          settings={settings}
+          onClose={() => setQualifyOpen(false)}
+          onQualified={async (updated) => {
+            setQualifyOpen(false);
+            if (onQualified) {
+              await onQualified(updated);
+            }
+          }}
+        />
       )}
     </div>
   );

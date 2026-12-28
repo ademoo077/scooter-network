@@ -336,6 +336,8 @@ export interface MobileChecklistItem {
   enabled: boolean;
 }
 
+export type QualifyAllowedRoles = Record<UserRole, boolean>;
+
 export interface AppSettings {
   validationRequired: boolean;
   overdueDaysCritique: number;
@@ -348,6 +350,9 @@ export interface AppSettings {
   scooterCanQualifyInterception: boolean;
   scooterCanEditLocation: boolean;
   scooterCanAddSocialPage?: boolean;
+  scooterRequireVideoLink?: boolean;
+  scooterRequireGpsOnCreate?: boolean;
+  qualifyAllowedRoles?: QualifyAllowedRoles;
   requireBeforePhoto: boolean;
   requireAfterPhoto: boolean;
   requireGpsOnTreatment: boolean;

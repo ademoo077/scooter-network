@@ -3161,6 +3161,7 @@ export default function App() {
               setEvidenceRecordId(null);
               handleLocateOnSatellite(id);
             }}
+            onQualified={() => void refreshData()}
           />
         </Suspense>
       )}
