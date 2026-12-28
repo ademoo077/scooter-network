@@ -441,7 +441,7 @@ export async function createApp(options: CreateAppOptions = {}) {
   app.use('/api', createNotificationRouter(db, telemetryHub));
   app.post('/api/ca/synthesis-summary', weeklySummaryLimiter);
   app.use('/api/ca', createCaRouter(db));
-  app.use('/api/admin/ca', createAdminCaRouter(db));
+  app.use('/api/admin/ca', createAdminCaRouter(db, telemetryHub));
 
   app.get('/robots.txt', (req, res) => {
     const origin = resolvePublicOrigin(req);

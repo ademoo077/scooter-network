@@ -8,6 +8,7 @@ import {
   Clock,
   Copy,
   Eye,
+  FileSpreadsheet,
   KeyRound,
   LogOut,
   RefreshCw,
@@ -25,6 +26,7 @@ import type {
   CirconscriptionId,
 } from '../../types/anomaly';
 import { api, ApiError } from '../../utils/api';
+import { CaAccountsExportModal } from './CaAccountsExportModal';
 import { CaApp } from './CaApp';
 import { CaIdentityBanner } from './CaIdentityBanner';
 import {
@@ -85,6 +87,7 @@ const PERMISSION_GROUPS: { id: 'tabs' | 'actions' | 'synthesis'; title: string; 
 
 const ACTION_LABELS: Record<string, string> = {
   CA_GLOBAL_PERMISSIONS_UPDATED: 'Permissions globales CA modifiées',
+  CA_ACCOUNTS_PROVISIONED: 'Comptes CA générés en Excel',
   CA_PERMISSIONS_UPDATED: 'Permissions spécifiques CA modifiées',
   ANOMALY_TREATED: 'Signalement marqué traité',
   ANOMALY_TREATED_CA: 'Signalement traité par la CA',
@@ -133,6 +136,9 @@ function describeAuditDetails(entry: ActivityEntry): string {
     const enabled = PERMISSION_META.filter((p) => d[p.key] === true).length;
     return `${enabled}/${PERMISSION_META.length} droits actifs par défaut`;
   }
+  if (entry.action === 'CA_ACCOUNTS_PROVISIONED') {
+    return `${typeof d.count === 'number' ? d.count : 0} compte(s) avec mot de passe provisoire`;
+  }
   if (entry.action === 'CA_PERMISSIONS_UPDATED') {
     const ov = (d.overrides ?? {}) as Record<string, unknown>;
     const custom = PERMISSION_META.filter(
@@ -169,6 +175,7 @@ export const AdminCaControlPanel: React.FC = () => {
 
   const [selectedCircId, setSelectedCircId] = useState<CirconscriptionId | null>(null);
   const [previewCircId, setPreviewCircId] = useState<CirconscriptionId | null>(null);
+  const [accountsExportOpen, setAccountsExportOpen] = useState(false);
 
   // Modal local state
   const [modalError, setModalError] = useState<string | null>(null);
@@ -523,18 +530,29 @@ export const AdminCaControlPanel: React.FC = () => {
               Un seul compte actif par CA · Permissions granulaires globales et surcharges immédiates · Aperçu en lecture seule (aucune interception visible).
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              void loadOverview(true);
-              void loadActivity(activityFilter);
-            }}
-            disabled={refreshing}
-            className="inline-flex min-h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#dce4f0] bg-[#f4f6fa] px-4 py-2 text-xs font-semibold text-[#0a192f] transition hover:border-[#0b3a8f]/45 hover:bg-[#eef3fa] disabled:opacity-60 dark:border-slate-700 dark:bg-[#132640] dark:text-slate-100 dark:hover:border-sky-400/60 dark:hover:text-white"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            <span>Actualiser</span>
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setAccountsExportOpen(true)}
+              disabled={items.length === 0}
+              className="inline-flex min-h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:opacity-60"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              <span>Comptes CA en Excel</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void loadOverview(true);
+                void loadActivity(activityFilter);
+              }}
+              disabled={refreshing}
+              className="inline-flex min-h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#dce4f0] bg-[#f4f6fa] px-4 py-2 text-xs font-semibold text-[#0a192f] transition hover:border-[#0b3a8f]/45 hover:bg-[#eef3fa] disabled:opacity-60 dark:border-slate-700 dark:bg-[#132640] dark:text-slate-100 dark:hover:border-sky-400/60 dark:hover:text-white"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              <span>Actualiser</span>
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 divide-y divide-[#eef3fa] sm:grid-cols-4 sm:divide-x sm:divide-y-0 dark:divide-slate-800/80">
@@ -1017,6 +1035,17 @@ export const AdminCaControlPanel: React.FC = () => {
           </div>
         )}
       </section>
+
+      {accountsExportOpen && (
+        <CaAccountsExportModal
+          items={items}
+          onClose={() => setAccountsExportOpen(false)}
+          onProvisioned={() => {
+            void loadOverview(true);
+            void loadActivity(activityFilter);
+          }}
+        />
+      )}
 
       {/* Per-CA Management Modal — fully dual-theme */}
       {selectedItem && (
