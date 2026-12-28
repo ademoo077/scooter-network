@@ -5,8 +5,17 @@ import {
   AuthenticatedRequest,
   createAuthMiddleware,
   getClientIp,
+  hashPassword,
   requireRole,
+  revokeUserSessions,
 } from '../auth';
+import {
+  buildCaAccountsWorkbook,
+  generateCaTemporaryPassword,
+  type CaAccountAction,
+  type CaAccountCredential,
+} from '../caAccountsExcel';
+import { getServerConfig } from '../config';
 import {
   getCaDefaultPermissions,
   getCaPermissionOverrides,
@@ -19,10 +28,12 @@ import {
   asyncHandler,
   getAppSettings,
   saveAppSettings,
+  type AppDatabase,
   type QueryableDb,
 } from '../db';
 import { CIRCONSCRIPTIONS } from '../referentiel';
 import type { EffectiveScope } from '../scope';
+import type { TelemetryHub } from '../telemetry';
 import type {
   CaPermissionOverrides,
   CaPermissions,
@@ -56,6 +67,42 @@ const perCaPermissionsPatchSchema = z.object({
   canMap: z.boolean().nullable().optional(),
   canViewHistory: z.boolean().nullable().optional(),
 });
+
+const provisionAccountsSchema = z.object({
+  accounts: z
+    .array(
+      z.object({
+        circonscriptionId: z.string().trim().refine(isValidCirconscriptionId),
+        action: z.enum(['create', 'reset', 'reactivate']),
+        userId: z.number().int().positive().optional(),
+      })
+    )
+    .min(1)
+    .max(CIRCONSCRIPTIONS.length),
+});
+
+class ProvisionConflict extends Error {}
+
+function isActiveFlag(value: boolean | number): boolean {
+  return value === true || value === 1;
+}
+
+function resolveLoginUrl(req: AuthenticatedRequest): string {
+  const configured = getServerConfig().appUrl?.replace(/\/+$/, '');
+  if (configured) return `${configured}/`;
+  const origin = req.get('origin');
+  if (origin) {
+    try {
+      const parsed = new URL(origin);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return `${parsed.origin}/`;
+      }
+    } catch {
+      // fall through to the request host
+    }
+  }
+  return `${req.protocol}://${req.get('host') || 'localhost'}/`;
+}
 
 interface AnomalyLiteRow {
   id: string;
@@ -92,12 +139,199 @@ interface AuditRow {
   created_at: Date | string;
 }
 
-export function createAdminCaRouter(db: QueryableDb): Router {
+export function createAdminCaRouter(db: AppDatabase, telemetryHub?: TelemetryHub): Router {
   const router = Router();
   const requireAuth = createAuthMiddleware(db);
 
   // Entire router is strictly admin-only
   router.use(requireAuth, requireRole('admin'));
+
+  let provisioning = false;
+
+  // Creates or resets CA accounts in one batch and returns the temporary
+  // passwords once, with an Excel workbook. Passwords are only stored hashed.
+  router.post(
+    '/accounts/provision',
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const parsed = provisionAccountsSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          code: 'VALIDATION_ERROR',
+          error: 'Sélection de comptes CA invalide.',
+        });
+        return;
+      }
+      const requested = new Map(parsed.data.accounts.map((a) => [a.circonscriptionId, a]));
+      if (requested.size !== parsed.data.accounts.length) {
+        res.status(400).json({
+          code: 'VALIDATION_ERROR',
+          error: 'Une même daïra est sélectionnée plusieurs fois.',
+        });
+        return;
+      }
+      if (provisioning) {
+        res.status(409).json({
+          code: 'PROVISIONING_IN_PROGRESS',
+          error: 'Une génération de comptes CA est déjà en cours.',
+        });
+        return;
+      }
+      provisioning = true;
+      try {
+        const settings = await getAppSettings(db);
+        const targets = CIRCONSCRIPTIONS.filter((c) => requested.has(c.id));
+
+        const loadPlan = async (q: QueryableDb) => {
+          const plan: {
+            circ: (typeof CIRCONSCRIPTIONS)[number];
+            action: CaAccountAction;
+            existing: { id: number; username: string } | null;
+          }[] = [];
+          for (const circ of targets) {
+            const want = requested.get(circ.id)!;
+            const rows = await q.all<{ id: number; username: string; active: boolean | number }>(
+              `SELECT id, username, active FROM users
+                WHERE role = 'responsable_ca' AND circonscription_id = $1
+                ORDER BY created_at DESC`,
+              [circ.id]
+            );
+            const active = rows.find((r) => isActiveFlag(r.active)) ?? null;
+            let existing: { id: number; username: string } | null = null;
+            if (want.action === 'create') {
+              if (rows.length > 0) throw new ProvisionConflict(circ.label);
+            } else if (want.action === 'reset') {
+              if (!active || active.id !== want.userId) throw new ProvisionConflict(circ.label);
+              existing = active;
+            } else {
+              const inactive = rows.find((r) => r.id === want.userId && !isActiveFlag(r.active));
+              if (active || !inactive) throw new ProvisionConflict(circ.label);
+              existing = inactive;
+            }
+            plan.push({ circ, action: want.action, existing });
+          }
+          return plan;
+        };
+
+        await loadPlan(db);
+
+        const secrets = new Map<string, { password: string; hash: string }>();
+        for (const circ of targets) {
+          const password = generateCaTemporaryPassword(settings.minPasswordLength);
+          secrets.set(circ.id, { password, hash: await hashPassword(password) });
+        }
+
+        const ip = getClientIp(req);
+        const loginUrl = resolveLoginUrl(req);
+        const { accounts, workbook } = await db.transaction(async (tx) => {
+          const plan = await loadPlan(tx);
+          const result: CaAccountCredential[] = [];
+          for (const { circ, action, existing } of plan) {
+            const secret = secrets.get(circ.id)!;
+            let userId: number;
+            let username: string;
+            if (existing) {
+              userId = existing.id;
+              username = existing.username;
+              await tx.run(
+                `UPDATE users SET password_hash = $1, must_change_password = 1, active = 1, updated_at = now()
+                  WHERE id = $2`,
+                [secret.hash, userId]
+              );
+              await revokeUserSessions(tx, userId);
+              await writeAuditLog(tx, {
+                userId: req.authUser!.id,
+                action: 'RESET_PASSWORD',
+                entity: 'user',
+                entityId: userId,
+                details: { username, source: 'ca_accounts_excel', reactivated: action === 'reactivate' },
+                ip,
+              });
+            } else {
+              const base = `ca_${circ.id}`;
+              username = base;
+              for (let n = 2; ; n += 1) {
+                const taken = await tx.get<{ id: number }>(
+                  'SELECT id FROM users WHERE lower(username) = $1',
+                  [username]
+                );
+                if (!taken) break;
+                username = `${base}_${n}`;
+              }
+              const inserted = await tx.get<{ id: number }>(
+                `INSERT INTO users (username, full_name, role, section_id, circonscription_id, phone, password_hash, must_change_password, active)
+                 VALUES ($1, $2, 'responsable_ca', NULL, $3, NULL, $4, 1, 1)
+                 RETURNING id`,
+                [username, `Circonscription Administrative ${circ.label}`, circ.id, secret.hash]
+              );
+              userId = inserted!.id;
+              await writeAuditLog(tx, {
+                userId: req.authUser!.id,
+                action: 'CREATE_USER',
+                entity: 'user',
+                entityId: userId,
+                details: {
+                  username,
+                  role: 'responsable_ca',
+                  sectionId: null,
+                  circonscriptionId: circ.id,
+                  source: 'ca_accounts_excel',
+                },
+                ip,
+              });
+            }
+            result.push({
+              circonscriptionId: circ.id,
+              label: circ.label,
+              labelAr: circ.labelAr,
+              userId,
+              username,
+              temporaryPassword: secret.password,
+              action,
+            });
+          }
+          await writeAuditLog(tx, {
+            userId: req.authUser!.id,
+            action: 'CA_ACCOUNTS_PROVISIONED',
+            entity: 'ca_permissions',
+            entityId: 'global',
+            details: { count: result.length, circonscriptions: result.map((a) => a.circonscriptionId) },
+            ip,
+          });
+          return { accounts: result, workbook: await buildCaAccountsWorkbook(result, loginUrl) };
+        });
+
+        for (const a of accounts) {
+          if (a.action !== 'create') telemetryHub?.disconnectUserSockets(a.userId, 'password_reset');
+        }
+
+        const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Algiers' }).format(new Date());
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(201).json({
+          accounts,
+          fileName: `comptes-ca-dairas-${day}.xlsx`,
+          xlsxBase64: workbook.toString('base64'),
+        });
+      } catch (err) {
+        if (err instanceof ProvisionConflict) {
+          res.status(409).json({
+            code: 'CA_ACCOUNT_STATE_CHANGED',
+            error: `L'état du compte de ${err.message} a changé. Actualisez la page et réessayez.`,
+          });
+          return;
+        }
+        if ((err as { code?: string })?.code === '23505') {
+          res.status(409).json({
+            code: 'CA_ACCOUNT_STATE_CHANGED',
+            error: 'Un compte CA a été modifié entre-temps. Actualisez la page et réessayez.',
+          });
+          return;
+        }
+        throw err;
+      } finally {
+        provisioning = false;
+      }
+    })
+  );
 
   router.get(
     '/overview',
