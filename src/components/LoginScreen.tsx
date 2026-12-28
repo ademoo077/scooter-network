@@ -515,12 +515,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       ? 'خليج الجزائر · تغطية شاملة لإقليم الولاية'
       : "Baie d'Alger · Couverture territoriale complète"
   );
-  const badgeText = pickLocalized(
-    effectiveLang,
-    cfg.securityBadgeFr,
-    cfg.securityBadgeAr,
-    isAr ? 'ولوج مؤمّن · ولاية الجزائر' : 'Accès sécurisé · Wilaya 16'
-  );
   const cardTitle = effectiveNeedsSetup
     ? pickLocalized(
         effectiveLang,
@@ -569,12 +563,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     cfg.forgotHintFr,
     cfg.forgotHintAr,
     t('loginForgotHint')
-  );
-  const securityNoteText = pickLocalized(
-    effectiveLang,
-    cfg.securityNoteFr,
-    cfg.securityNoteAr,
-    t('loginSecurityNote')
   );
   const footerText = pickLocalized(
     effectiveLang,
@@ -946,20 +934,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           )}
 
           <div className={isCompact ? 'mb-3.5 sm:mb-4' : 'mb-4 sm:mb-5 lg:mb-6'}>
-            {cfg.showSecurityBadge && badgeText && (
-              <div
-                className={`mb-3 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold ${
-                  useIsolatedPreviewTheme
-                    ? isDark
-                      ? 'border-[#2b4d82] bg-[#163059] text-[#9ec2ff]'
-                      : 'border-[#c5d7f5] bg-[#eef3fa] text-[#0b3a8f]'
-                    : 'border-primary/20 bg-primary/8 text-primary'
-                }`}
-              >
-                <ShieldCheck className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-                <span>{badgeText}</span>
-              </div>
-            )}
             <h1
               className={`font-display font-extrabold tracking-tight ${inkTextCls} ${
                 isCompact ? 'text-lg sm:text-xl' : 'text-xl sm:text-[1.65rem]'
@@ -1249,18 +1223,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </div>
             )}
           </form>
-
-          {cfg.showSecurityNote && securityNoteText && (
-            <div
-              className={`mt-5 flex items-start gap-2.5 border-t pt-4 text-xs leading-relaxed ${borderLineCls} ${mutedTextCls}`}
-            >
-              <CheckCircle2
-                className="mt-0.5 h-4 w-4 shrink-0 text-emerald"
-                strokeWidth={1.75}
-              />
-              <span>{securityNoteText}</span>
-            </div>
-          )}
 
           {hasSupportInfo && (
             <div
