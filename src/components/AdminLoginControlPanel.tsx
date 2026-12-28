@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -243,6 +243,42 @@ function BilingualInput({
     </div>
   );
 }
+
+const DESKTOP_PREVIEW_WIDTH = 1280;
+
+/** Renders its content at a desktop width and scales it down to the available space. */
+const ScaledDesktopPreview: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const outerRef = useRef<HTMLDivElement>(null);
+  const innerRef = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState({ scale: 0.4, height: 320 });
+
+  useEffect(() => {
+    const outer = outerRef.current;
+    const inner = innerRef.current;
+    if (!outer || !inner) return;
+    const measure = () => {
+      const scale = outer.clientWidth / DESKTOP_PREVIEW_WIDTH;
+      setBox({ scale, height: inner.offsetHeight * scale });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(outer);
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div ref={outerRef} className="relative w-full overflow-hidden" style={{ height: box.height }}>
+      <div
+        ref={innerRef}
+        className="absolute top-0 left-0 origin-top-left"
+        style={{ width: DESKTOP_PREVIEW_WIDTH, transform: `scale(${box.scale})` }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+};
 
 export const AdminLoginControlPanel: React.FC<AdminLoginControlPanelProps> = ({
   settings,
@@ -1240,7 +1276,8 @@ export const AdminLoginControlPanel: React.FC<AdminLoginControlPanelProps> = ({
                 previewDevice === 'mobile' ? 'max-w-[360px]' : 'w-full'
               }`}
             >
-              <div className={previewDevice === 'desktop' ? 'origin-top scale-[0.72] w-[138.8%] -mb-[28%]' : ''}>
+              {previewDevice === 'desktop' ? (
+                <ScaledDesktopPreview>
                 <LoginScreen
                   isPreview
                   previewConfig={cfg}
@@ -1248,7 +1285,16 @@ export const AdminLoginControlPanel: React.FC<AdminLoginControlPanelProps> = ({
                   previewNeedsSetup={previewNeedsSetup}
                   previewDarkMode={previewDarkMode}
                 />
-              </div>
+                </ScaledDesktopPreview>
+              ) : (
+                <LoginScreen
+                  isPreview
+                  previewConfig={cfg}
+                  previewLang={previewLang}
+                  previewNeedsSetup={previewNeedsSetup}
+                  previewDarkMode={previewDarkMode}
+                />
+              )}
             </div>
           </div>
         </section>
