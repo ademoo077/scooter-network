@@ -12,6 +12,7 @@ import {
   Radio,
   RefreshCw,
   TrendingUp,
+  X,
 } from 'lucide-react';
 import algiersNightSat from '../../assets/images/algiers_satellite_night_1797895174757.jpg';
 import algiersDaySat from '../../assets/images/algiers_satellite_day_1797895173309.jpg';
@@ -90,7 +91,12 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
     const { domains, anomalyTypes } = useTaxonomy();
     const [heroImgError, setHeroImgError] = useState(false);
     const [activeFilter, setActiveFilter] = useState<DirectionQuickFilter | null>(null);
+    const [selectedEpicFilter, setSelectedEpicFilter] = useState<{
+      epic: string;
+      status: 'all' | 'treated' | 'untreated';
+    } | null>(null);
     const filteredListRef = useRef<HTMLDivElement | null>(null);
+    const epicDetailRef = useRef<HTMLDivElement | null>(null);
 
     const currentWeek = stats?.week ?? '';
 
@@ -161,6 +167,27 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
         if (next && filter !== 'today') {
           window.setTimeout(() => {
             filteredListRef.current?.scrollIntoView({
+              behavior: 'smooth',
+              block: 'nearest',
+            });
+          }, 40);
+        }
+        return next;
+      });
+    };
+
+    const handleToggleEpicFilter = (
+      epic: string,
+      status: 'all' | 'treated' | 'untreated'
+    ) => {
+      setSelectedEpicFilter((prev) => {
+        const next =
+          prev && prev.epic === epic && prev.status === status
+            ? null
+            : { epic, status };
+        if (next) {
+          window.setTimeout(() => {
+            epicDetailRef.current?.scrollIntoView({
               behavior: 'smooth',
               block: 'nearest',
             });
@@ -300,6 +327,41 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
         epicBreakdownList,
       };
     }, [scopedAnomalies, isAr]);
+
+    const selectedEpicDetail = useMemo(() => {
+      if (!selectedEpicFilter) return null;
+      const allForEpic = scopedAnomalies.filter(
+        (a) => (a.epic || '—').trim() === selectedEpicFilter.epic
+      );
+      const treatedList: AnomalyRecord[] = [];
+      const untreatedList: AnomalyRecord[] = [];
+      for (const item of allForEpic) {
+        if (item.status === 'treated') treatedList.push(item);
+        else untreatedList.push(item);
+      }
+      const list =
+        selectedEpicFilter.status === 'treated'
+          ? treatedList
+          : selectedEpicFilter.status === 'untreated'
+            ? untreatedList
+            : allForEpic;
+      const sorted = [...list].sort((a, b) => {
+        const aIso = parseFrDateToIso(a.reportedAt) ?? '';
+        const bIso = parseFrDateToIso(b.reportedAt) ?? '';
+        if (aIso !== bIso) return bIso.localeCompare(aIso);
+        const aTs = Date.parse(a.updatedAt || '') || 0;
+        const bTs = Date.parse(b.updatedAt || '') || 0;
+        return bTs - aTs;
+      });
+      return {
+        epic: selectedEpicFilter.epic,
+        status: selectedEpicFilter.status,
+        totalCount: allForEpic.length,
+        treatedCount: treatedList.length,
+        untreatedCount: untreatedList.length,
+        items: sorted,
+      };
+    }, [scopedAnomalies, selectedEpicFilter]);
 
     const cardClass = getDirectionSurfaceClass(isDark);
     const mutedText = isDark ? 'text-slate-300' : 'text-slate-600';
@@ -1141,6 +1203,9 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
                               {t('directionKpiUntreated')}
                             </span>
                           </span>
+                          <span className={`hidden sm:inline ${subtleText}`}>
+                            · {isAr ? 'اضغط على جزء من الشريط لعرض الملفات' : 'Cliquez sur une barre pour voir les anomalies'}
+                          </span>
                         </div>
                       </div>
                       <button
@@ -1162,41 +1227,151 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
                       <div className="space-y-3">
                         {executiveMetrics.epicBreakdownList.map((row) => {
                           const epicStyle = getEpicColorClasses(row.epic, isDark);
+                          const isRowActive = selectedEpicFilter?.epic === row.epic;
+                          const isAllActive = isRowActive && selectedEpicFilter?.status === 'all';
+                          const isTreatedActive =
+                            isRowActive && selectedEpicFilter?.status === 'treated';
+                          const isUntreatedActive =
+                            isRowActive && selectedEpicFilter?.status === 'untreated';
                           return (
-                            <div key={row.epic} className="space-y-1.5">
+                            <div
+                              key={row.epic}
+                              className={`space-y-1.5 rounded-xl p-1.5 -mx-1.5 transition-colors ${
+                                isRowActive
+                                  ? isDark
+                                    ? 'bg-white/[0.04]'
+                                    : 'bg-slate-100/70'
+                                  : ''
+                              }`}
+                            >
                               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                                <span
-                                  className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[11px] font-bold tracking-wide ${epicStyle.badge}`}
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleEpicFilter(row.epic, 'all')}
+                                  aria-pressed={isAllActive}
+                                  title={
+                                    isAr
+                                      ? `عرض جميع ملفات ${row.epic}`
+                                      : `Afficher tous les dossiers ${row.epic}`
+                                  }
+                                  className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[11px] font-bold tracking-wide transition-all cursor-pointer hover:opacity-90 ${epicStyle.badge} ${
+                                    isAllActive
+                                      ? isDark
+                                        ? 'ring-2 ring-[#7aa7ff]'
+                                        : 'ring-2 ring-[#0b3a8f]'
+                                      : ''
+                                  }`}
                                 >
                                   {row.epic}
-                                </span>
-                                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 tabular-nums text-[11px] font-semibold">
-                                  <span className={isDark ? 'text-emerald-300' : 'text-emerald-700'}>
+                                  <span className="ms-1.5 font-semibold opacity-75 tabular-nums">
+                                    {row.total}
+                                  </span>
+                                </button>
+                                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums text-[11px] font-semibold">
+                                  <button
+                                    type="button"
+                                    disabled={row.treated === 0}
+                                    onClick={() => handleToggleEpicFilter(row.epic, 'treated')}
+                                    aria-pressed={isTreatedActive}
+                                    title={
+                                      isAr
+                                        ? `عرض الملفات المعالجة لـ ${row.epic}`
+                                        : `Afficher les anomalies traitées de ${row.epic}`
+                                    }
+                                    className={`rounded-md px-1.5 py-0.5 transition-colors disabled:cursor-default disabled:opacity-60 cursor-pointer ${
+                                      isTreatedActive
+                                        ? isDark
+                                          ? 'bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400'
+                                          : 'bg-emerald-100 text-emerald-900 ring-1 ring-emerald-500'
+                                        : isDark
+                                          ? 'text-emerald-300 hover:bg-emerald-500/15'
+                                          : 'text-emerald-700 hover:bg-emerald-50'
+                                    }`}
+                                  >
                                     {row.treated} ({row.treatedPct}%)
-                                  </span>
+                                  </button>
                                   <span className={subtleText} aria-hidden="true">·</span>
-                                  <span className={isDark ? 'text-rose-300' : 'text-red-700'}>
+                                  <button
+                                    type="button"
+                                    disabled={row.untreated === 0}
+                                    onClick={() => handleToggleEpicFilter(row.epic, 'untreated')}
+                                    aria-pressed={isUntreatedActive}
+                                    title={
+                                      isAr
+                                        ? `عرض الملفات غير المعالجة لـ ${row.epic}`
+                                        : `Afficher les anomalies non traitées de ${row.epic}`
+                                    }
+                                    className={`rounded-md px-1.5 py-0.5 transition-colors disabled:cursor-default disabled:opacity-60 cursor-pointer ${
+                                      isUntreatedActive
+                                        ? isDark
+                                          ? 'bg-rose-500/25 text-rose-200 ring-1 ring-rose-400'
+                                          : 'bg-rose-100 text-rose-900 ring-1 ring-rose-500'
+                                        : isDark
+                                          ? 'text-rose-300 hover:bg-rose-500/15'
+                                          : 'text-red-700 hover:bg-rose-50'
+                                    }`}
+                                  >
                                     {row.untreated} ({row.untreatedPct}%)
-                                  </span>
+                                  </button>
                                 </div>
                               </div>
                               <div
-                                className={`flex h-2.5 w-full gap-[2px] overflow-hidden rounded-full ${
+                                className={`flex h-3.5 w-full gap-[2px] overflow-hidden rounded-full ${
                                   isDark ? 'bg-white/10' : 'bg-slate-200/80'
                                 }`}
-                                role="img"
+                                role="group"
                                 aria-label={`${row.epic}: ${row.treatedPct}% ${t('directionKpiTreated')}, ${row.untreatedPct}% ${t('directionKpiUntreated')}`}
                               >
-                                {row.treatedPct > 0 ? (
-                                  <div
-                                    style={{ width: `${row.treatedPct}%` }}
-                                    className="h-full rounded-s-full bg-emerald-500 transition-[width] duration-300 motion-reduce:transition-none"
+                                {row.treated > 0 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleEpicFilter(row.epic, 'treated')}
+                                    aria-pressed={isTreatedActive}
+                                    aria-label={`${row.epic} — ${row.treated} ${t('directionKpiTreated')} (${row.treatedPct}%)`}
+                                    title={
+                                      isAr
+                                        ? `عرض ${row.treated} ملف معالج لـ ${row.epic}`
+                                        : `Afficher les ${row.treated} anomalies traitées (${row.epic})`
+                                    }
+                                    style={{
+                                      width: `${Math.max(row.treatedPct, row.untreated > 0 ? 4 : 100)}%`,
+                                      minWidth: '12px',
+                                    }}
+                                    className={`h-full cursor-pointer bg-emerald-500 transition-all duration-200 hover:bg-emerald-400 motion-reduce:transition-none ${
+                                      row.untreated > 0 ? 'rounded-s-full' : 'rounded-full'
+                                    } ${
+                                      isTreatedActive
+                                        ? 'ring-2 ring-inset ring-white/90 brightness-110'
+                                        : isUntreatedActive
+                                          ? 'opacity-45 hover:opacity-85'
+                                          : ''
+                                    }`}
                                   />
                                 ) : null}
-                                {row.untreatedPct > 0 ? (
-                                  <div
-                                    style={{ width: `${row.untreatedPct}%` }}
-                                    className="h-full rounded-e-full bg-rose-500 transition-[width] duration-300 motion-reduce:transition-none"
+                                {row.untreated > 0 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleEpicFilter(row.epic, 'untreated')}
+                                    aria-pressed={isUntreatedActive}
+                                    aria-label={`${row.epic} — ${row.untreated} ${t('directionKpiUntreated')} (${row.untreatedPct}%)`}
+                                    title={
+                                      isAr
+                                        ? `عرض ${row.untreated} ملف غير معالج لـ ${row.epic}`
+                                        : `Afficher les ${row.untreated} anomalies non traitées (${row.epic})`
+                                    }
+                                    style={{
+                                      width: `${Math.max(row.untreatedPct, row.treated > 0 ? 4 : 100)}%`,
+                                      minWidth: '12px',
+                                    }}
+                                    className={`h-full cursor-pointer bg-rose-500 transition-all duration-200 hover:bg-rose-400 motion-reduce:transition-none ${
+                                      row.treated > 0 ? 'rounded-e-full' : 'rounded-full'
+                                    } ${
+                                      isUntreatedActive
+                                        ? 'ring-2 ring-inset ring-white/90 brightness-110'
+                                        : isTreatedActive
+                                          ? 'opacity-45 hover:opacity-85'
+                                          : ''
+                                    }`}
                                   />
                                 ) : null}
                               </div>
@@ -1205,6 +1380,153 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
                         })}
                       </div>
                     )}
+
+                    {selectedEpicDetail ? (
+                      <div
+                        ref={epicDetailRef}
+                        className={`space-y-3 border-t pt-4 ${dividerClass}`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-bold tracking-wide ${
+                                getEpicColorClasses(selectedEpicDetail.epic, isDark).badge
+                              }`}
+                            >
+                              {selectedEpicDetail.epic}
+                            </span>
+                            <span className={`text-xs font-semibold ${primaryText}`}>
+                              {selectedEpicDetail.status === 'untreated'
+                                ? isAr
+                                  ? 'الملفات غير المعالجة'
+                                  : 'Anomalies non traitées'
+                                : selectedEpicDetail.status === 'treated'
+                                  ? isAr
+                                    ? 'الملفات المعالجة'
+                                    : 'Anomalies traitées'
+                                  : isAr
+                                    ? 'جميع الملفات'
+                                    : 'Tous les dossiers'}
+                            </span>
+                            <span className={`text-xs font-semibold tabular-nums ${subtleText}`}>
+                              ({selectedEpicDetail.items.length})
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedEpicFilter(null)}
+                            aria-label={isAr ? 'إغلاق القائمة' : 'Fermer la liste'}
+                            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+                              isDark
+                                ? 'border-white/15 text-slate-300 hover:bg-white/10 hover:text-white'
+                                : 'border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-950'
+                            }`}
+                          >
+                            <X className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        </div>
+
+                        <div
+                          className="flex flex-wrap items-center gap-1.5"
+                          role="tablist"
+                          aria-label={isAr ? 'تصفية حسب الحالة' : 'Filtrer par statut'}
+                        >
+                          {(
+                            [
+                              {
+                                id: 'all',
+                                label: isAr ? 'الكل' : 'Tous',
+                                count: selectedEpicDetail.totalCount,
+                                activeCls: isDark
+                                  ? 'bg-[#7aa7ff]/20 text-white border-[#7aa7ff]/50'
+                                  : 'bg-[#0b3a8f] text-white border-[#0b3a8f]',
+                              },
+                              {
+                                id: 'untreated',
+                                label: t('directionKpiUntreated'),
+                                count: selectedEpicDetail.untreatedCount,
+                                activeCls: isDark
+                                  ? 'bg-rose-500/20 text-rose-200 border-rose-400/60'
+                                  : 'bg-rose-600 text-white border-rose-600',
+                              },
+                              {
+                                id: 'treated',
+                                label: t('directionKpiTreated'),
+                                count: selectedEpicDetail.treatedCount,
+                                activeCls: isDark
+                                  ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/60'
+                                  : 'bg-emerald-600 text-white border-emerald-600',
+                              },
+                            ] as const
+                          ).map((tab) => {
+                            const active = selectedEpicDetail.status === tab.id;
+                            return (
+                              <button
+                                key={tab.id}
+                                type="button"
+                                role="tab"
+                                aria-selected={active}
+                                onClick={() =>
+                                  setSelectedEpicFilter({
+                                    epic: selectedEpicDetail.epic,
+                                    status: tab.id,
+                                  })
+                                }
+                                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                                  active
+                                    ? tab.activeCls
+                                    : isDark
+                                      ? 'border-white/10 text-slate-300 hover:bg-white/[0.06]'
+                                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                                }`}
+                              >
+                                <span>{tab.label}</span>
+                                <span className="tabular-nums opacity-85">{tab.count}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {selectedEpicDetail.items.length === 0 ? (
+                          <p className={`py-6 text-center text-xs ${subtleText}`}>
+                            {isAr
+                              ? 'لا توجد ملفات مطابقة لهذا التصنيف.'
+                              : 'Aucun dossier correspondant à ce filtre.'}
+                          </p>
+                        ) : (
+                          <ul
+                            className={`dir-scroll max-h-[420px] overflow-y-auto divide-y pe-1.5 ${dividerClass}`}
+                          >
+                            {selectedEpicDetail.items.map((item) => (
+                              <li
+                                key={item.id}
+                                style={CONTENT_VISIBILITY_ITEM_STYLE}
+                                className="py-1 first:pt-0 last:pb-0"
+                              >
+                                <DirectionAnomalyReadableRow
+                                  item={item}
+                                  domains={domains}
+                                  anomalyTypes={anomalyTypes}
+                                  isDark={isDark}
+                                  isAr={isAr}
+                                  dir={dir}
+                                  treatedLabel={t('directionKpiTreated')}
+                                  untreatedLabel={t('directionKpiUntreated')}
+                                  capturedLabel={t('directionKpiCaptured')}
+                                  criticalLabel={t('directionPriorityCritique')}
+                                  noLocationLabel={t('directionNoLocation')}
+                                  openLinkLabel={openLinkLabel}
+                                  sourceLinkLabel={sourceLinkLabel}
+                                  showCommune
+                                  showDate
+                                  onSelect={onSelectAnomaly}
+                                />
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    ) : null}
                   </section>
                 </div>
               </>

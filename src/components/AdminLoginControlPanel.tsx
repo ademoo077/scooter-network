@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -243,42 +243,6 @@ function BilingualInput({
     </div>
   );
 }
-
-const DESKTOP_PREVIEW_WIDTH = 1280;
-
-/** Renders its content at a desktop width and scales it down to the available space. */
-const ScaledDesktopPreview: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const outerRef = useRef<HTMLDivElement>(null);
-  const innerRef = useRef<HTMLDivElement>(null);
-  const [box, setBox] = useState({ scale: 0.4, height: 320 });
-
-  useEffect(() => {
-    const outer = outerRef.current;
-    const inner = innerRef.current;
-    if (!outer || !inner) return;
-    const measure = () => {
-      const scale = outer.clientWidth / DESKTOP_PREVIEW_WIDTH;
-      setBox({ scale, height: inner.offsetHeight * scale });
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(outer);
-    observer.observe(inner);
-    return () => observer.disconnect();
-  }, []);
-
-  return (
-    <div ref={outerRef} className="relative w-full overflow-hidden" style={{ height: box.height }}>
-      <div
-        ref={innerRef}
-        className="absolute top-0 left-0 origin-top-left"
-        style={{ width: DESKTOP_PREVIEW_WIDTH, transform: `scale(${box.scale})` }}
-      >
-        {children}
-      </div>
-    </div>
-  );
-};
 
 export const AdminLoginControlPanel: React.FC<AdminLoginControlPanelProps> = ({
   settings,
@@ -853,6 +817,13 @@ export const AdminLoginControlPanel: React.FC<AdminLoginControlPanelProps> = ({
                     description="Ligne bleu → émeraude en haut de la carte."
                   />
                   <ToggleTile
+                    checked={cfg.showSecurityBadge}
+                    onChange={(v) => updateCfg({ showSecurityBadge: v })}
+                    title="Badge « Accès sécurisé »"
+                    description="Petit badge au-dessus du titre principal."
+                    icon={ShieldCheck}
+                  />
+                  <ToggleTile
                     checked={cfg.showCapsLockWarning}
                     onChange={(v) => updateCfg({ showCapsLockWarning: v })}
                     title="Alerte Verr. Maj."
@@ -865,6 +836,13 @@ export const AdminLoginControlPanel: React.FC<AdminLoginControlPanelProps> = ({
                     title="Lien « Mot de passe oublié ? »"
                     description="Affiche une aide dépliable sous le bouton."
                     icon={HelpCircle}
+                  />
+                  <ToggleTile
+                    checked={cfg.showSecurityNote}
+                    onChange={(v) => updateCfg({ showSecurityNote: v })}
+                    title="Note de sécurité en bas de carte"
+                    description="Rappel cookie signé, blocage après 5 essais…"
+                    icon={CheckCircle2}
                   />
                   <ToggleTile
                     checked={cfg.showSeedDemoCheckbox}
@@ -912,6 +890,15 @@ export const AdminLoginControlPanel: React.FC<AdminLoginControlPanelProps> = ({
                 )}
 
                 <div className="space-y-3 border-t border-line pt-4">
+                  <BilingualInput
+                    label="Badge de sécurité"
+                    frValue={cfg.securityBadgeFr}
+                    arValue={cfg.securityBadgeAr}
+                    onFrChange={(v) => updateCfg({ securityBadgeFr: v })}
+                    onArChange={(v) => updateCfg({ securityBadgeAr: v })}
+                    frPlaceholder="Accès sécurisé · Wilaya 16"
+                    arPlaceholder="ولوج مؤمّن · ولاية الجزائر"
+                  />
                   <BilingualInput
                     label="Titre (mode Connexion)"
                     frValue={cfg.titleFr}
@@ -973,6 +960,14 @@ export const AdminLoginControlPanel: React.FC<AdminLoginControlPanelProps> = ({
                     arValue={cfg.forgotHintAr}
                     onFrChange={(v) => updateCfg({ forgotHintFr: v })}
                     onArChange={(v) => updateCfg({ forgotHintAr: v })}
+                    multiline
+                  />
+                  <BilingualInput
+                    label="Note de sécurité en bas de carte"
+                    frValue={cfg.securityNoteFr}
+                    arValue={cfg.securityNoteAr}
+                    onFrChange={(v) => updateCfg({ securityNoteFr: v })}
+                    onArChange={(v) => updateCfg({ securityNoteAr: v })}
                     multiline
                   />
                 </div>
@@ -1276,8 +1271,7 @@ export const AdminLoginControlPanel: React.FC<AdminLoginControlPanelProps> = ({
                 previewDevice === 'mobile' ? 'max-w-[360px]' : 'w-full'
               }`}
             >
-              {previewDevice === 'desktop' ? (
-                <ScaledDesktopPreview>
+              <div className={previewDevice === 'desktop' ? 'origin-top scale-[0.72] w-[138.8%] -mb-[28%]' : ''}>
                 <LoginScreen
                   isPreview
                   previewConfig={cfg}
@@ -1285,16 +1279,7 @@ export const AdminLoginControlPanel: React.FC<AdminLoginControlPanelProps> = ({
                   previewNeedsSetup={previewNeedsSetup}
                   previewDarkMode={previewDarkMode}
                 />
-                </ScaledDesktopPreview>
-              ) : (
-                <LoginScreen
-                  isPreview
-                  previewConfig={cfg}
-                  previewLang={previewLang}
-                  previewNeedsSetup={previewNeedsSetup}
-                  previewDarkMode={previewDarkMode}
-                />
-              )}
+              </div>
             </div>
           </div>
         </section>

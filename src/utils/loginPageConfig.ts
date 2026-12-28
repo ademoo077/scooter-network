@@ -39,7 +39,7 @@ export const DEFAULT_LOGIN_PAGE_CONFIG: LoginPageConfig = {
 
   // Auth card
   showTopAccentBar: true,
-  showSecurityBadge: false,
+  showSecurityBadge: true,
   securityBadgeFr: '',
   securityBadgeAr: '',
   titleFr: '',
@@ -58,7 +58,7 @@ export const DEFAULT_LOGIN_PAGE_CONFIG: LoginPageConfig = {
   showForgotPassword: true,
   forgotHintFr: '',
   forgotHintAr: '',
-  showSecurityNote: false,
+  showSecurityNote: true,
   securityNoteFr: '',
   securityNoteAr: '',
   showSupportContact: false,
@@ -257,7 +257,9 @@ export function countVisibleLoginSections(config: LoginPageConfig): {
     config.showHeader,
     config.showHeroPanel,
     config.showHeroPanel && config.showStatsCards && config.stats.some((s) => s.enabled),
+    config.showSecurityBadge,
     config.showForgotPassword,
+    config.showSecurityNote,
     config.showSupportContact,
     config.showFooter,
     config.showGlows,

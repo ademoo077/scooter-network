@@ -281,9 +281,8 @@ export const PWAInstallGuideModal: React.FC<PWAInstallGuideModalProps> = ({
   );
 };
 
-export const PWAInstallButton: React.FC<{ compactOnMobile?: boolean; onDark?: boolean }> = ({
+export const PWAInstallButton: React.FC<{ compactOnMobile?: boolean }> = ({
   compactOnMobile = false,
-  onDark = false,
 }) => {
   const {
     canInstall,
@@ -315,11 +314,7 @@ export const PWAInstallButton: React.FC<{ compactOnMobile?: boolean; onDark?: bo
         }}
         title={t('installApp')}
         aria-label={t('installApp')}
-        className={`inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] border text-xs font-bold cursor-pointer ${
-          onDark
-            ? 'min-h-10 border-white/25 bg-white/12 text-white backdrop-blur-sm hover:bg-white/20'
-            : 'min-h-11 border-emerald/35 bg-emerald/12 text-emerald hover:bg-emerald/18'
-        } ${
+        className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-emerald/35 bg-emerald/12 text-xs font-bold text-emerald hover:bg-emerald/18 cursor-pointer ${
           compactOnMobile ? 'min-w-11 px-2 sm:px-2.5' : 'px-3'
         }`}
       >
