@@ -25,6 +25,7 @@ import { isLocationInScope } from '../scope';
 import { normalizeSocialUrl as normalizeSocialPageUrl } from '../socialUrl';
 import { loadTaxonomy } from '../taxonomyStore';
 import { CirconscriptionId } from '../../src/types/anomaly';
+import { isScooterInterceptionHidden } from '../../src/utils/qualifyPolicy';
 
 const socialPageSchema = z.object({
   name: z.string().trim().min(2).max(120),
@@ -122,6 +123,11 @@ export function createReferentielRouter(db: QueryableDb): Router {
         ),
       ]);
 
+      const refSettings =
+        req.authUser!.role === 'scooter' ? await getAppSettings(db) : null;
+      const hideScooterInterceptions =
+        req.authUser!.role === 'scooter' &&
+        isScooterInterceptionHidden(refSettings);
       const visibleAnomalyRows = isCa
         ? await (async () => {
             const avantIds = await loadAvantPhotoAnomalyIds(
@@ -132,7 +138,11 @@ export function createReferentielRouter(db: QueryableDb): Router {
               isAnomalyVisibleToCa(a, scope, avantIds)
             );
           })()
-        : anomalyStatsRows;
+        : hideScooterInterceptions
+          ? anomalyStatsRows.filter(
+              (a) => (a.report_nature ?? 'signalement') !== 'interception'
+            )
+          : anomalyStatsRows;
 
       const countsByPageId = new Map<
         string,
@@ -222,7 +232,7 @@ export function createReferentielRouter(db: QueryableDb): Router {
             weekTreatedCount: counts.weekTreatedCount,
             weekUntreatedCount: counts.weekUntreatedCount,
           };
-          if (isCa) {
+          if (isCa || hideScooterInterceptions) {
             return base;
           }
           return {

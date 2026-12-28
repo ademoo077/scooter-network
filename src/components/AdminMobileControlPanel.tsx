@@ -10,8 +10,10 @@ import {
   ExternalLink,
   Fingerprint,
   HelpCircle,
+  Link2,
   ListChecks,
   Map as MapIcon,
+  MapPin,
   Megaphone,
   Mic,
   Phone,
@@ -36,6 +38,7 @@ import {
   ScooterTelemetryUnit,
 } from '../types/anomaly';
 import { api } from '../utils/api';
+import { normalizeQualifyAllowedRoles } from '../utils/qualifyPolicy';
 
 interface AdminMobileControlPanelProps {
   settings: AppSettings;
@@ -199,7 +202,13 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
         mobileEnableQuickPresets: true,
         mobileEnableXlModeToggle: true,
         scooterCanCreateAnomaly: true,
-        scooterCanQualifyInterception: true,
+        scooterCanQualifyInterception: false,
+        qualifyAllowedRoles: {
+          ...normalizeQualifyAllowedRoles(settings),
+          scooter: false,
+        },
+        scooterRequireVideoLink: true,
+        scooterRequireGpsOnCreate: true,
         scooterCanEditLocation: true,
         scooterCanAddSocialPage: true,
         allowOfflineQueue: true,
@@ -218,6 +227,11 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
         mobileEnableVoiceNotes: true,
         mobileEnableXlModeToggle: true,
         scooterCanCreateAnomaly: true,
+        scooterCanQualifyInterception: false,
+        qualifyAllowedRoles: {
+          ...normalizeQualifyAllowedRoles(settings),
+          scooter: false,
+        },
         scooterCanAddSocialPage: true,
         requireGpsOnTreatment: false,
         allowOfflineQueue: true,
@@ -233,6 +247,13 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
         mobileShowPagesTab: true,
         mobileShowHistoryTab: true,
         mobileShowBroadcastsBanner: true,
+        scooterCanQualifyInterception: false,
+        qualifyAllowedRoles: {
+          ...normalizeQualifyAllowedRoles(settings),
+          scooter: false,
+        },
+        scooterRequireVideoLink: true,
+        scooterRequireGpsOnCreate: true,
         requireBeforePhoto: true,
         requireAfterPhoto: true,
         requireGpsOnTreatment: true,
@@ -502,13 +523,38 @@ export const AdminMobileControlPanel: React.FC<AdminMobileControlPanelProps> = (
                 description="Autorise le scooter à ajouter une page manquante dans sa CA et commune."
               />
               <ToggleTile
-                checked={settings.scooterCanQualifyInterception}
+                checked={normalizeQualifyAllowedRoles(settings).scooter}
                 onChange={(v) =>
-                  onChange({ ...settings, scooterCanQualifyInterception: v })
+                  onChange({
+                    ...settings,
+                    scooterCanQualifyInterception: v,
+                    qualifyAllowedRoles: {
+                      ...normalizeQualifyAllowedRoles(settings),
+                      scooter: v,
+                    },
+                  })
                 }
                 icon={ShieldAlert}
-                title="Qualification d'interceptions"
-                description="Autorise la prise de photo avant sur place pour les interceptions."
+                title="Captation (« Capté ») sur scooter"
+                description="Désactivé par défaut. Contrôle complet par rôle dans Options & Paramètres."
+              />
+              <ToggleTile
+                checked={settings.scooterRequireVideoLink !== false}
+                onChange={(v) =>
+                  onChange({ ...settings, scooterRequireVideoLink: v })
+                }
+                icon={Link2}
+                title="Lien vidéo obligatoire"
+                description="Exige une URL HTTP/HTTPS lors du signalement scooter."
+              />
+              <ToggleTile
+                checked={settings.scooterRequireGpsOnCreate !== false}
+                onChange={(v) =>
+                  onChange({ ...settings, scooterRequireGpsOnCreate: v })
+                }
+                icon={MapPin}
+                title="GPS obligatoire au signalement"
+                description="Exige des coordonnées GPS dès la création scooter."
               />
               <ToggleTile
                 checked={settings.allowOfflineQueue}

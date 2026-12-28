@@ -13,6 +13,10 @@ import {
   DEFAULT_LOGIN_PAGE_CONFIG,
   normalizeLoginPageConfig,
 } from '../src/utils/loginPageConfig';
+import {
+  DEFAULT_QUALIFY_ALLOWED_ROLES,
+  normalizeQualifyAllowedRoles,
+} from '../src/utils/qualifyPolicy';
 import { getServerConfig, validateProductionConfig } from './config';
 import { createMemoryDatabase } from './memoryDb';
 import { MIGRATIONS } from './migrations/001_initial';
@@ -28,9 +32,12 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   minPasswordLength: 8,
   sessionHours: 8,
   scooterCanCreateAnomaly: true,
-  scooterCanQualifyInterception: true,
+  scooterCanQualifyInterception: false,
   scooterCanEditLocation: true,
   scooterCanAddSocialPage: true,
+  scooterRequireVideoLink: true,
+  scooterRequireGpsOnCreate: true,
+  qualifyAllowedRoles: { ...DEFAULT_QUALIFY_ALLOWED_ROLES },
   requireBeforePhoto: true,
   requireAfterPhoto: true,
   requireGpsOnTreatment: false,
@@ -324,20 +331,27 @@ export async function getAppSettings(db: QueryableDb): Promise<AppSettings> {
   if (row) {
     try {
       const parsed = JSON.parse(row.value_json) as Partial<AppSettings>;
+      const normalizedRoles = normalizeQualifyAllowedRoles(parsed);
       value = {
         ...DEFAULT_APP_SETTINGS,
         ...parsed,
+        qualifyAllowedRoles: normalizedRoles,
+        scooterCanQualifyInterception: normalizedRoles.scooter,
         loginPageConfig: normalizeLoginPageConfig(parsed.loginPageConfig),
       };
     } catch {
       value = {
         ...DEFAULT_APP_SETTINGS,
+        qualifyAllowedRoles: { ...DEFAULT_QUALIFY_ALLOWED_ROLES },
+        scooterCanQualifyInterception: DEFAULT_QUALIFY_ALLOWED_ROLES.scooter,
         loginPageConfig: normalizeLoginPageConfig(null),
       };
     }
   } else {
     value = {
       ...DEFAULT_APP_SETTINGS,
+      qualifyAllowedRoles: { ...DEFAULT_QUALIFY_ALLOWED_ROLES },
+      scooterCanQualifyInterception: DEFAULT_QUALIFY_ALLOWED_ROLES.scooter,
       loginPageConfig: normalizeLoginPageConfig(null),
     };
   }
@@ -349,9 +363,12 @@ export async function saveAppSettings(
   db: QueryableDb,
   next: AppSettings
 ): Promise<AppSettings> {
+  const normalizedRoles = normalizeQualifyAllowedRoles(next);
   const merged: AppSettings = {
     ...DEFAULT_APP_SETTINGS,
     ...next,
+    qualifyAllowedRoles: normalizedRoles,
+    scooterCanQualifyInterception: normalizedRoles.scooter,
     loginPageConfig: normalizeLoginPageConfig(next.loginPageConfig),
   };
   await db.run(

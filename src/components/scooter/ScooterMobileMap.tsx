@@ -215,24 +215,26 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
 
   const filteredAnomalies = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const effectiveFilterMode =
+      !canQualify && filterMode === 'interception' ? 'todo' : filterMode;
     return anomalies.filter((a) => {
       if (communeFilter !== 'all' && a.commune !== communeFilter) return false;
       const isInterception =
         (a.reportNature ?? 'signalement') === 'interception';
-      if (filterMode === 'todo' && a.status === 'treated') return false;
+      if (effectiveFilterMode === 'todo' && a.status === 'treated') return false;
       if (
-        filterMode === 'interception' &&
+        effectiveFilterMode === 'interception' &&
         (a.status === 'treated' || !isInterception)
       ) {
         return false;
       }
       if (
-        filterMode === 'signalement' &&
+        effectiveFilterMode === 'signalement' &&
         (a.status === 'treated' || isInterception)
       ) {
         return false;
       }
-      if (filterMode === 'treated' && a.status !== 'treated') return false;
+      if (effectiveFilterMode === 'treated' && a.status !== 'treated') return false;
 
       if (q) {
         const hay = `${a.reference} ${a.commune} ${a.location} ${a.domaineAr || ''} ${a.notes}`.toLowerCase();
@@ -240,7 +242,7 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
       }
       return true;
     });
-  }, [anomalies, communeFilter, filterMode, searchQuery]);
+  }, [anomalies, canQualify, communeFilter, filterMode, searchQuery]);
 
   const { geolocatedItems, ungeolocatedItems } = useMemo(() => {
     const geo: AnomalyRecord[] = [];
@@ -597,13 +599,17 @@ export const ScooterMobileMap: React.FC<ScooterMobileMapProps> = ({
       count: counts.todo,
       activeClass: 'scooter-chip-active shadow-xs',
     },
-    {
-      id: 'interception',
-      icon: X,
-      label: isAr ? 'مرصود' : 'Captés',
-      count: counts.interceptions,
-      activeClass: 'border-amber bg-amber text-white',
-    },
+    ...(canQualify
+      ? [
+          {
+            id: 'interception' as const,
+            icon: X,
+            label: isAr ? 'مرصود' : 'Captés',
+            count: counts.interceptions,
+            activeClass: 'border-amber bg-amber text-white',
+          },
+        ]
+      : []),
     {
       id: 'signalement',
       icon: X,

@@ -1118,6 +1118,26 @@ export const api = {
       { method: 'POST', json: { anomalyIds, assignedTo } }
     ),
 
+  previewConvertInterceptions: () =>
+    apiFetch<{
+      totalInterceptions: number;
+      withBeforePhotoAndGps: number;
+      withBeforePhotoOnly: number;
+    }>('/api/admin/anomalies/convert-interceptions/preview'),
+
+  convertInterceptions: (requireGps: boolean) =>
+    apiFetch<{
+      ok: boolean;
+      converted: number;
+      convertedIds: string[];
+      remainingInterceptions: number;
+      withBeforePhotoAndGps: number;
+      withBeforePhotoOnly: number;
+    }>('/api/admin/anomalies/convert-interceptions', {
+      method: 'POST',
+      json: { requireGps },
+    }),
+
   importLegacyData: (anomalies: unknown[], socialPages: unknown[]) =>
     apiFetch<{ importedAnomalies: number; importedPages: number }>(
       '/api/admin/import-legacy',

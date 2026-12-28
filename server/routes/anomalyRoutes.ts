@@ -61,6 +61,11 @@ import {
   computeWeeklyReport,
   parseFrDateToIso,
 } from '../../src/utils/aggregateReport';
+import {
+  canRoleQualifyInterception,
+  isScooterInterceptionHidden,
+  isValidHttpUrl,
+} from '../../src/utils/qualifyPolicy';
 
 const createAnomalySchema = z.object({
   week: z.string().refine((w) => isValidWeekId(w), 'Semaine invalide'),
@@ -526,6 +531,10 @@ export function createAnomalyRouter(
       const user = req.authUser!;
       const filters = parseListFilters(req.query);
 
+      const settings = await getAppSettings(db);
+      const hideScooterInterceptions =
+        user.role === 'scooter' && isScooterInterceptionHidden(settings);
+
       const build = async () => {
         const sw = scopeWhere(scope);
         const params: unknown[] = [...sw.params];
@@ -547,12 +556,18 @@ export function createAnomalyRouter(
             )
           );
         }
-        const scopedRows = await filterRowsForUserRole(db, user, scope, rows);
+        const scopedRows = await filterRowsForUserRole(db, user, scope, rows, {
+          hideScooterInterceptions,
+        });
         return { anomalies: await hydrateAnomalies(db, scopedRows) };
       };
 
       const variantKey = JSON.stringify([
-        user.role === 'responsable_ca' ? 'ca' : 'std',
+        user.role === 'responsable_ca'
+          ? 'ca'
+          : hideScooterInterceptions
+            ? 'scooter_no_int'
+            : 'std',
         scope.all,
         scope.all ? [] : Array.from(scope.circonscriptions).sort(),
         scope.all ? [] : Array.from(scope.communes).sort(),
@@ -713,6 +728,10 @@ export function createAnomalyRouter(
       );
 
       const isCa = req.authUser!.role === 'responsable_ca';
+      const historySettings = await getAppSettings(db);
+      const hideScooterHistoryInt =
+        req.authUser!.role === 'scooter' &&
+        isScooterInterceptionHidden(historySettings);
       const avantIds = isCa
         ? await loadAvantPhotoAnomalyIds(
             db,
@@ -724,6 +743,12 @@ export function createAnomalyRouter(
         .filter((r) => {
           if (r.deleted_at || !r.reference) return false;
           if (mineOnly && r.user_id !== userId) return false;
+          if (
+            hideScooterHistoryInt &&
+            (r.report_nature ?? 'signalement') === 'interception'
+          ) {
+            return false;
+          }
           if (isCa) {
             return isAnomalyVisibleToCa(
               {
@@ -824,6 +849,10 @@ export function createAnomalyRouter(
       }
 
       const isInterceptor = user.role === 'intercepteur_reseaux';
+      const isScooter = user.role === 'scooter';
+      const scooterInterceptionDisabled =
+        isScooter && isScooterInterceptionHidden(policySettings);
+
       if (isInterceptor && !d.sourceUrl?.trim()) {
         res.status(400).json({
           code: 'SOURCE_URL_REQUIRED',
@@ -831,6 +860,50 @@ export function createAnomalyRouter(
             'Le lien de la publication est obligatoire pour créer une interception.',
         });
         return;
+      }
+
+      if (isScooter && scooterInterceptionDisabled) {
+        const requireVideo = policySettings.scooterRequireVideoLink !== false;
+        const requireGps = policySettings.scooterRequireGpsOnCreate !== false;
+        const trimmedUrl = d.sourceUrl?.trim() ?? '';
+        if (requireVideo && !trimmedUrl) {
+          res.status(400).json({
+            code: 'VIDEO_LINK_REQUIRED',
+            error:
+              'Le lien de la vidéo (HTTP/HTTPS) est obligatoire pour créer un signalement.',
+          });
+          return;
+        }
+        if (trimmedUrl && !isValidHttpUrl(trimmedUrl)) {
+          res.status(400).json({
+            code: 'INVALID_VIDEO_LINK',
+            error:
+              'Le lien de la vidéo doit être une adresse HTTP ou HTTPS valide.',
+          });
+          return;
+        }
+        if (
+          requireGps &&
+          (!d.coordinates ||
+            !Number.isFinite(d.coordinates.lat) ||
+            !Number.isFinite(d.coordinates.lng) ||
+            (d.coordinates.lat === 0 && d.coordinates.lng === 0))
+        ) {
+          res.status(400).json({
+            code: 'GPS_REQUIRED',
+            error:
+              'La position GPS est obligatoire pour créer un signalement.',
+          });
+          return;
+        }
+        if (policySettings.requireBeforePhoto && !d.photoBefore?.trim()) {
+          res.status(400).json({
+            code: 'BEFORE_PHOTO_REQUIRED',
+            error:
+              'La photo AVANT est obligatoire pour créer un signalement.',
+          });
+          return;
+        }
       }
 
       if (d.sourceUrl?.trim()) {
@@ -978,20 +1051,23 @@ export function createAnomalyRouter(
 
       // Règle métier :
       // - intercepteur_reseaux => toujours origin='reseaux_sociaux', reportNature='interception', status='untreated', sans GPS ni photo AVANT
+      // - scooter (lorsque la captation est désactivée par Admin) => toujours 'signalement' non traité (jamais 'interception')
       // - Constat terrain => toujours 'signalement'
       // - Anomalie réseaux sociaux sans GPS ou sans photo AVANT (non clôturée) => 'interception' (statut 'untreated')
       // - Anomalie réseaux sociaux avec GPS + photo AVANT => 'signalement' prêt pour traitement direct
       const reportNature: ReportNature = isInterceptor
         ? 'interception'
-        : isTreated
+        : isScooter && scooterInterceptionDisabled
           ? 'signalement'
-          : isSocialOrigin
-            ? hasBeforePhoto && hasGps
-              ? 'signalement'
-              : 'interception'
-            : user.role === 'scooter'
-              ? 'signalement'
-              : d.reportNature ?? 'signalement';
+          : isTreated
+            ? 'signalement'
+            : isSocialOrigin
+              ? hasBeforePhoto && hasGps
+                ? 'signalement'
+                : 'interception'
+              : user.role === 'scooter'
+                ? 'signalement'
+                : d.reportNature ?? 'signalement';
       const initialStatus = isInterceptor
         ? 'untreated'
         : reportNature === 'interception' && !isTreated
@@ -1196,8 +1272,15 @@ export function createAnomalyRouter(
         [req.params.id]
       );
 
+      const detailSettings = await getAppSettings(db);
+      const isHiddenForScooter =
+        row &&
+        req.authUser!.role === 'scooter' &&
+        isScooterInterceptionHidden(detailSettings) &&
+        (row.report_nature ?? 'signalement') === 'interception';
       const isVisible =
         row &&
+        !isHiddenForScooter &&
         (req.authUser!.role === 'responsable_ca'
           ? await isSingleAnomalyVisibleToCa(db, row, req.authScope!)
           : isLocationInScope(row.circonscription, row.commune, req.authScope!));
@@ -1232,6 +1315,14 @@ export function createAnomalyRouter(
       }
 
       const editSettings = await getAppSettings(db);
+      if (
+        req.authUser!.role === 'scooter' &&
+        row.report_nature === 'interception' &&
+        isScooterInterceptionHidden(editSettings)
+      ) {
+        res.status(404).json({ code: 'NOT_FOUND', error: 'Anomalie introuvable.' });
+        return;
+      }
       if (
         !canEditAnomalyContent(req.authUser!, row, req.authScope!, {
           validationRequired: editSettings.validationRequired,
@@ -1577,6 +1668,14 @@ export function createAnomalyRouter(
       }
 
       const settings = await getAppSettings(db);
+      if (
+        user.role === 'scooter' &&
+        row.report_nature === 'interception' &&
+        isScooterInterceptionHidden(settings)
+      ) {
+        res.status(404).json({ code: 'NOT_FOUND', error: 'Anomalie introuvable.' });
+        return;
+      }
 
       if (nextStatus === 'treated' && !(user.role === 'admin' && force)) {
         const photoCounts = await db.all<{ kind: 'avant' | 'apres'; cnt: number }>(
@@ -1710,12 +1809,22 @@ export function createAnomalyRouter(
     })
   );
 
-  // Qualify an interception on site: capture Photo AVANT + GPS -> becomes Signalement (untreated)
+  // Qualify an interception: capture Photo AVANT + GPS -> becomes Signalement (untreated)
+  // Controlled dynamically by settings.qualifyAllowedRoles
   router.post(
     '/anomalies/:id/qualify',
     requireAuth,
-    requireRole('admin', 'chef_section', 'scooter'),
     asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const policySettings = await getAppSettings(db);
+      if (!canRoleQualifyInterception(req.authUser!.role, policySettings)) {
+        res.status(403).json({
+          code: 'QUALIFY_ROLE_DISABLED',
+          error:
+            'La fonction de captation (qualification d’interception) n’est pas autorisée pour votre rôle par l’administrateur.',
+        });
+        return;
+      }
+
       const row = await db.get<RawAnomalyRow>(
         'SELECT * FROM anomalies WHERE id = $1 AND deleted_at IS NULL',
         [req.params.id]
@@ -1729,27 +1838,10 @@ export function createAnomalyRouter(
         return;
       }
 
-      const policySettings = await getAppSettings(db);
-      if (
-        !canEditAnomalyContent(req.authUser!, row, req.authScope!, {
-          validationRequired: policySettings.validationRequired,
-        })
-      ) {
+      if (req.authUser!.role !== 'admin' && row.validation_status === 'valide') {
         res.status(403).json({
           code: 'LOCKED_AFTER_VALIDATION',
           error: 'Anomalie déjà validée : qualification impossible.',
-        });
-        return;
-      }
-
-      if (
-        req.authUser!.role === 'scooter' &&
-        !policySettings.scooterCanQualifyInterception
-      ) {
-        res.status(403).json({
-          code: 'SCOOTER_QUALIFY_DISABLED',
-          error:
-            'La capture d’interceptions par les scooters est désactivée par l’administrateur.',
         });
         return;
       }
@@ -1953,6 +2045,14 @@ export function createAnomalyRouter(
       }
 
       const settings = await getAppSettings(db);
+      if (
+        req.authUser!.role === 'scooter' &&
+        row.report_nature === 'interception' &&
+        isScooterInterceptionHidden(settings)
+      ) {
+        res.status(404).json({ code: 'NOT_FOUND', error: 'Anomalie introuvable.' });
+        return;
+      }
       if (
         !canEditAnomalyContent(req.authUser!, row, req.authScope!, {
           validationRequired: settings.validationRequired,
@@ -2605,16 +2705,19 @@ export function createAnomalyRouter(
         sw.params
       );
 
+      const settings = await getAppSettings(db);
       const scopedRows = await filterRowsForUserRole(
         db,
         req.authUser!,
         scope,
-        rows
+        rows,
+        {
+          hideScooterInterceptions: isScooterInterceptionHidden(settings),
+        }
       );
       const hydrated = await hydrateAnomalies(db, scopedRows);
       const weeklyReport = computeWeeklyReport(hydrated, week);
 
-      const settings = await getAppSettings(db);
       const now = Date.now();
       const isOverdueAnomaly = (a: (typeof hydrated)[number]): boolean => {
         if (a.status === 'treated') return false;

@@ -1387,6 +1387,12 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
           domains={domains}
           socialPages={socialPages}
           onClose={() => setSelectedAnomaly(null)}
+          onQualified={(updated) => {
+            setAnomalies((prev) =>
+              prev.map((a) => (a.id === updated.id ? updated : a))
+            );
+            setSelectedAnomaly(updated);
+          }}
         />
 
         {/* Change Password Modal (blurred glass) */}

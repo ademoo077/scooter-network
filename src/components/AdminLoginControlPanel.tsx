@@ -333,7 +333,7 @@ export const AdminLoginControlPanel: React.FC<AdminLoginControlPanelProps> = ({
   ];
 
   return (
-    <form onSubmit={onSave} className="space-y-4 sm:space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       {/* Top Hero Status & Save Bar */}
       <section className="rounded-2xl border border-line bg-surface p-4 sm:p-5 shadow-xs">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -403,6 +403,7 @@ export const AdminLoginControlPanel: React.FC<AdminLoginControlPanelProps> = ({
 
             <button
               type="submit"
+              form="admin-login-control-form"
               disabled={busy || customUrlInvalid}
               className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white shadow-xs transition cursor-pointer disabled:opacity-50 ${
                 isDirty
@@ -420,7 +421,11 @@ export const AdminLoginControlPanel: React.FC<AdminLoginControlPanelProps> = ({
       {/* Main Split Workspace: Controls (Left) + Live Preview (Right) */}
       <div className="grid gap-4 xl:grid-cols-[1.05fr_.95fr] xl:items-start">
         {/* LEFT COLUMN: Section Tabs + Editor */}
-        <div className="min-w-0 space-y-4">
+        <form
+          id="admin-login-control-form"
+          onSubmit={onSave}
+          className="min-w-0 space-y-4"
+        >
           {/* Section switcher */}
           <div className="flex flex-wrap gap-1.5 rounded-2xl border border-line bg-surface p-2 shadow-xs">
             {sectionTabs.map((tab) => {
@@ -1198,7 +1203,7 @@ export const AdminLoginControlPanel: React.FC<AdminLoginControlPanelProps> = ({
               </>
             )}
           </section>
-        </div>
+        </form>
 
         {/* RIGHT COLUMN: Sticky Live Preview */}
         <section className="min-w-0 xl:sticky xl:top-4 space-y-3 rounded-2xl border border-line bg-surface p-3.5 sm:p-4 shadow-xs">
@@ -1346,6 +1351,6 @@ export const AdminLoginControlPanel: React.FC<AdminLoginControlPanelProps> = ({
           </div>
         </div>
       )}
-    </form>
+    </div>
   );
 };

@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  Crosshair,
   ExternalLink,
   FileText,
   History,
@@ -21,11 +22,14 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import { useTaxonomy } from '../../context/TaxonomyContext';
 import { useI18n } from '../../i18n';
 import type { AnomalyEventRecord, AnomalyRecord } from '../../types/anomaly';
 import { api } from '../../utils/api';
+import { canRoleQualifyInterception } from '../../utils/qualifyPolicy';
 import { BeforeAfterSlider } from '../BeforeAfterSlider';
+import { QualifyInterceptionModal } from '../QualifyInterceptionModal';
 import { AuthImg } from '../ui';
 import {
   buildAnomalyReadModel,
@@ -40,6 +44,7 @@ interface DirectionAnomalyDetailModalProps {
   isDark: boolean;
   online: boolean;
   onClose: () => void;
+  onQualified?: (updated: AnomalyRecord) => void | Promise<void>;
 }
 
 interface GalleryPhoto {
@@ -122,7 +127,9 @@ export const DirectionAnomalyDetailModal: React.FC<DirectionAnomalyDetailModalPr
     isDark,
     online,
     onClose,
+    onQualified,
   }) {
+    const { user, settings } = useAuth();
     const { t, lang, dir } = useI18n();
     const isAr = lang === 'ar';
     const { anomalyTypes, domains } = useTaxonomy();
@@ -132,6 +139,15 @@ export const DirectionAnomalyDetailModal: React.FC<DirectionAnomalyDetailModalPr
     const [copiedCoords, setCopiedCoords] = useState(false);
     const [events, setEvents] = useState<AnomalyEventRecord[]>([]);
     const [eventsLoading, setEventsLoading] = useState(false);
+    const [qualifyOpen, setQualifyOpen] = useState(false);
+
+    const canQualifyThis = Boolean(
+      anomaly &&
+        canRoleQualifyInterception(user?.role, settings) &&
+        (anomaly.reportNature ?? 'signalement') === 'interception' &&
+        anomaly.status !== 'treated' &&
+        (user?.role === 'admin' || anomaly.validationStatus !== 'valide')
+    );
 
     // Collect deduplicated before & after photos
     const { avantPhotos, apresPhotos, allPhotos } = useMemo(() => {
@@ -829,6 +845,21 @@ export const DirectionAnomalyDetailModal: React.FC<DirectionAnomalyDetailModalPr
                     </div>
                   </div>
 
+                  {canQualifyThis && (
+                    <button
+                      type="button"
+                      onClick={() => setQualifyOpen(true)}
+                      className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 text-xs font-extrabold text-white shadow-sm hover:bg-amber-500 cursor-pointer"
+                    >
+                      <Crosshair className="h-4 w-4 shrink-0" />
+                      <span>
+                        {isAr
+                          ? 'توثيق الرصد (صورة قبل + GPS)'
+                          : 'Capter l’interception'}
+                      </span>
+                    </button>
+                  )}
+
                   {/* Detailed Domain / Subtype */}
                   {anomaly.domaineAr || anomaly.subTypeAr ? (
                     <div className={`${subCardClass} p-3 space-y-1`}>
@@ -1048,6 +1079,21 @@ export const DirectionAnomalyDetailModal: React.FC<DirectionAnomalyDetailModalPr
             </div>
           </div>
         </div>
+
+        {qualifyOpen && (
+          <QualifyInterceptionModal
+            anomaly={anomaly}
+            settings={settings}
+            darkMode={isDark}
+            onClose={() => setQualifyOpen(false)}
+            onQualified={async (updated) => {
+              setQualifyOpen(false);
+              if (onQualified) {
+                await onQualified(updated);
+              }
+            }}
+          />
+        )}
 
         {/* Fullscreen Responsive Photo Lightbox */}
         {activeLightboxPhoto ? (

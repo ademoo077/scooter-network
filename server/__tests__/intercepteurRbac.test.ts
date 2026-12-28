@@ -400,14 +400,6 @@ describe('Intercepteur réseaux RBAC, forced interception creation & qualificati
       },
       {
         method: 'POST',
-        url: `/api/anomalies/${createdInterceptionId}/qualify`,
-        json: {
-          coordinates: { lat: 36.77, lng: 3.05 },
-          photoBefore: samplePhotoDataUrl,
-        },
-      },
-      {
-        method: 'POST',
         url: `/api/anomalies/${createdInterceptionId}/photos`,
       },
       {
@@ -433,7 +425,6 @@ describe('Intercepteur réseaux RBAC, forced interception creation & qualificati
           persistentHotspots: [],
         },
       },
-      { method: 'GET', url: '/api/settings' },
       { method: 'PATCH', url: '/api/settings', json: { overdueDaysCritique: 9 } },
       { method: 'GET', url: '/api/users' },
       {
@@ -500,8 +491,21 @@ describe('Intercepteur réseaux RBAC, forced interception creation & qualificati
     expect(wsStatus).toBe(403);
   });
 
-  it('transitions interception to untreated signalement and records qualifiedAt when scooter qualifies it', async () => {
-    const qualifyRes = await scooterClient.request(
+  it('blocks scooter from qualifying by default and transitions interception when intercepteur_reseaux qualifies it', async () => {
+    const scooterQualifyRes = await scooterClient.request(
+      `/api/anomalies/${createdInterceptionId}/qualify`,
+      {
+        method: 'POST',
+        json: {
+          coordinates: { lat: 36.7712, lng: 3.0588 },
+          location: 'Place Audin - Entrée Nord',
+          photoBefore: samplePhotoDataUrl,
+        },
+      }
+    );
+    expect(scooterQualifyRes.status).toBe(403);
+
+    const qualifyRes = await interceptorClient.request(
       `/api/anomalies/${createdInterceptionId}/qualify`,
       {
         method: 'POST',

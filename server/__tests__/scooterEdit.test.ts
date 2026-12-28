@@ -159,7 +159,9 @@ describe('Scooter editing of signalements and interceptions (PATCH /api/anomalie
   });
 
   it('allows scooter to add/update/clear sourceUrl, fix commune within scope, update taxonomy, and logs updated events', async () => {
-    // Scooter creates an interception without link and with wrong commune
+    const samplePhoto =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    // Scooter creates a signalement with mandatory photoBefore + video link + GPS
     const createRes = await scooterClient.request('/api/anomalies', {
       method: 'POST',
       json: {
@@ -172,7 +174,10 @@ describe('Scooter editing of signalements and interceptions (PATCH /api/anomalie
         status: 'untreated',
         location: 'Rue Didouche Mourad 12',
         origin: 'reseaux_sociaux',
-        reportNature: 'interception',
+        reportNature: 'signalement',
+        sourceUrl: 'https://facebook.com/wilaya/posts/000001',
+        coordinates: { lat: 36.771, lng: 3.056 },
+        photoBefore: samplePhoto,
       },
     });
     expect(createRes.status).toBe(201);
@@ -180,7 +185,7 @@ describe('Scooter editing of signalements and interceptions (PATCH /api/anomalie
       anomaly: { id: string; commune: string; sourceUrl?: string };
     };
     expect(anomaly.commune).toBe('Alger-Centre');
-    expect(anomaly.sourceUrl).toBeUndefined();
+    expect(anomaly.sourceUrl).toBe('https://facebook.com/wilaya/posts/000001');
 
     // Lookup valid taxonomy record from DB
     const domain = await db.get<{ ordre: number; group_ordre: number; macro_type: string; domaine_ar: string }>(
@@ -240,6 +245,8 @@ describe('Scooter editing of signalements and interceptions (PATCH /api/anomalie
   });
 
   it('blocks unsafe URLs, out-of-scope communes, nature bypass, and edits after validation', async () => {
+    const samplePhoto =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
     const createRes = await scooterClient.request('/api/anomalies', {
       method: 'POST',
       json: {
@@ -252,7 +259,10 @@ describe('Scooter editing of signalements and interceptions (PATCH /api/anomalie
         status: 'untreated',
         location: 'Place Audin',
         origin: 'reseaux_sociaux',
-        reportNature: 'interception',
+        reportNature: 'signalement',
+        sourceUrl: 'https://facebook.com/wilaya/posts/000002',
+        coordinates: { lat: 36.752, lng: 3.041 },
+        photoBefore: samplePhoto,
       },
     });
     expect(createRes.status).toBe(201);
@@ -274,10 +284,10 @@ describe('Scooter editing of signalements and interceptions (PATCH /api/anomalie
     const outScopeBody = (await outScopeRes.json()) as { code: string };
     expect(outScopeBody.code).toBe('OUT_OF_PERIMETER');
 
-    // Flipping interception -> signalement via PATCH blocked for scooter
+    // Flipping signalement -> interception via PATCH blocked for scooter
     const bypassRes = await scooterClient.request(`/api/anomalies/${anomaly.id}`, {
       method: 'PATCH',
-      json: { reportNature: 'signalement' },
+      json: { reportNature: 'interception' },
     });
     expect(bypassRes.status).toBe(403);
 
@@ -314,6 +324,9 @@ describe('Scooter editing of signalements and interceptions (PATCH /api/anomalie
         location: 'Boulevard Amirouche 10',
         origin: 'terrain',
         reportNature: 'signalement',
+        sourceUrl: 'https://facebook.com/wilaya/posts/000003',
+        coordinates: { lat: 36.738, lng: 3.089 },
+        photoBefore: `data:image/png;base64,${png1x1.toString('base64')}`,
       },
     });
     expect(createRes.status).toBe(201);

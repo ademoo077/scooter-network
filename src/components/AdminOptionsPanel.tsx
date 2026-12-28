@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -8,7 +8,9 @@ import {
   Clock,
   Download,
   History,
+  Loader2,
   Radio,
+  RefreshCw,
   RotateCcw,
   Save,
   Search,
@@ -18,7 +20,14 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { AppSettings, AuditLogRecord } from '../types/anomaly';
+import { AppSettings, AuditLogRecord, UserRole } from '../types/anomaly';
+import { api } from '../utils/api';
+import {
+  ALL_USER_ROLES,
+  DEFAULT_QUALIFY_ALLOWED_ROLES,
+  normalizeQualifyAllowedRoles,
+  QUALIFY_ROLE_LABELS,
+} from '../utils/qualifyPolicy';
 
 interface AdminOptionsPanelProps {
   settings: AppSettings;
@@ -52,6 +61,8 @@ type CoreOptionKey =
   | 'scooterCanCreateAnomaly'
   | 'scooterCanQualifyInterception'
   | 'scooterCanEditLocation'
+  | 'scooterRequireVideoLink'
+  | 'scooterRequireGpsOnCreate'
   | 'requireBeforePhoto'
   | 'requireAfterPhoto'
   | 'requireGpsOnTreatment'
@@ -73,8 +84,10 @@ const DEFAULT_CORE_OPTIONS: CoreOptions = {
   minPasswordLength: 8,
   sessionHours: 8,
   scooterCanCreateAnomaly: true,
-  scooterCanQualifyInterception: true,
+  scooterCanQualifyInterception: false,
   scooterCanEditLocation: true,
+  scooterRequireVideoLink: true,
+  scooterRequireGpsOnCreate: true,
   requireBeforePhoto: true,
   requireAfterPhoto: true,
   requireGpsOnTreatment: false,
@@ -95,8 +108,10 @@ const OPTION_LABELS: Record<CoreOptionKey, string> = {
   minPasswordLength: 'Longueur min. mot de passe',
   sessionHours: 'Durée session mobile (h)',
   scooterCanCreateAnomaly: 'Création signalements mobile',
-  scooterCanQualifyInterception: 'Capture interceptions',
+  scooterCanQualifyInterception: 'Captation par les scooters',
   scooterCanEditLocation: 'Édition adresse / carte',
+  scooterRequireVideoLink: 'Lien vidéo obligatoire (signalement scooter)',
+  scooterRequireGpsOnCreate: 'GPS obligatoire (signalement scooter)',
   requireBeforePhoto: 'Photo AVANT obligatoire',
   requireAfterPhoto: 'Photo APRÈS obligatoire',
   requireGpsOnTreatment: 'GPS exigé à la clôture',
@@ -203,6 +218,62 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
   const [pinging, setPinging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [convertPreview, setConvertPreview] = useState<{
+    totalInterceptions: number;
+    withBeforePhotoAndGps: number;
+    withBeforePhotoOnly: number;
+  } | null>(null);
+  const [convertLoading, setConvertLoading] = useState(false);
+  const [convertBusy, setConvertBusy] = useState(false);
+  const [convertRequireGps, setConvertRequireGps] = useState(true);
+  const [convertConfirm, setConvertConfirm] = useState(false);
+  const [convertMessage, setConvertMessage] = useState<string | null>(null);
+
+  const loadConvertPreview = useCallback(async () => {
+    setConvertLoading(true);
+    try {
+      const data = await api.previewConvertInterceptions();
+      setConvertPreview(data);
+    } catch {
+      setConvertPreview(null);
+    } finally {
+      setConvertLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadConvertPreview();
+  }, [loadConvertPreview]);
+
+  const handleBulkConvert = async () => {
+    setConvertBusy(true);
+    setConvertMessage(null);
+    try {
+      const res = await api.convertInterceptions(convertRequireGps);
+      setConvertPreview({
+        totalInterceptions: res.remainingInterceptions,
+        withBeforePhotoAndGps: res.withBeforePhotoAndGps,
+        withBeforePhotoOnly: res.withBeforePhotoOnly,
+      });
+      setConvertConfirm(false);
+      const msg =
+        res.converted > 0
+          ? `${res.converted} ancien(s) point(s) capté(s) converti(s) en signalements non traités.`
+          : 'Aucun ancien point éligible à convertir.';
+      setConvertMessage(msg);
+      onNotify?.(msg);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Impossible de convertir les anciens points captés.';
+      setConvertMessage(msg);
+      onNotify?.(msg);
+    } finally {
+      setConvertBusy(false);
+    }
+  };
+
   const q = search.trim().toLowerCase();
   const matchesText = (...parts: string[]) =>
     !q || parts.some((p) => p.toLowerCase().includes(q));
@@ -224,12 +295,16 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
   };
 
   const applyFastFieldPreset = () => {
+    const roles = normalizeQualifyAllowedRoles(settings);
     onChange({
       ...settings,
       validationRequired: false,
       scooterCanCreateAnomaly: true,
-      scooterCanQualifyInterception: true,
+      scooterCanQualifyInterception: false,
+      qualifyAllowedRoles: { ...roles, scooter: false },
       scooterCanEditLocation: true,
+      scooterRequireVideoLink: true,
+      scooterRequireGpsOnCreate: true,
       requireBeforePhoto: true,
       requireAfterPhoto: true,
       requireGpsOnTreatment: false,
@@ -256,16 +331,34 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
     onChange({
       ...settings,
       ...DEFAULT_CORE_OPTIONS,
+      qualifyAllowedRoles: { ...DEFAULT_QUALIFY_ALLOWED_ROLES },
     });
     onNotify?.(
       'Valeurs par défaut restaurées (les réglages de Contrôle App Mobile sont conservés). Pensez à enregistrer.'
     );
   };
 
+  const currentQualifyRoles = useMemo(
+    () => normalizeQualifyAllowedRoles(settings),
+    [settings]
+  );
+
+  const toggleQualifyRole = (role: UserRole, enabled: boolean) => {
+    const nextRoles = {
+      ...currentQualifyRoles,
+      [role]: enabled,
+    };
+    onChange({
+      ...settings,
+      qualifyAllowedRoles: nextRoles,
+      scooterCanQualifyInterception: nextRoles.scooter,
+    });
+  };
+
   // Live diff against savedSettings
   const pendingDiffs = useMemo(() => {
     if (!savedSettings) return [];
-    const diffs: { key: CoreOptionKey; label: string; from: string; to: string }[] = [];
+    const diffs: { key: string; label: string; from: string; to: string }[] = [];
     for (const key of CORE_OPTION_KEYS) {
       if (settings[key] !== savedSettings[key]) {
         diffs.push({
@@ -276,8 +369,20 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
         });
       }
     }
+    const savedRoles = normalizeQualifyAllowedRoles(savedSettings);
+    for (const role of ALL_USER_ROLES) {
+      if (role === 'scooter') continue; // already covered by scooterCanQualifyInterception diff
+      if (currentQualifyRoles[role] !== savedRoles[role]) {
+        diffs.push({
+          key: `qualifyAllowedRoles.${role}`,
+          label: `Capté · ${QUALIFY_ROLE_LABELS[role].fr}`,
+          from: savedRoles[role] ? 'Oui' : 'Non',
+          to: currentQualifyRoles[role] ? 'Oui' : 'Non',
+        });
+      }
+    }
     return diffs;
-  }, [settings, savedSettings]);
+  }, [settings, savedSettings, currentQualifyRoles]);
 
   const isDirty = pendingDiffs.length > 0;
 
@@ -287,8 +392,12 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
     settings.overdueDaysHaute > settings.overdueDaysNormale;
 
   // Proof count summary
+  const requireVideoLink = settings.scooterRequireVideoLink !== false;
+  const requireGpsOnCreate = settings.scooterRequireGpsOnCreate !== false;
   const proofCount =
     (settings.requireBeforePhoto ? 1 : 0) +
+    (requireVideoLink ? 1 : 0) +
+    (requireGpsOnCreate ? 1 : 0) +
     (settings.requireAfterPhoto ? 1 : 0) +
     (settings.requireGpsOnTreatment ? 1 : 0);
 
@@ -516,13 +625,15 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
             Preuves exigées
           </div>
           <div className="mt-1 font-mono-tabular text-base sm:text-lg font-extrabold text-ink">
-            {proofCount} / 3
+            {proofCount} / 5
           </div>
           <div className="mt-0.5 text-[11px] text-muted">
             {[
               settings.requireBeforePhoto ? 'Avant' : null,
+              requireVideoLink ? 'Vidéo' : null,
+              requireGpsOnCreate ? 'GPS création' : null,
               settings.requireAfterPhoto ? 'Après' : null,
-              settings.requireGpsOnTreatment ? 'GPS' : null,
+              settings.requireGpsOnTreatment ? 'GPS clôture' : null,
             ]
               .filter(Boolean)
               .join(' · ') || 'Aucune'}
@@ -661,12 +772,12 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
               />
 
               <ToggleOption
-                checked={settings.scooterCanQualifyInterception}
-                onChange={(val) =>
-                  onChange({ ...settings, scooterCanQualifyInterception: val })
-                }
-                title="Capture d'interceptions réseaux sociaux"
-                description="Autorise le passage d'une interception en signalement non traité (photo AVANT + GPS)."
+                checked={currentQualifyRoles.scooter}
+                onChange={(val) => toggleQualifyRole('scooter', val)}
+                title="Capture d'interceptions par les scooters"
+                badge={currentQualifyRoles.scooter ? 'Actif' : 'Désactivé'}
+                badgeTone={currentQualifyRoles.scooter ? 'amber' : 'emerald'}
+                description="Désactivé par défaut : masque les interceptions et les stats de captation aux scooters. Synchronisé avec la matrice par rôle ci-dessous."
               />
 
               <ToggleOption
@@ -736,8 +847,32 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
                 onChange={(val) =>
                   onChange({ ...settings, requireBeforePhoto: val })
                 }
-                title="Photo AVANT exigée pour traiter"
-                description="Bloque la clôture par le scooter si aucune photo AVANT n'est enregistrée."
+                title="Photo AVANT obligatoire"
+                badge={settings.requireBeforePhoto ? 'Requis' : undefined}
+                badgeTone="emerald"
+                description="Exigée à la création d'un signalement scooter (photo avant + lien vidéo + GPS) et avant clôture."
+              />
+
+              <ToggleOption
+                checked={requireVideoLink}
+                onChange={(val) =>
+                  onChange({ ...settings, scooterRequireVideoLink: val })
+                }
+                title="Lien de la vidéo obligatoire (signalement scooter)"
+                badge={requireVideoLink ? 'Requis' : undefined}
+                badgeTone="emerald"
+                description="Accepte tout lien HTTP ou HTTPS valide. Bloquant lors de la déclaration par un scooter."
+              />
+
+              <ToggleOption
+                checked={requireGpsOnCreate}
+                onChange={(val) =>
+                  onChange({ ...settings, scooterRequireGpsOnCreate: val })
+                }
+                title="Position GPS obligatoire (signalement scooter)"
+                badge={requireGpsOnCreate ? 'Requis' : undefined}
+                badgeTone="emerald"
+                description="Exige des coordonnées GPS valides dès la création du signalement pour qu'il devienne directement non traité."
               />
 
               <ToggleOption
@@ -746,7 +881,9 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
                   onChange({ ...settings, requireAfterPhoto: val })
                 }
                 title="Photo APRÈS obligatoire à la clôture"
-                description="Exige une photo APRÈS intervention pour marquer un dossier comme traité."
+                badge={settings.requireAfterPhoto ? 'Requis' : undefined}
+                badgeTone="emerald"
+                description="Pour traiter un signalement, l'inspecteur ajoute simplement la photo APRÈS intervention."
               />
 
               <ToggleOption
@@ -759,6 +896,178 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
                 badgeTone="amber"
                 description="Impose que le dossier dispose de coordonnées GPS vérifiées avant traitement."
               />
+
+              {/* 2b. Role-based Captation Control */}
+              <div className="pt-2 border-t border-line space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-ink">
+                    <Radio className="h-3.5 w-3.5 text-amber" />
+                    <span>Contrôle de la fonction « Capté » par rôle</span>
+                  </div>
+                  <span className="text-[11px] font-semibold text-muted">
+                    {ALL_USER_ROLES.filter((r) => currentQualifyRoles[r]).length} / {ALL_USER_ROLES.length} actifs
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted">
+                  Définit quels rôles peuvent transformer une interception réseaux sociaux en signalement non traité (photo AVANT + GPS).
+                </p>
+                <div className="space-y-2">
+                  {ALL_USER_ROLES.map((role) => {
+                    const meta = QUALIFY_ROLE_LABELS[role];
+                    const enabled = currentQualifyRoles[role];
+                    return (
+                      <ToggleOption
+                        key={role}
+                        checked={enabled}
+                        onChange={(val) => toggleQualifyRole(role, val)}
+                        title={meta.fr}
+                        badge={
+                          role === 'scooter' && !enabled
+                            ? 'Retiré'
+                            : enabled
+                              ? 'Autorisé'
+                              : undefined
+                        }
+                        badgeTone={
+                          role === 'scooter' && !enabled
+                            ? 'emerald'
+                            : enabled
+                              ? 'amber'
+                              : undefined
+                        }
+                        description={meta.descFr}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 2c. Bulk Migration of Legacy Interceptions */}
+              <div className="pt-2 border-t border-line space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-ink">
+                    <RefreshCw className="h-3.5 w-3.5 text-emerald" />
+                    <span>Migration des anciens points captés</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void loadConvertPreview()}
+                    disabled={convertLoading || convertBusy}
+                    className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-line bg-canvas-soft px-2.5 text-[11px] font-semibold text-ink hover:bg-surface disabled:opacity-50 cursor-pointer"
+                  >
+                    {convertLoading ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <RefreshCw className="h-3 w-3" />
+                    )}
+                    <span>Actualiser</span>
+                  </button>
+                </div>
+                <p className="text-[11px] text-muted">
+                  Convertit en <strong>signalements non traités</strong> les anciennes interceptions déjà dotées d&apos;une photo AVANT (les rendant visibles et clôturables par les scooters avec une simple photo APRÈS).
+                </p>
+
+                {convertPreview && (
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="rounded-lg border border-line bg-canvas-soft p-2">
+                      <div className="font-mono-tabular text-sm font-extrabold text-ink">
+                        {convertPreview.totalInterceptions}
+                      </div>
+                      <div className="text-[10px] font-medium text-muted">
+                        Interceptions ouvertes
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-emerald/30 bg-emerald/8 p-2">
+                      <div className="font-mono-tabular text-sm font-extrabold text-emerald">
+                        {convertPreview.withBeforePhotoAndGps}
+                      </div>
+                      <div className="text-[10px] font-medium text-emerald">
+                        Photo AVANT + GPS
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-amber/30 bg-amber/8 p-2">
+                      <div className="font-mono-tabular text-sm font-extrabold text-amber">
+                        {convertPreview.withBeforePhotoOnly}
+                      </div>
+                      <div className="text-[10px] font-medium text-amber">
+                        Photo AVANT seule
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <label className="flex items-center gap-2 rounded-lg border border-line bg-canvas-soft/60 px-3 py-2 text-xs text-ink cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={convertRequireGps}
+                    onChange={(e) => {
+                      setConvertRequireGps(e.target.checked);
+                      setConvertConfirm(false);
+                    }}
+                    className="h-4 w-4 accent-emerald"
+                  />
+                  <span className="font-semibold">
+                    Exiger aussi la position GPS (recommandé)
+                  </span>
+                </label>
+
+                {convertMessage && (
+                  <div className="rounded-lg border border-emerald/30 bg-emerald/10 px-3 py-2 text-[11px] font-semibold text-emerald">
+                    {convertMessage}
+                  </div>
+                )}
+
+                {(() => {
+                  const eligibleCount = convertPreview
+                    ? convertRequireGps
+                      ? convertPreview.withBeforePhotoAndGps
+                      : convertPreview.withBeforePhotoOnly
+                    : 0;
+                  if (convertConfirm && eligibleCount > 0) {
+                    return (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber/40 bg-amber/10 p-3 text-xs">
+                        <span className="font-semibold text-ink">
+                          Confirmer la conversion de <strong>{eligibleCount}</strong> point(s) en signalements ?
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={convertBusy}
+                            onClick={() => setConvertConfirm(false)}
+                            className="min-h-9 rounded-lg border border-line bg-surface px-3 text-xs font-semibold text-ink hover:bg-canvas-soft cursor-pointer"
+                          >
+                            Annuler
+                          </button>
+                          <button
+                            type="button"
+                            disabled={convertBusy}
+                            onClick={() => void handleBulkConvert()}
+                            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald px-3 text-xs font-bold text-white hover:brightness-110 disabled:opacity-50 cursor-pointer"
+                          >
+                            {convertBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                            <span>Confirmer</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+                  return (
+                    <button
+                      type="button"
+                      disabled={convertBusy || convertLoading || eligibleCount === 0}
+                      onClick={() => setConvertConfirm(true)}
+                      className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-emerald px-4 text-xs font-bold text-white shadow-xs hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      <span>
+                        {eligibleCount > 0
+                          ? `Convertir ${eligibleCount} point(s) en signalements`
+                          : 'Aucun ancien point prêt à convertir'}
+                      </span>
+                    </button>
+                  );
+                })()}
+              </div>
 
               <div className="rounded-xl border border-line bg-canvas-soft/60 p-3">
                 <label className="mb-1 block text-xs font-bold text-ink">

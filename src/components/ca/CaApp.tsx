@@ -839,6 +839,7 @@ export const CaApp: React.FC<CaAppProps> = ({
           lang={lang}
           onClose={() => setSelectedRecord(null)}
           onTreated={handleRecordTreated}
+          onQualified={handleRecordTreated}
         />
       )}
     </div>

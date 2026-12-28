@@ -5,7 +5,7 @@ import { fileURLToPath } from 'url';
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { writeAuditLog } from '../audit';
+import { recordAnomalyEvent, writeAuditLog } from '../audit';
 import {
   AuthenticatedRequest,
   createAuthMiddleware,
@@ -34,6 +34,7 @@ import {
   resolveScopedRecipients,
 } from '../notifications';
 import { saveDataUrlAsPhotoFile } from '../photos';
+import { normalizeQualifyAllowedRoles } from '../../src/utils/qualifyPolicy';
 import {
   ALL_CIRCONSCRIPTION_IDS,
   CIRCONSCRIPTIONS,
@@ -211,6 +212,18 @@ const settingsSchema = z.object({
   scooterCanQualifyInterception: z.boolean().optional(),
   scooterCanEditLocation: z.boolean().optional(),
   scooterCanAddSocialPage: z.boolean().optional(),
+  scooterRequireVideoLink: z.boolean().optional(),
+  scooterRequireGpsOnCreate: z.boolean().optional(),
+  qualifyAllowedRoles: z
+    .object({
+      admin: z.boolean().optional(),
+      chef_section: z.boolean().optional(),
+      intercepteur_reseaux: z.boolean().optional(),
+      responsable_general: z.boolean().optional(),
+      responsable_ca: z.boolean().optional(),
+      scooter: z.boolean().optional(),
+    })
+    .optional(),
   requireBeforePhoto: z.boolean().optional(),
   requireAfterPhoto: z.boolean().optional(),
   requireGpsOnTreatment: z.boolean().optional(),
@@ -2447,7 +2460,6 @@ export function createAdminRouter(
   router.get(
     '/settings',
     requireAuth,
-    requireRole('admin', 'chef_section', 'scooter'),
     asyncHandler(async (_req: AuthenticatedRequest, res) => {
       res.json({ settings: await getAppSettings(db) });
     })
@@ -2467,10 +2479,27 @@ export function createAdminRouter(
         return;
       }
       const current = await getAppSettings(db);
-      const { loginPageConfig: patchLoginCfg, ...restSettings } = parsed.data;
+      const {
+        loginPageConfig: patchLoginCfg,
+        qualifyAllowedRoles: patchQualifyRoles,
+        ...restSettings
+      } = parsed.data;
+      const currentRoles = normalizeQualifyAllowedRoles(current);
+      const nextQualifyRoles = normalizeQualifyAllowedRoles({
+        qualifyAllowedRoles: {
+          ...currentRoles,
+          ...(patchQualifyRoles ?? {}),
+          ...(patchQualifyRoles?.scooter === undefined &&
+          restSettings.scooterCanQualifyInterception !== undefined
+            ? { scooter: restSettings.scooterCanQualifyInterception }
+            : {}),
+        },
+      });
       const merged = {
         ...current,
         ...restSettings,
+        qualifyAllowedRoles: nextQualifyRoles,
+        scooterCanQualifyInterception: nextQualifyRoles.scooter,
         loginPageConfig: normalizeLoginPageConfig({
           ...current.loginPageConfig,
           ...(patchLoginCfg ?? {}),
@@ -2584,6 +2613,146 @@ export function createAdminRouter(
       }
 
       res.json({ ok: true, updatedCount });
+    })
+  );
+
+  // Preview legacy open interceptions eligible for automatic conversion to signalement
+  const loadConvertibleInterceptions = async () => {
+    const rows = await db.all<{
+      id: string;
+      lat: number | null;
+      lng: number | null;
+      photo_before: string | null;
+      photo_before_legacy: string | null;
+      qualified_at: Date | string | null;
+    }>(
+      `SELECT id, lat, lng, photo_before, photo_before_legacy, qualified_at
+       FROM anomalies
+       WHERE deleted_at IS NULL
+         AND report_nature = 'interception'
+         AND status != 'treated'`
+    );
+    const avantRows = await db.all<{ anomaly_id: string }>(
+      `SELECT DISTINCT anomaly_id FROM photos WHERE kind = 'avant'`
+    );
+    const avantSet = new Set(avantRows.map((p) => p.anomaly_id));
+    const enriched = rows.map((r) => {
+      const hasBeforePhoto =
+        avantSet.has(r.id) ||
+        Boolean(r.photo_before_legacy && r.photo_before_legacy.trim()) ||
+        Boolean(r.photo_before && r.photo_before.trim());
+      const hasGps =
+        typeof r.lat === 'number' &&
+        Number.isFinite(r.lat) &&
+        typeof r.lng === 'number' &&
+        Number.isFinite(r.lng);
+      return { ...r, hasBeforePhoto, hasGps };
+    });
+    return {
+      totalInterceptions: enriched.length,
+      withBeforePhotoAndGps: enriched.filter((r) => r.hasBeforePhoto && r.hasGps),
+      withBeforePhotoOnly: enriched.filter((r) => r.hasBeforePhoto),
+    };
+  };
+
+  router.get(
+    '/admin/anomalies/convert-interceptions/preview',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (_req: AuthenticatedRequest, res) => {
+      const summary = await loadConvertibleInterceptions();
+      res.json({
+        totalInterceptions: summary.totalInterceptions,
+        withBeforePhotoAndGps: summary.withBeforePhotoAndGps.length,
+        withBeforePhotoOnly: summary.withBeforePhotoOnly.length,
+      });
+    })
+  );
+
+  const convertInterceptionsSchema = z.object({
+    requireGps: z.boolean().optional().default(true),
+  });
+
+  router.post(
+    '/admin/anomalies/convert-interceptions',
+    requireAuth,
+    requireRole('admin'),
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const parsed = convertInterceptionsSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          code: 'VALIDATION_ERROR',
+          error: 'Paramètres de conversion invalides.',
+        });
+        return;
+      }
+
+      const { requireGps } = parsed.data;
+      const summary = await loadConvertibleInterceptions();
+      const targets = requireGps
+        ? summary.withBeforePhotoAndGps
+        : summary.withBeforePhotoOnly;
+      const convertedIds: string[] = [];
+      const nowIso = new Date().toISOString();
+
+      if (targets.length > 0) {
+        await db.transaction(async (tx) => {
+          for (const row of targets) {
+            const qualifiedAtIso = row.qualified_at ? row.qualified_at : nowIso;
+            const result = await tx.run(
+              `UPDATE anomalies
+               SET report_nature = 'signalement',
+                   qualified_at = $1,
+                   updated_at = now()
+               WHERE id = $2
+                 AND deleted_at IS NULL
+                 AND report_nature = 'interception'
+                 AND status != 'treated'`,
+              [qualifiedAtIso, row.id]
+            );
+            if (result.rowCount > 0) {
+              convertedIds.push(row.id);
+              await recordAnomalyEvent(tx, {
+                anomalyId: row.id,
+                userId: req.authUser!.id,
+                event: 'qualified_signalement',
+                fromValue: 'interception',
+                toValue: 'signalement',
+                comment: requireGps
+                  ? 'Conversion groupée Admin (photo AVANT + GPS existants) → Signalement non traité'
+                  : 'Conversion groupée Admin (photo AVANT existante) → Signalement non traité',
+              });
+            }
+          }
+        });
+
+        await writeAuditLog(db, {
+          userId: req.authUser!.id,
+          action: 'BULK_CONVERT_INTERCEPTIONS',
+          entity: 'anomaly',
+          details: {
+            requireGps,
+            convertedCount: convertedIds.length,
+          },
+          ip: getClientIp(req),
+        });
+
+        if (convertedIds.length > 0) {
+          telemetryHub?.broadcastAnomalyEvent('updated', {
+            reportNature: 'signalement',
+          });
+        }
+      }
+
+      const after = await loadConvertibleInterceptions();
+      res.json({
+        ok: true,
+        converted: convertedIds.length,
+        convertedIds,
+        remainingInterceptions: after.totalInterceptions,
+        withBeforePhotoAndGps: after.withBeforePhotoAndGps.length,
+        withBeforePhotoOnly: after.withBeforePhotoOnly.length,
+      });
     })
   );
 
