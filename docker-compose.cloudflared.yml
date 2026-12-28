@@ -1,0 +1,25 @@
+# Tunnel Cloudflare pour https://env-réseaux.app (xn--env-rseaux-f7a.app).
+# Les identifiants du tunnel et config.yml restent hors du dépôt, dans ~/.cloudflared/runtime.
+# Lancement : docker compose -f docker-compose.cloudflared.yml up -d
+name: scooter-tunnel
+
+services:
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.2
+    restart: unless-stopped
+    user: "1000:1000"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    command: tunnel --no-autoupdate --config /etc/cloudflared/config.yml run
+    volumes:
+      - ${CLOUDFLARED_DIR:-/home/server/.cloudflared/runtime}:/etc/cloudflared:ro
+    networks:
+      - scooter
+
+networks:
+  scooter:
+    external: true
+    name: scooter_default
