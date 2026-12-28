@@ -23,11 +23,45 @@ export async function extractExifGps(
   }
 }
 
-function isHeicLikeFile(file: File): boolean {
+const HEIC_MIMES = new Set([
+  'image/heic',
+  'image/heif',
+  'image/heic-sequence',
+  'image/heif-sequence',
+]);
+
+const HEIC_BRANDS = new Set([
+  'heic',
+  'heix',
+  'hevc',
+  'hevx',
+  'heim',
+  'heis',
+  'hevm',
+  'hevs',
+  'mif1',
+  'msf1',
+]);
+
+function isHeicByMeta(file: File): boolean {
   const type = (file.type || '').toLowerCase();
-  if (type === 'image/heic' || type === 'image/heif') return true;
+  if (HEIC_MIMES.has(type)) return true;
   const name = (file.name || '').toLowerCase();
   return name.endsWith('.heic') || name.endsWith('.heif');
+}
+
+async function isHeicFile(file: File): Promise<boolean> {
+  if (isHeicByMeta(file)) return true;
+  try {
+    const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+    if (head.length < 12) return false;
+    const ftyp = String.fromCharCode(head[4], head[5], head[6], head[7]);
+    if (ftyp !== 'ftyp') return false;
+    const brand = String.fromCharCode(head[8], head[9], head[10], head[11]).toLowerCase();
+    return HEIC_BRANDS.has(brand);
+  } catch {
+    return false;
+  }
 }
 
 function drawSourceToJpegDataUrl(
@@ -54,20 +88,15 @@ function drawSourceToJpegDataUrl(
   }
 }
 
-/**
- * Reads an uploaded image File and returns a compressed JPEG data URL
- * so before/after treatment photos fit comfortably in offline storage and uploads
- * across iOS (including 48MP / HEIC via Safari WebKit) and Android.
- */
-export async function readImageAsCompressedDataUrl(
-  file: File,
-  maxDimension = 960,
-  quality = 0.78
-): Promise<string> {
+async function decodeBlobToJpegDataUrl(
+  blob: Blob,
+  maxDimension: number,
+  quality: number
+): Promise<string | null> {
   // Fast low-memory path via createImageBitmap (respects EXIF orientation cleanly)
   if (typeof createImageBitmap === 'function') {
     try {
-      const bitmap = await createImageBitmap(file, {
+      const bitmap = await createImageBitmap(blob, {
         imageOrientation: 'from-image',
       });
       try {
@@ -85,14 +114,14 @@ export async function readImageAsCompressedDataUrl(
         }
       }
     } catch {
-      // Fallback to <img> + object URL / FileReader below
+      // Fallback to <img> + object URL below
     }
   }
 
   const canObjectUrl =
     typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function';
   if (canObjectUrl) {
-    const objectUrl = URL.createObjectURL(file);
+    const objectUrl = URL.createObjectURL(blob);
     try {
       const encoded = await new Promise<string | null>((resolve) => {
         const img = new Image();
@@ -116,10 +145,71 @@ export async function readImageAsCompressedDataUrl(
     }
   }
 
-  if (isHeicLikeFile(file)) {
-    throw new Error(
-      'Photo HEIC non prise en charge sur ce navigateur. Prenez la photo avec l’appareil ou activez « Le plus compatible » (JPEG) dans Réglages iPhone → Appareil photo → Formats.'
-    );
+  return null;
+}
+
+async function convertHeicToJpegBlob(
+  file: Blob,
+  quality: number
+): Promise<Blob> {
+  const mod = await import('heic2any');
+  const converter =
+    typeof mod.default === 'function'
+      ? mod.default
+      : (mod as unknown as typeof mod.default);
+  const converted = await converter({
+    blob: file,
+    toType: 'image/jpeg',
+    quality: Math.min(0.92, Math.max(0.6, quality)),
+  });
+  return Array.isArray(converted) ? converted[0] : converted;
+}
+
+/**
+ * Reads an uploaded image File and returns a compressed JPEG data URL
+ * so before/after treatment photos fit comfortably in offline storage and uploads
+ * across iOS (including 48MP / HEIC on both Safari and non-Safari browsers) and Android.
+ */
+export async function readImageAsCompressedDataUrl(
+  file: File,
+  maxDimension = 960,
+  quality = 0.78
+): Promise<string> {
+  const nativeEncoded = await decodeBlobToJpegDataUrl(
+    file,
+    maxDimension,
+    quality
+  );
+  if (nativeEncoded) return nativeEncoded;
+
+  // Automatic client-side HEIC/HEIF -> JPEG conversion (works offline & on Chrome/Android/Firefox/Desktop)
+  if (await isHeicFile(file)) {
+    try {
+      const jpegBlob = await convertHeicToJpegBlob(file, quality);
+      const encoded = await decodeBlobToJpegDataUrl(
+        jpegBlob,
+        maxDimension,
+        quality
+      );
+      if (encoded) return encoded;
+      return await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () =>
+          reject(new Error('Impossible de lire la photo convertie.'));
+        reader.onload = () => {
+          if (typeof reader.result === 'string') {
+            resolve(reader.result);
+          } else {
+            reject(new Error('Format de fichier non pris en charge.'));
+          }
+        };
+        reader.readAsDataURL(jpegBlob);
+      });
+    } catch {
+      throw new Error(
+        'Impossible de convertir cette photo HEIC. Réessayez avec une autre photo ou activez « Le plus compatible » (JPEG) dans Réglages iPhone → Appareil photo → Formats.'
+      );
+    }
   }
 
   return new Promise((resolve, reject) => {
