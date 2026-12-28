@@ -35,6 +35,11 @@
 	@sw path /sw.js /registerSW.js /workbox-*.js
 	header @sw CDN-Cache-Control "no-store"
 	handle {
+		# Empêche Cloudflare d'injecter des scripts tiers dans les pages.
+		header {
+			match header Content-Type text/html*
+			Cache-Control "no-cache, no-transform"
+		}
 		reverse_proxy frontend:8080
 	}
 }
