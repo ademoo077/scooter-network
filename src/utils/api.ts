@@ -878,6 +878,30 @@ export const api = {
       }[];
     }>('/api/admin/ca/overview'),
 
+  provisionAdminCaAccounts: (
+    accounts: {
+      circonscriptionId: CirconscriptionId;
+      action: 'create' | 'reset' | 'reactivate';
+      userId?: number;
+    }[]
+  ) =>
+    apiFetch<{
+      accounts: {
+        circonscriptionId: CirconscriptionId;
+        label: string;
+        labelAr: string;
+        userId: number;
+        username: string;
+        temporaryPassword: string;
+        action: 'create' | 'reset' | 'reactivate';
+      }[];
+      fileName: string;
+      xlsxBase64: string;
+    }>('/api/admin/ca/accounts/provision', {
+      method: 'POST',
+      json: { accounts },
+    }),
+
   updateAdminCaGlobalPermissions: (patch: Partial<CaPermissions>) =>
     apiFetch<{ globalDefaults: CaPermissions }>('/api/admin/ca/permissions', {
       method: 'PATCH',

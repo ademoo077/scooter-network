@@ -29,6 +29,7 @@ import type {
 import { api, ApiError } from '../../utils/api';
 import { NotificationCenter } from '../NotificationCenter';
 import { WilayaLogo } from '../WilayaLogo';
+import { CaAccountMenu } from './CaAccountMenu';
 import { CaDashboardView } from './CaDashboardView';
 import { CaIdentityBanner } from './CaIdentityBanner';
 import { CaRegistryView } from './CaRegistryView';
@@ -612,23 +613,7 @@ export const CaApp: React.FC<CaAppProps> = ({
                 <Moon className="h-4 w-4" />
               )}
             </button>
-            {!isPreview && (
-              <button
-                type="button"
-                onClick={() => void logout()}
-                aria-label={lang === 'ar' ? 'تسجيل الخروج' : 'Se déconnecter'}
-                className={`inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold whitespace-nowrap transition-colors ${
-                  darkMode
-                    ? 'border-slate-700/80 bg-[#0d1c30] text-slate-200 hover:border-rose-500/50 hover:bg-rose-500/10 hover:text-rose-300'
-                    : 'border-[#dce4f0] bg-white text-[#22344f] hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700'
-                }`}
-              >
-                <LogOut className="h-4 w-4" />
-                <span className="hidden md:inline">
-                  {lang === 'ar' ? 'خروج' : 'Déconnexion'}
-                </span>
-              </button>
-            )}
+            {!isPreview && <CaAccountMenu darkMode={darkMode} isAr={lang === 'ar'} />}
           </div>
         </div>
       </header>
