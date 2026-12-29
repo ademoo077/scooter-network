@@ -209,6 +209,7 @@ const settingsSchema = z.object({
   minPasswordLength: z.number().int().min(6).max(32).optional(),
   sessionHours: z.number().int().min(1).max(24).optional(),
   scooterCanCreateAnomaly: z.boolean().optional(),
+  interceptionModuleEnabled: z.boolean().optional(),
   scooterCanQualifyInterception: z.boolean().optional(),
   scooterCanEditLocation: z.boolean().optional(),
   scooterCanAddSocialPage: z.boolean().optional(),
@@ -227,6 +228,18 @@ const settingsSchema = z.object({
   requireBeforePhoto: z.boolean().optional(),
   requireAfterPhoto: z.boolean().optional(),
   requireGpsOnTreatment: z.boolean().optional(),
+  gpsBounds: z
+    .object({
+      north: z.number().min(36.5).max(37.2),
+      south: z.number().min(36.2).max(36.9),
+      west: z.number().min(2.3).max(3.3),
+      east: z.number().min(2.9).max(3.9),
+    })
+    .refine((b) => b.north > b.south && b.east > b.west, {
+      message: 'Limites GPS invalides (Nord > Sud et Est > Ouest requis).',
+    })
+    .optional(),
+  enforceGpsBounds: z.boolean().optional(),
   allowOfflineQueue: z.boolean().optional(),
   telemetryEnabled: z.boolean().optional(),
   telemetryIntervalSec: z.number().int().min(10).max(120).optional(),

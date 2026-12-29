@@ -18,8 +18,10 @@ import algiersNightSat from '../../assets/images/algiers_satellite_night_1797895
 import algiersDaySat from '../../assets/images/algiers_satellite_day_1797895173309.jpg';
 import type { AnomalyRecord, WeekId } from '../../types/anomaly';
 import { useI18n } from '../../i18n';
+import { useAuth } from '../../context/AuthContext';
 import { useTaxonomy } from '../../context/TaxonomyContext';
 import { parseFrDateToIso } from '../../utils/aggregateReport';
+import { isInterceptionModuleEnabled } from '../../utils/qualifyPolicy';
 import {
   buildDailyBuckets,
   buildMonthlyBuckets,
@@ -87,6 +89,8 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
     onSelectAnomaly,
   }) {
     const { t, lang, dir } = useI18n();
+    const { settings } = useAuth();
+    const showInterception = isInterceptionModuleEnabled(settings);
     const isAr = lang === 'ar';
     const { domains, anomalyTypes } = useTaxonomy();
     const [heroImgError, setHeroImgError] = useState(false);
@@ -652,7 +656,9 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
                           className="h-[88px] w-[88px] sm:h-[120px] sm:w-[120px]"
                           segments={[
                             { value: counts.treated, color: '#34d399' },
-                            { value: counts.captured, color: '#fbbf24' },
+                            ...(showInterception
+                              ? [{ value: counts.captured, color: '#fbbf24' }]
+                              : []),
                             { value: counts.untreated, color: '#fb7185' },
                           ]}
                         />
@@ -670,15 +676,23 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
                           </p>
                           <p className="text-[11px] text-slate-200/90 tabular-nums sm:text-xs">
                             {counts.untreated} {t('directionKpiUntreated').toLowerCase()}
-                            <span aria-hidden="true"> · </span>
-                            {counts.captured} {t('directionKpiCaptured').toLowerCase()}
+                            {showInterception ? (
+                              <>
+                                <span aria-hidden="true"> · </span>
+                                {counts.captured} {t('directionKpiCaptured').toLowerCase()}
+                              </>
+                            ) : null}
                           </p>
 
                           {/* Linear breakdown bar shown on tablet/desktop (ring already displays exact segments on mobile) */}
                           <div
                             className="hidden h-2 w-full max-w-[280px] overflow-hidden rounded-full bg-white/15 sm:flex sm:w-64"
                             role="img"
-                            aria-label={`${Math.round(counts.treatedShare)}% ${t('directionKpiTreated')}, ${Math.round(counts.capturedShare)}% ${t('directionKpiCaptured')}, ${Math.round(counts.untreatedShare)}% ${t('directionKpiUntreated')}`}
+                            aria-label={
+                              showInterception
+                                ? `${Math.round(counts.treatedShare)}% ${t('directionKpiTreated')}, ${Math.round(counts.capturedShare)}% ${t('directionKpiCaptured')}, ${Math.round(counts.untreatedShare)}% ${t('directionKpiUntreated')}`
+                                : `${Math.round(counts.treatedShare)}% ${t('directionKpiTreated')}, ${Math.round(counts.untreatedShare)}% ${t('directionKpiUntreated')}`
+                            }
                           >
                             {counts.treatedShare > 0 ? (
                               <div
@@ -686,7 +700,7 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
                                 className="h-full bg-emerald-400 transition-[width] duration-300 motion-reduce:transition-none"
                               />
                             ) : null}
-                            {counts.capturedShare > 0 ? (
+                            {showInterception && counts.capturedShare > 0 ? (
                               <div
                                 style={{ width: `${counts.capturedShare}%` }}
                                 className="h-full bg-amber-400 transition-[width] duration-300 motion-reduce:transition-none"
@@ -720,9 +734,11 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
                   </div>
                 </section>
 
-                {/* 4 Interactive KPI Cards: Signalés · Non traités · Traités · Captés */}
+                {/* Interactive KPI Cards: Signalés · Non traités · Traités (· Captés si actif) */}
                 <section
-                  className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4"
+                  className={`grid gap-2.5 sm:gap-3 ${
+                    showInterception ? 'grid-cols-2 lg:grid-cols-4' : 'grid-cols-1 sm:grid-cols-3'
+                  }`}
                   aria-label={isAr ? 'تصفية البلاغات حسب الحالة' : 'Filtrer les anomalies par statut'}
                 >
                   <button
@@ -812,6 +828,7 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
                     </p>
                   </button>
 
+                  {showInterception ? (
                   <button
                     type="button"
                     onClick={() => handleToggleKpiFilter('captured')}
@@ -840,10 +857,11 @@ export const DirectionOverviewScreen: React.FC<DirectionOverviewScreenProps> = R
                       {counts.captured}
                     </p>
                   </button>
+                  ) : null}
                 </section>
 
                 {/* Filtered anomalies list triggered by clicking any KPI card */}
-                {activeFilter !== null ? (
+                {activeFilter !== null && (showInterception || activeFilter !== 'captured') ? (
                   <div ref={filteredListRef}>
                     <DirectionAnomalyFeedList
                       isDark={isDark}

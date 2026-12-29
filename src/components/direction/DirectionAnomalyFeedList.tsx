@@ -8,6 +8,8 @@ import {
   X,
 } from 'lucide-react';
 import { useI18n } from '../../i18n';
+import { useAuth } from '../../context/AuthContext';
+import { isInterceptionModuleEnabled } from '../../utils/qualifyPolicy';
 import { useTaxonomy } from '../../context/TaxonomyContext';
 import type { AnomalyRecord } from '../../types/anomaly';
 import { parseFrDateToIso } from '../../utils/aggregateReport';
@@ -56,13 +58,17 @@ export const DirectionAnomalyFeedList: React.FC<DirectionAnomalyFeedListProps> =
     onSelectAnomaly,
   }) {
     const { t, lang, dir } = useI18n();
+    const { settings } = useAuth();
+    const showInterception = isInterceptionModuleEnabled(settings);
     const isAr = lang === 'ar';
     const { anomalyTypes, domains } = useTaxonomy();
     const [searchQuery, setSearchQuery] = useState('');
     const deferredSearch = useDeferredValue(searchQuery);
+    const effectiveFilter: DirectionQuickFilter =
+      !showInterception && activeFilter === 'captured' ? 'untreated' : activeFilter;
 
     const sourceList = useMemo(() => {
-      switch (activeFilter) {
+      switch (effectiveFilter) {
         case 'today':
           return todayAnomalies;
         case 'reported':
@@ -75,7 +81,7 @@ export const DirectionAnomalyFeedList: React.FC<DirectionAnomalyFeedListProps> =
           return capturedAnomalies;
       }
     }, [
-      activeFilter,
+      effectiveFilter,
       todayAnomalies,
       reportedAnomalies,
       untreatedAnomalies,
@@ -168,7 +174,7 @@ export const DirectionAnomalyFeedList: React.FC<DirectionAnomalyFeedListProps> =
       },
     };
 
-    const activeInfo = filterMeta[activeFilter];
+    const activeInfo = filterMeta[effectiveFilter];
     const ActiveIcon = activeInfo.icon;
 
     const filterTabs: Array<{
@@ -196,11 +202,15 @@ export const DirectionAnomalyFeedList: React.FC<DirectionAnomalyFeedListProps> =
         label: t('directionKpiTreated'),
         count: treatedAnomalies.length,
       },
-      {
-        id: 'captured',
-        label: t('directionKpiCaptured'),
-        count: capturedAnomalies.length,
-      },
+      ...(showInterception
+        ? [
+            {
+              id: 'captured' as const,
+              label: t('directionKpiCaptured'),
+              count: capturedAnomalies.length,
+            },
+          ]
+        : []),
     ];
 
     const openLinkLabel = isAr ? 'عرض التفاصيل' : 'Voir le dossier';
@@ -218,15 +228,15 @@ export const DirectionAnomalyFeedList: React.FC<DirectionAnomalyFeedListProps> =
               <div className="flex flex-wrap items-center gap-2">
                 <ActiveIcon
                   className={`h-4 w-4 shrink-0 ${
-                    activeFilter === 'untreated'
+                    effectiveFilter === 'untreated'
                       ? isDark
                         ? 'text-rose-300'
                         : 'text-red-700'
-                      : activeFilter === 'treated'
+                      : effectiveFilter === 'treated'
                         ? isDark
                           ? 'text-emerald-300'
                           : 'text-emerald-700'
-                        : activeFilter === 'captured'
+                        : effectiveFilter === 'captured'
                           ? isDark
                             ? 'text-amber-300'
                             : 'text-amber-700'

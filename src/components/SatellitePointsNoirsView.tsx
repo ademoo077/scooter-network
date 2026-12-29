@@ -35,6 +35,7 @@ import {
   ALGIERS_CENTER,
   CachedOsmPoint,
   formatOsmStreet,
+  getActiveAlgiersBounds,
   isInAlgiers,
   loadOsmCache,
   matchAlgiersAdminFromText,
@@ -525,9 +526,10 @@ export const SatellitePointsNoirsView: React.FC<SatellitePointsNoirsViewProps> =
 
   const handleFitAlgiers = () => {
     setPerimeterNotice(null);
+    const bounds = getActiveAlgiersBounds();
     mapRef.current?.fitBounds([
-      { lat: ALGIERS_BOUNDS.south, lng: ALGIERS_BOUNDS.west },
-      { lat: ALGIERS_BOUNDS.north, lng: ALGIERS_BOUNDS.east },
+      { lat: bounds.south, lng: bounds.west },
+      { lat: bounds.north, lng: bounds.east },
     ]);
   };
 

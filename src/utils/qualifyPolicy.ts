@@ -99,19 +99,34 @@ export function normalizeQualifyAllowedRoles(
   };
 }
 
+export function isInterceptionModuleEnabled(
+  settings?: Partial<Pick<AppSettings, 'interceptionModuleEnabled'>> | null
+): boolean {
+  return settings?.interceptionModuleEnabled === true;
+}
+
+export function shouldHideInterceptionForRole(
+  role: UserRole | null | undefined,
+  settings?: Partial<Pick<AppSettings, 'interceptionModuleEnabled'>> | null
+): boolean {
+  if (role === 'admin') return false;
+  return !isInterceptionModuleEnabled(settings);
+}
+
 export function canRoleQualifyInterception(
   role: UserRole | null | undefined,
-  settings?: Partial<Pick<AppSettings, 'qualifyAllowedRoles' | 'scooterCanQualifyInterception'>> | null
+  settings?: Partial<Pick<AppSettings, 'interceptionModuleEnabled' | 'qualifyAllowedRoles' | 'scooterCanQualifyInterception'>> | null
 ): boolean {
   if (!role) return false;
+  if (!isInterceptionModuleEnabled(settings)) return false;
   const matrix = normalizeQualifyAllowedRoles(settings);
   return Boolean(matrix[role]);
 }
 
 export function isScooterInterceptionHidden(
-  settings?: Partial<Pick<AppSettings, 'qualifyAllowedRoles' | 'scooterCanQualifyInterception'>> | null
+  settings?: Partial<Pick<AppSettings, 'interceptionModuleEnabled' | 'qualifyAllowedRoles' | 'scooterCanQualifyInterception'>> | null
 ): boolean {
-  return !canRoleQualifyInterception('scooter', settings);
+  return !isInterceptionModuleEnabled(settings) || !canRoleQualifyInterception('scooter', settings);
 }
 
 /**

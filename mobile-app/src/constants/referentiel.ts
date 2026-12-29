@@ -402,7 +402,7 @@ export const ALGIERS_BOUNDS = {
   north: 36.86,
   south: 36.62,
   west: 2.8,
-  east: 3.35,
+  east: 3.42,
 } as const;
 
 export function isInAlgiers(point: { lat: number; lng: number }): boolean {

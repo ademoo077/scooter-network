@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, MapPinOff, RotateCcw } from 'lucide-react';
 import { CIRCONSCRIPTIONS } from '../../data/anomaliesData';
+import { useAuth } from '../../context/AuthContext';
+import { isInterceptionModuleEnabled } from '../../utils/qualifyPolicy';
 import type {
   AnomalyDomainMeta,
   AnomalyRecord,
@@ -147,11 +149,13 @@ export const InterceptionMapView: React.FC<InterceptionMapViewProps> = ({
 
   const cardCls = getInterceptSurfaceClass(darkMode);
   const selectCls = getInterceptSelectClass(darkMode);
+  const { settings } = useAuth();
+  const canIntercept = isInterceptionModuleEnabled(settings);
 
   return (
     <div className="space-y-4">
       {/* Unlocated interceptions banner — never invent coordinates */}
-      {unlocatedInterceptions.length > 0 && (
+      {canIntercept && unlocatedInterceptions.length > 0 && (
         <button
           type="button"
           onClick={onInspectUnlocatedInterceptions}

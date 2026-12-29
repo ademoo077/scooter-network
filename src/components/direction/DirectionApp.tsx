@@ -9,6 +9,7 @@ import {
   Menu,
   Moon,
   RefreshCw,
+  Share2,
   Sun,
   WifiOff,
 } from 'lucide-react';
@@ -17,6 +18,7 @@ import type {
   FleetBroadcastReceiptSummary,
   NotificationRecord,
   ScooterTelemetrySnapshot,
+  SocialPageRecord,
 } from '../../types/anomaly';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../i18n';
@@ -57,6 +59,10 @@ const loadBroadcastScreen = () =>
   import('./DirectionBroadcastScreen').then((m) => ({
     default: m.DirectionBroadcastScreen,
   }));
+const loadPagesScreen = () =>
+  import('./DirectionPagesScreen').then((m) => ({
+    default: m.DirectionPagesScreen,
+  }));
 const loadMoreScreen = () =>
   import('./DirectionMoreScreen').then((m) => ({
     default: m.DirectionMoreScreen,
@@ -65,11 +71,13 @@ const loadMoreScreen = () =>
 const DirectionTerritoryScreen = lazy(loadTerritoryScreen);
 const DirectionScootersScreen = lazy(loadScootersScreen);
 const DirectionBroadcastScreen = lazy(loadBroadcastScreen);
+const DirectionPagesScreen = lazy(loadPagesScreen);
 const DirectionMoreScreen = lazy(loadMoreScreen);
 
 export type DirectionTab =
   | 'overview'
   | 'territory'
+  | 'pages'
   | 'scooters'
   | 'broadcast'
   | 'more';
@@ -86,12 +94,16 @@ interface DirectionCachePayload {
   telemetry: ScooterTelemetrySnapshot | null;
   coverage?: DirectionCoveragePayload | null;
   leaderboard?: ScooterLeaderboardItem[];
+  socialPages?: SocialPageRecord[];
 }
 
 function prefetchTabChunk(tab: DirectionTab): void {
   switch (tab) {
     case 'territory':
       void loadTerritoryScreen();
+      break;
+    case 'pages':
+      void loadPagesScreen();
       break;
     case 'scooters':
       void loadScootersScreen();
@@ -169,6 +181,7 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
   const [telemetry, setTelemetry] = useState<ScooterTelemetrySnapshot | null>(null);
   const [coverage, setCoverage] = useState<DirectionCoveragePayload | null>(null);
   const [leaderboard, setLeaderboard] = useState<ScooterLeaderboardItem[]>([]);
+  const [socialPages, setSocialPages] = useState<SocialPageRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -210,6 +223,9 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
         setLeaderboard((prev) =>
           prev.length === 0 ? (cached.value.leaderboard ?? []) : prev
         );
+        setSocialPages((prev) =>
+          prev.length === 0 ? (cached.value.socialPages ?? []) : prev
+        );
         setLastUpdatedAt((prev) => prev ?? cached.updatedAt);
       }
     );
@@ -226,11 +242,12 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
       setError(null);
 
       try {
-        const [anomRes, statsRes, telRes, covRes] = await Promise.all([
+        const [anomRes, statsRes, telRes, covRes, pagesRes] = await Promise.all([
           api.listAnomalies(),
           api.getStatsSummary(undefined, periodRef.current),
           api.getScooterTelemetry().catch(() => null),
           api.getCoverage().catch(() => null),
+          api.listSocialPages().catch(() => ({ pages: [] as SocialPageRecord[] })),
         ]);
 
         if (!mountedRef.current) return;
@@ -244,9 +261,11 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
         const nextLeaderboard = Array.isArray(statsRes.scooterLeaderboard)
           ? statsRes.scooterLeaderboard
           : [];
+        const nextPages = Array.isArray(pagesRes?.pages) ? pagesRes.pages : [];
         setAnomalies(anomRes.anomalies);
         setStats(nextStats);
         setLeaderboard(nextLeaderboard);
+        setSocialPages(nextPages);
         if (telRes) setTelemetry(telRes);
         if (covRes) setCoverage(covRes);
         hasInitialLoadedRef.current = true;
@@ -260,6 +279,7 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
             telemetry: telRes,
             coverage: covRes,
             leaderboard: nextLeaderboard,
+            socialPages: nextPages,
           }
         );
         if (mountedRef.current) {
@@ -542,11 +562,12 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
     () => [
       { id: 'overview', label: t('directionNavOverview'), icon: LayoutDashboard },
       { id: 'territory', label: t('directionNavTerritory'), icon: Compass },
+      { id: 'pages', label: isAr ? 'الصفحات' : 'Pages', icon: Share2 },
       { id: 'scooters', label: t('directionNavScooters'), icon: MapIcon },
       { id: 'broadcast', label: t('directionNavBroadcast'), icon: Megaphone },
       { id: 'more', label: t('directionNavMore'), icon: Menu },
     ],
-    [t]
+    [t, isAr]
   );
 
   const shellBg = darkMode
@@ -778,7 +799,7 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
         }
       >
         {/* Shared Free Date Filter Bar across Direction analytics views */}
-        {activeTab === 'overview' || activeTab === 'territory' || activeTab === 'more' ? (
+        {activeTab === 'overview' || activeTab === 'territory' || activeTab === 'pages' || activeTab === 'more' ? (
           <div className="mb-2.5 flex items-center justify-between gap-2 sm:mb-3.5">
             <div className="flex min-w-0 flex-1 items-center gap-1.5 text-xs">
               {hasGlobalDateFilter ? (
@@ -840,6 +861,18 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
               onRetry={handleRetry}
               onSelectAnomaly={handleSelectAnomaly}
             />
+          ) : activeTab === 'pages' ? (
+            <DirectionPagesScreen
+              isDark={darkMode}
+              pages={socialPages}
+              anomalies={dateFilteredAnomalies}
+              loading={loading}
+              error={error}
+              onRetry={handleRetry}
+              hasDateFilter={hasGlobalDateFilter}
+              dateFilterLabel={globalDateLabel}
+              onResetDateFilter={() => setGlobalDateFilter(EMPTY_DATE_FILTER)}
+            />
           ) : activeTab === 'scooters' ? (
             <DirectionScootersScreen
               isDark={darkMode}
@@ -880,7 +913,7 @@ export const DirectionApp: React.FC<DirectionAppProps> = ({
         aria-label={t('directionTitle')}
         className={`fixed inset-x-0 bottom-0 z-30 border-t pb-[env(safe-area-inset-bottom)] lg:hidden ${navBg}`}
       >
-        <div className="mx-auto grid max-w-2xl grid-cols-5">
+        <div className="mx-auto grid max-w-2xl grid-cols-6">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;

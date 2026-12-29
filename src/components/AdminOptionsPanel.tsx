@@ -9,6 +9,7 @@ import {
   Download,
   History,
   Loader2,
+  MapPin,
   Radio,
   RefreshCw,
   RotateCcw,
@@ -20,14 +21,46 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { AppSettings, AuditLogRecord, UserRole } from '../types/anomaly';
+import {
+  AppSettings,
+  AuditLogRecord,
+  GpsBoundsConfig,
+  UserRole,
+} from '../types/anomaly';
 import { api } from '../utils/api';
+import { ALGIERS_BOUNDS, isValidGpsBounds } from '../utils/osm';
 import {
   ALL_USER_ROLES,
   DEFAULT_QUALIFY_ALLOWED_ROLES,
   normalizeQualifyAllowedRoles,
   QUALIFY_ROLE_LABELS,
 } from '../utils/qualifyPolicy';
+
+const GPS_BOUNDS_PRESETS: Array<{
+  id: string;
+  label: string;
+  hint: string;
+  bounds: GpsBoundsConfig;
+}> = [
+  {
+    id: 'strict',
+    label: 'Strict (historique)',
+    hint: 'Est 3.35',
+    bounds: { north: 36.86, south: 36.62, west: 2.8, east: 3.35 },
+  },
+  {
+    id: 'border',
+    label: 'Frontières recommandées',
+    hint: 'Inclut Réghaïa / Boumerdès (Est 3.42)',
+    bounds: { north: 36.86, south: 36.62, west: 2.8, east: 3.42 },
+  },
+  {
+    id: 'wide',
+    label: 'Élargi (+5 km)',
+    hint: 'Marges Boumerdès, Blida, Tipaza',
+    bounds: { north: 36.9, south: 36.57, west: 2.74, east: 3.48 },
+  },
+];
 
 interface AdminOptionsPanelProps {
   settings: AppSettings;
@@ -59,6 +92,7 @@ type CoreOptionKey =
   | 'minPasswordLength'
   | 'sessionHours'
   | 'scooterCanCreateAnomaly'
+  | 'interceptionModuleEnabled'
   | 'scooterCanQualifyInterception'
   | 'scooterCanEditLocation'
   | 'scooterRequireVideoLink'
@@ -84,6 +118,7 @@ const DEFAULT_CORE_OPTIONS: CoreOptions = {
   minPasswordLength: 8,
   sessionHours: 8,
   scooterCanCreateAnomaly: true,
+  interceptionModuleEnabled: false,
   scooterCanQualifyInterception: false,
   scooterCanEditLocation: true,
   scooterRequireVideoLink: true,
@@ -108,6 +143,7 @@ const OPTION_LABELS: Record<CoreOptionKey, string> = {
   minPasswordLength: 'Longueur min. mot de passe',
   sessionHours: 'Durée session mobile (h)',
   scooterCanCreateAnomaly: 'Création signalements mobile',
+  interceptionModuleEnabled: 'Module Interception (global)',
   scooterCanQualifyInterception: 'Captation par les scooters',
   scooterCanEditLocation: 'Édition adresse / carte',
   scooterRequireVideoLink: 'Lien vidéo obligatoire (signalement scooter)',
@@ -216,6 +252,7 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
   const [category, setCategory] = useState<CategoryId>('all');
   const [showDiff, setShowDiff] = useState(false);
   const [pinging, setPinging] = useState(false);
+  const [gpsTestInput, setGpsTestInput] = useState('36.750286, 3.354873');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [convertPreview, setConvertPreview] = useState<{
@@ -381,10 +418,46 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
         });
       }
     }
+    const savedEnforceGps = savedSettings.enforceGpsBounds !== false;
+    const currEnforceGps = settings.enforceGpsBounds !== false;
+    if (currEnforceGps !== savedEnforceGps) {
+      diffs.push({
+        key: 'enforceGpsBounds',
+        label: 'Contrôle strict zone GPS',
+        from: savedEnforceGps ? 'Oui' : 'Non',
+        to: currEnforceGps ? 'Oui' : 'Non',
+      });
+    }
+    const savedBounds = isValidGpsBounds(savedSettings.gpsBounds)
+      ? savedSettings.gpsBounds
+      : ALGIERS_BOUNDS;
+    const currBounds = isValidGpsBounds(settings.gpsBounds)
+      ? settings.gpsBounds
+      : ALGIERS_BOUNDS;
+    if (
+      savedBounds.north !== currBounds.north ||
+      savedBounds.south !== currBounds.south ||
+      savedBounds.west !== currBounds.west ||
+      savedBounds.east !== currBounds.east
+    ) {
+      diffs.push({
+        key: 'gpsBounds',
+        label: 'Limites GPS (N/S/O/E)',
+        from: `${savedBounds.north}/${savedBounds.south}/${savedBounds.west}/${savedBounds.east}`,
+        to: `${currBounds.north}/${currBounds.south}/${currBounds.west}/${currBounds.east}`,
+      });
+    }
     return diffs;
   }, [settings, savedSettings, currentQualifyRoles]);
 
   const isDirty = pendingDiffs.length > 0;
+
+  const activeGpsBounds: GpsBoundsConfig = isValidGpsBounds(settings.gpsBounds)
+    ? settings.gpsBounds
+    : { ...ALGIERS_BOUNDS };
+  const gpsBoundsEnforced = settings.enforceGpsBounds !== false;
+  const gpsBoundsInvalid =
+    settings.gpsBounds !== undefined && !isValidGpsBounds(settings.gpsBounds);
 
   // SLA coherence validation
   const slaInvalid =
@@ -526,7 +599,7 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
   };
 
   const handleFormSubmit = (e: React.FormEvent) => {
-    if (slaInvalid) {
+    if (slaInvalid || gpsBoundsInvalid) {
       e.preventDefault();
       return;
     }
@@ -729,6 +802,259 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
         </div>
       </div>
 
+      {/* Master Reversible Interception Module Control */}
+      {(() => {
+        const interceptionOn = settings.interceptionModuleEnabled === true;
+        return (
+          <section className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Radio
+                    className={`h-4 w-4 shrink-0 ${
+                      interceptionOn ? 'text-amber' : 'text-muted'
+                    }`}
+                  />
+                  <h3 className="text-sm font-bold text-ink">
+                    Module Interception (réversible)
+                  </h3>
+                  <span
+                    className={`text-xs font-semibold ${
+                      interceptionOn ? 'text-amber' : 'text-emerald'
+                    }`}
+                  >
+                    {interceptionOn
+                      ? '· Activé sur toute la plateforme'
+                      : '· Désactivé (signalements unifiés)'}
+                  </span>
+                </div>
+                <p className="text-xs leading-relaxed text-muted">
+                  {interceptionOn
+                    ? "Les interceptions, statistiques dédiées et actions de captation sont actuellement visibles pour les rôles autorisés."
+                    : "Les statistiques et options d'interception sont masquées pour tous les rôles sauf l'administrateur. Les anciens points captés restent intacts en base et sont affichés comme signalements non traités. Réactivez cet interrupteur à tout moment si la consigne change."}
+                </p>
+                {convertPreview && (
+                  <p className="text-[11px] font-medium text-muted tabular-nums">
+                    Points historiques préservés en base :{' '}
+                    <strong className="text-ink">
+                      {convertPreview.totalInterceptions}
+                    </strong>
+                    {' · '}
+                    <span className="text-ink">
+                      Aucun enregistrement supprimé
+                    </span>
+                  </p>
+                )}
+              </div>
+              <label className="inline-flex shrink-0 items-center gap-2.5 self-start rounded-xl border border-line bg-canvas-soft px-3.5 py-2.5 text-xs font-bold text-ink cursor-pointer hover:bg-surface transition">
+                <input
+                  type="checkbox"
+                  checked={interceptionOn}
+                  onChange={(e) =>
+                    onChange({
+                      ...settings,
+                      interceptionModuleEnabled: e.target.checked,
+                    })
+                  }
+                  className="h-4 w-4 accent-amber cursor-pointer"
+                />
+                <span className="whitespace-nowrap">
+                  {interceptionOn ? 'Désactiver le module' : 'Activer le module'}
+                </span>
+              </label>
+            </div>
+          </section>
+        );
+      })()}
+
+      {/* GPS Perimeter & Border Tolerance Control (Alger / Boumerdes / Blida / Tipaza) */}
+      {(category === 'all' || category === 'mobile' || category === 'proof') &&
+        matchesText('gps frontiere zone alger boumerdes reghaia blida tipaza limite coordonnee') && (() => {
+          const updateBound = (key: keyof GpsBoundsConfig, raw: string) => {
+            const num = Number.parseFloat(raw);
+            const next: GpsBoundsConfig = {
+              ...activeGpsBounds,
+              [key]: Number.isFinite(num) ? Number(num.toFixed(6)) : activeGpsBounds[key],
+            };
+            onChange({
+              ...settings,
+              gpsBounds: next,
+            });
+          };
+
+          const parsedTest = (() => {
+            const m = gpsTestInput
+              .trim()
+              .match(/^(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)$/);
+            if (!m) return null;
+            const lat = Number.parseFloat(m[1]);
+            const lng = Number.parseFloat(m[2]);
+            if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+            const issues: string[] = [];
+            if (lat > activeGpsBounds.north) issues.push(`au nord de ${activeGpsBounds.north}`);
+            if (lat < activeGpsBounds.south) issues.push(`au sud de ${activeGpsBounds.south}`);
+            if (lng > activeGpsBounds.east) issues.push(`à l'est de ${activeGpsBounds.east}`);
+            if (lng < activeGpsBounds.west) issues.push(`à l'ouest de ${activeGpsBounds.west}`);
+            return {
+              lat,
+              lng,
+              accepted: !gpsBoundsEnforced || issues.length === 0,
+              issues,
+            };
+          })();
+
+          return (
+            <section className="rounded-2xl border border-line bg-surface p-4 sm:p-5 space-y-3.5">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <MapPin className="h-4 w-4 shrink-0 text-primary" />
+                    <h3 className="text-sm font-bold text-ink">
+                      Zone GPS autorisée — Frontières Wilaya d&apos;Alger (16)
+                    </h3>
+                    <span
+                      className={`text-xs font-semibold ${
+                        gpsBoundsEnforced ? 'text-primary' : 'text-amber'
+                      }`}
+                    >
+                      {gpsBoundsEnforced
+                        ? '· Filtrage actif'
+                        : '· Filtrage désactivé (toute position valide acceptée)'}
+                    </span>
+                  </div>
+                  <p className="text-xs leading-relaxed text-muted">
+                    Ajustez les limites géographiques pour accepter les positions frontalières (ex. Réghaïa / Boumerdès autour de 3.35–3.42), ou désactivez temporairement le blocage.
+                  </p>
+                </div>
+                <label className="inline-flex shrink-0 items-center gap-2.5 self-start rounded-xl border border-line bg-canvas-soft px-3.5 py-2.5 text-xs font-bold text-ink cursor-pointer hover:bg-surface transition">
+                  <input
+                    type="checkbox"
+                    checked={gpsBoundsEnforced}
+                    onChange={(e) =>
+                      onChange({
+                        ...settings,
+                        enforceGpsBounds: e.target.checked,
+                      })
+                    }
+                    className="h-4 w-4 accent-primary cursor-pointer"
+                  />
+                  <span className="whitespace-nowrap">
+                    Bloquer hors zone
+                  </span>
+                </label>
+              </div>
+
+              {/* 1-click border presets */}
+              <div className="flex flex-wrap items-center gap-2">
+                {GPS_BOUNDS_PRESETS.map((preset) => {
+                  const isActive =
+                    activeGpsBounds.north === preset.bounds.north &&
+                    activeGpsBounds.south === preset.bounds.south &&
+                    activeGpsBounds.west === preset.bounds.west &&
+                    activeGpsBounds.east === preset.bounds.east;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() =>
+                        onChange({
+                          ...settings,
+                          gpsBounds: { ...preset.bounds },
+                          enforceGpsBounds: true,
+                        })
+                      }
+                      className={`rounded-xl border px-3 py-1.5 text-left transition cursor-pointer ${
+                        isActive
+                          ? 'border-primary bg-primary/10 text-primary'
+                          : 'border-line bg-canvas-soft text-ink hover:bg-surface'
+                      }`}
+                    >
+                      <div className="text-xs font-bold">{preset.label}</div>
+                      <div className="text-[10px] text-muted">{preset.hint}</div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* 4 coordinate limits */}
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                {(
+                  [
+                    { key: 'north', label: 'Nord (lat max)', min: 36.5, max: 37.2 },
+                    { key: 'south', label: 'Sud (lat min)', min: 36.2, max: 36.9 },
+                    { key: 'west', label: 'Ouest (lng min)', min: 2.3, max: 3.3 },
+                    { key: 'east', label: 'Est (lng max)', min: 2.9, max: 3.9 },
+                  ] as const
+                ).map((field) => (
+                  <div
+                    key={field.key}
+                    className="rounded-xl border border-line bg-canvas-soft/60 p-2.5"
+                  >
+                    <label
+                      htmlFor={`gps-bound-${field.key}`}
+                      className="mb-1 block text-[11px] font-semibold text-muted"
+                    >
+                      {field.label}
+                    </label>
+                    <input
+                      id={`gps-bound-${field.key}`}
+                      type="number"
+                      step="0.005"
+                      min={field.min}
+                      max={field.max}
+                      value={activeGpsBounds[field.key]}
+                      disabled={!gpsBoundsEnforced}
+                      onChange={(e) => updateBound(field.key, e.target.value)}
+                      className="w-full min-h-9 rounded-lg border border-line bg-surface px-2.5 font-mono-tabular text-xs font-bold text-ink disabled:opacity-50"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              {gpsBoundsInvalid && (
+                <p role="alert" className="text-xs font-semibold text-ruby">
+                  Limites invalides : Nord doit être supérieur à Sud, et Est supérieur à Ouest.
+                </p>
+              )}
+
+              {/* Quick coordinate tester */}
+              <div className="flex flex-col gap-2 rounded-xl border border-line bg-canvas-soft/50 p-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <label
+                    htmlFor="gps-bounds-tester"
+                    className="shrink-0 text-[11px] font-semibold text-muted"
+                  >
+                    Tester :
+                  </label>
+                  <input
+                    id="gps-bounds-tester"
+                    type="text"
+                    value={gpsTestInput}
+                    onChange={(e) => setGpsTestInput(e.target.value)}
+                    placeholder="36.750286, 3.354873"
+                    className="w-full max-w-[240px] rounded-lg border border-line bg-surface px-2.5 py-1.5 font-mono-tabular text-xs text-ink"
+                  />
+                </div>
+                {parsedTest ? (
+                  <span
+                    className={`text-xs font-semibold ${
+                      parsedTest.accepted ? 'text-emerald' : 'text-ruby'
+                    }`}
+                  >
+                    {parsedTest.accepted
+                      ? '✓ Acceptée par les règles actuelles'
+                      : `✗ Rejetée (${parsedTest.issues.join(', ')})`}
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-muted">
+                    Format : latitude, longitude
+                  </span>
+                )}
+              </div>
+            </section>
+          );
+        })()}
+
       {/* Inline SLA Error Banner */}
       {slaInvalid && (
         <div
@@ -911,7 +1237,12 @@ export const AdminOptionsPanel: React.FC<AdminOptionsPanelProps> = ({
                 <p className="text-[11px] text-muted">
                   Définit quels rôles peuvent transformer une interception réseaux sociaux en signalement non traité (photo AVANT + GPS).
                 </p>
-                <div className="space-y-2">
+                {settings.interceptionModuleEnabled !== true && (
+                  <p className="rounded-xl border border-amber/35 bg-amber/10 px-3 py-2 text-[11px] font-medium text-ink">
+                    Le module Interception global est actuellement <strong>désactivé</strong> : ces autorisations sont suspendues pour les rôles non-admin jusqu&apos;à sa réactivation ci-dessus.
+                  </p>
+                )}
+                <div className={`space-y-2 ${settings.interceptionModuleEnabled !== true ? 'opacity-60' : ''}`}>
                   {ALL_USER_ROLES.map((role) => {
                     const meta = QUALIFY_ROLE_LABELS[role];
                     const enabled = currentQualifyRoles[role];

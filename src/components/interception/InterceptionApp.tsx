@@ -31,6 +31,7 @@ import type {
   WeekMeta,
 } from '../../types/anomaly';
 import { api, ApiError } from '../../utils/api';
+import { isInterceptionModuleEnabled } from '../../utils/qualifyPolicy';
 import { getCalendarWeeks, getCurrentWeekId } from '../../utils/weekCalendar';
 import { DirectionBackdrop } from '../direction/DirectionBackdrop';
 import { AnomalySideDrawer } from './AnomalySideDrawer';
@@ -146,7 +147,8 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
   onToggleTheme,
   onExitPreview,
 }) => {
-  const { user, logout } = useAuth();
+  const { user, settings, logout } = useAuth();
+  const canIntercept = isInterceptionModuleEnabled(settings);
   const { t, lang, setLang, dir } = useI18n();
   const isAr = lang === 'ar';
   const prefersReduced = useReducedMotion();
@@ -354,12 +356,23 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
     [dateFilteredAnomalies]
   );
 
-  const openCreateModal = useCallback((prefill?: InterceptionPrefill | null) => {
-    if (prefill) setFormPrefill(prefill);
-    setMoreOpen(false);
-    setNotifOpen(false);
-    setCreateModalOpen(true);
-  }, []);
+  useEffect(() => {
+    if (!canIntercept) {
+      setCreateModalOpen(false);
+      setRegistryStateFilter((prev) => (prev === 'interception' ? 'all' : prev));
+    }
+  }, [canIntercept]);
+
+  const openCreateModal = useCallback(
+    (prefill?: InterceptionPrefill | null) => {
+      if (!canIntercept) return;
+      if (prefill) setFormPrefill(prefill);
+      setMoreOpen(false);
+      setNotifOpen(false);
+      setCreateModalOpen(true);
+    },
+    [canIntercept]
+  );
 
   const handleAddSocialPage = async (
     page: Omit<SocialPageRecord, 'id' | 'createdAt'>
@@ -460,7 +473,7 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
       labelFr: 'Registre',
       labelAr: 'السجل',
       Icon: Table2,
-      badge: pendingInterceptionCount > 0 ? pendingInterceptionCount : undefined,
+      badge: canIntercept && pendingInterceptionCount > 0 ? pendingInterceptionCount : undefined,
     },
     { id: 'map', labelFr: 'Carte', labelAr: 'الخريطة', Icon: MapIcon },
     { id: 'synthesis', labelFr: 'Synthèse', labelAr: 'الملخص', Icon: FileText },
@@ -535,20 +548,22 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
           </div>
 
           {/* Persistent primary CTA opens floating blurred modal */}
-          <div className="px-3.5 pt-4 pb-2.5">
-            <motion.button
-              type="button"
-              whileHover={prefersReduced ? undefined : { y: -1 }}
-              whileTap={prefersReduced ? undefined : { scale: 0.98 }}
-              onMouseEnter={prefetchFormModal}
-              onFocus={prefetchFormModal}
-              onClick={() => openCreateModal(null)}
-              className="group relative flex min-h-11 w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 px-3 text-xs font-bold text-white shadow-[0_10px_24px_-10px_rgba(245,158,11,0.75)] transition-all duration-150 hover:brightness-110 cursor-pointer"
-            >
-              <Plus className="h-4 w-4 transition-transform duration-200 group-hover:rotate-90" aria-hidden="true" />
-              <span>{isAr ? 'اعتراض جديد' : 'Nouvelle interception'}</span>
-            </motion.button>
-          </div>
+          {canIntercept && (
+            <div className="px-3.5 pt-4 pb-2.5">
+              <motion.button
+                type="button"
+                whileHover={prefersReduced ? undefined : { y: -1 }}
+                whileTap={prefersReduced ? undefined : { scale: 0.98 }}
+                onMouseEnter={prefetchFormModal}
+                onFocus={prefetchFormModal}
+                onClick={() => openCreateModal(null)}
+                className="group relative flex min-h-11 w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 px-3 text-xs font-bold text-white shadow-[0_10px_24px_-10px_rgba(245,158,11,0.75)] transition-all duration-150 hover:brightness-110 cursor-pointer"
+              >
+                <Plus className="h-4 w-4 transition-transform duration-200 group-hover:rotate-90" aria-hidden="true" />
+                <span>{isAr ? 'اعتراض جديد' : 'Nouvelle interception'}</span>
+              </motion.button>
+            </div>
+          )}
 
           <nav
             aria-label={isAr ? 'التنقل الرئيسي' : 'Navigation principale'}
@@ -728,7 +743,7 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
                 />
               </div>
 
-              {pendingInterceptionCount > 0 && (
+              {canIntercept && pendingInterceptionCount > 0 && (
                 <button
                   type="button"
                   onClick={() => {
@@ -750,18 +765,20 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
               )}
 
               {/* Mobile & Tablet primary floating-modal trigger */}
-              <button
-                type="button"
-                onTouchStart={prefetchFormModal}
-                onMouseEnter={prefetchFormModal}
-                onClick={() => openCreateModal(null)}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 px-3 text-xs font-bold text-white shadow-[0_6px_18px_-8px_rgba(245,158,11,0.7)] hover:brightness-110 active:scale-95 transition-all cursor-pointer lg:hidden"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">
-                  {isAr ? 'اعتراض' : 'Interception'}
-                </span>
-              </button>
+              {canIntercept && (
+                <button
+                  type="button"
+                  onTouchStart={prefetchFormModal}
+                  onMouseEnter={prefetchFormModal}
+                  onClick={() => openCreateModal(null)}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 px-3 text-xs font-bold text-white shadow-[0_6px_18px_-8px_rgba(245,158,11,0.7)] hover:brightness-110 active:scale-95 transition-all cursor-pointer lg:hidden"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">
+                    {isAr ? 'اعتراض' : 'Interception'}
+                  </span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -982,6 +999,7 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
                       loading={loading}
                       dateFilterActive={isDateFilterActive}
                       dateFilterLabel={formatGlobalDateFilterLabel(dateFilter, isAr)}
+                      canIntercept={canIntercept}
                       onSelectAnomaly={setSelectedAnomaly}
                       onGoToCreate={() => openCreateModal(null)}
                       onGoToTab={(tab) => navigateTab(tab)}
@@ -1089,15 +1107,19 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
                       onDeletePage={() => {
                         // Reserved to admin
                       }}
-                      onCreateAnomalyFromPage={(prefill) => {
-                        openCreateModal({
-                          sourcePageId: prefill.sourcePageId,
-                          sourcePlatform: prefill.sourcePlatform,
-                          sourceUrl: prefill.sourceUrl,
-                          circonscription: prefill.circonscription,
-                          commune: prefill.commune,
-                        });
-                      }}
+                      onCreateAnomalyFromPage={
+                        canIntercept
+                          ? (prefill) => {
+                              openCreateModal({
+                                sourcePageId: prefill.sourcePageId,
+                                sourcePlatform: prefill.sourcePlatform,
+                                sourceUrl: prefill.sourceUrl,
+                                circonscription: prefill.circonscription,
+                                commune: prefill.commune,
+                              });
+                            }
+                          : undefined
+                      }
                       onInspectPageInRegistry={(pageId) => {
                         setRegistryStateFilter('all');
                         setRegistryPageIdFilter(pageId);
@@ -1106,8 +1128,8 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
                       }}
                       readOnlyActions
                       darkMode={darkMode}
-                      showInterceptionStats
-                      createActionLabel={isAr ? 'اعتراض' : 'Interception'}
+                      showInterceptionStats={canIntercept}
+                      createActionLabel={canIntercept ? (isAr ? 'اعتراض' : 'Interception') : undefined}
                     />
                   )}
                 </Suspense>
@@ -1119,7 +1141,7 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
         {/* Mobile Bottom Navigation Bar — Stats right beside Accueil + center floating modal CTA */}
         <nav
           aria-label={isAr ? 'شريط التنقل السفلي' : 'Navigation mobile'}
-          className={`fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t pb-[env(safe-area-inset-bottom)] lg:hidden print:hidden ${mobileBarCls}`}
+          className={`fixed inset-x-0 bottom-0 z-30 grid ${canIntercept ? 'grid-cols-5' : 'grid-cols-4'} border-t pb-[env(safe-area-inset-bottom)] lg:hidden print:hidden ${mobileBarCls}`}
         >
           {(
             [
@@ -1158,17 +1180,19 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
           })}
 
           {/* Center floating "+ Interception" modal button */}
-          <button
-            type="button"
-            onTouchStart={prefetchFormModal}
-            onClick={() => openCreateModal(null)}
-            aria-label={isAr ? 'اعتراض جديد' : 'Nouvelle interception'}
-            className="flex min-h-[58px] flex-col items-center justify-center gap-0.5 text-[10px] font-bold text-amber-500 cursor-pointer"
-          >
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-[0_6px_16px_-6px_rgba(245,158,11,0.85)]">
-              <Plus className="h-4.5 w-4.5" aria-hidden="true" />
-            </span>
-          </button>
+          {canIntercept && (
+            <button
+              type="button"
+              onTouchStart={prefetchFormModal}
+              onClick={() => openCreateModal(null)}
+              aria-label={isAr ? 'اعتراض جديد' : 'Nouvelle interception'}
+              className="flex min-h-[58px] flex-col items-center justify-center gap-0.5 text-[10px] font-bold text-amber-500 cursor-pointer"
+            >
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-[0_6px_16px_-6px_rgba(245,158,11,0.85)]">
+                <Plus className="h-4.5 w-4.5" aria-hidden="true" />
+              </span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -1206,7 +1230,7 @@ export const InterceptionApp: React.FC<InterceptionAppProps> = ({
 
         {/* FLOATING BLURRED MODAL: Nouvelle Interception */}
         <AnimatePresence>
-          {createModalOpen && (
+          {canIntercept && createModalOpen && (
             <motion.div
               initial={prefersReduced ? false : { opacity: 0 }}
               animate={{ opacity: 1 }}

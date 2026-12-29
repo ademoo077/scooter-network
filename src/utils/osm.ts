@@ -6,15 +6,62 @@
  */
 
 import { CIRCONSCRIPTIONS } from '../data/anomaliesData';
-import { CirconscriptionId } from '../types/anomaly';
+import { CirconscriptionId, GpsBoundsConfig } from '../types/anomaly';
 import { api, ApiError, isOfflineNetworkError } from './api';
 
 export const ALGIERS_BOUNDS = {
   north: 36.86,
   south: 36.62,
   west: 2.8,
-  east: 3.35,
+  east: 3.42,
 } as const;
+
+let activeBounds: GpsBoundsConfig = { ...ALGIERS_BOUNDS };
+let enforceBounds = true;
+
+export function isValidGpsBounds(
+  bounds: Partial<GpsBoundsConfig> | null | undefined
+): bounds is GpsBoundsConfig {
+  if (!bounds) return false;
+  const { north, south, west, east } = bounds;
+  return (
+    typeof north === 'number' &&
+    typeof south === 'number' &&
+    typeof west === 'number' &&
+    typeof east === 'number' &&
+    Number.isFinite(north) &&
+    Number.isFinite(south) &&
+    Number.isFinite(west) &&
+    Number.isFinite(east) &&
+    north > south &&
+    east > west
+  );
+}
+
+export function getActiveAlgiersBounds(): GpsBoundsConfig {
+  return { ...activeBounds };
+}
+
+export function isGpsBoundsEnforced(): boolean {
+  return enforceBounds;
+}
+
+export function setActiveAlgiersBounds(
+  bounds?: Partial<GpsBoundsConfig> | null,
+  enforce?: boolean
+): void {
+  if (isValidGpsBounds(bounds)) {
+    activeBounds = {
+      north: bounds.north,
+      south: bounds.south,
+      west: bounds.west,
+      east: bounds.east,
+    };
+  } else {
+    activeBounds = { ...ALGIERS_BOUNDS };
+  }
+  enforceBounds = enforce !== false;
+}
 
 export const ALGIERS_CENTER: [number, number] = [36.7538, 3.0588];
 
@@ -116,11 +163,24 @@ async function geoFetch(path: string, signal?: AbortSignal): Promise<Response> {
 }
 
 export function isInAlgiers(point: { lat: number; lng: number }): boolean {
+  if (
+    !Number.isFinite(point.lat) ||
+    !Number.isFinite(point.lng) ||
+    point.lat < -90 ||
+    point.lat > 90 ||
+    point.lng < -180 ||
+    point.lng > 180
+  ) {
+    return false;
+  }
+  if (!enforceBounds) {
+    return true;
+  }
   return (
-    point.lat <= ALGIERS_BOUNDS.north &&
-    point.lat >= ALGIERS_BOUNDS.south &&
-    point.lng <= ALGIERS_BOUNDS.east &&
-    point.lng >= ALGIERS_BOUNDS.west
+    point.lat <= activeBounds.north &&
+    point.lat >= activeBounds.south &&
+    point.lng <= activeBounds.east &&
+    point.lng >= activeBounds.west
   );
 }
 
@@ -166,7 +226,7 @@ export async function searchOsmPlaces(
   const cached = cacheGet<{ results: OsmSearchResult[] }>(cacheKey);
   if (cached) return cached.results;
 
-  const viewbox = `${ALGIERS_BOUNDS.west},${ALGIERS_BOUNDS.north},${ALGIERS_BOUNDS.east},${ALGIERS_BOUNDS.south}`;
+  const viewbox = `${activeBounds.west},${activeBounds.north},${activeBounds.east},${activeBounds.south}`;
   const url =
     '/api/geo/search?' +
     new URLSearchParams({

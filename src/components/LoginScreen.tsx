@@ -969,11 +969,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </div>
             )}
 
-            <form
-              onSubmit={handleSubmit}
-              noValidate
-              className={isCompact ? 'space-y-3' : 'space-y-4 @4xl:space-y-5'}
-            >
+            {(() => {
+              const fields = (
+                <>
               {/* Anti-spam honeypot */}
               <div className="sr-only" aria-hidden="true">
                 <label htmlFor="login-website-hp">Site web</label>
@@ -1232,8 +1230,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <ArrowRight className="h-4.5 w-4.5 shrink-0 rtl:rotate-180" strokeWidth={2.2} aria-hidden="true" />
                 )}
               </Button>
-
-            </form>
+                </>
+              );
+              const formClass = isCompact ? 'space-y-3' : 'space-y-4 @4xl:space-y-5';
+              return isPreview ? (
+                <div className={formClass}>{fields}</div>
+              ) : (
+                <form onSubmit={handleSubmit} noValidate className={formClass}>
+                  {fields}
+                </form>
+              );
+            })()}
 
             {hasSupportInfo && (
               <div

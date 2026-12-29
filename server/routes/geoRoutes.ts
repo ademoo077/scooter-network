@@ -12,7 +12,7 @@ const BROWSER_USER_AGENT =
 const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 2000;
 const MIN_REQUEST_INTERVAL_MS = 1100;
-const WILAYA_VIEWBOX = '2.8,36.86,3.35,36.62';
+const WILAYA_VIEWBOX = '2.8,36.86,3.42,36.62';
 
 const cache = new Map<string, { value: unknown; cachedAt: number }>();
 let lastRequestAt = 0;

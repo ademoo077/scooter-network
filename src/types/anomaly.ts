@@ -336,6 +336,13 @@ export interface MobileChecklistItem {
   enabled: boolean;
 }
 
+export interface GpsBoundsConfig {
+  north: number;
+  south: number;
+  west: number;
+  east: number;
+}
+
 export type QualifyAllowedRoles = Record<UserRole, boolean>;
 
 export interface AppSettings {
@@ -347,6 +354,7 @@ export interface AppSettings {
   minPasswordLength: number;
   sessionHours: number;
   scooterCanCreateAnomaly: boolean;
+  interceptionModuleEnabled?: boolean;
   scooterCanQualifyInterception: boolean;
   scooterCanEditLocation: boolean;
   scooterCanAddSocialPage?: boolean;
@@ -356,6 +364,8 @@ export interface AppSettings {
   requireBeforePhoto: boolean;
   requireAfterPhoto: boolean;
   requireGpsOnTreatment: boolean;
+  gpsBounds?: GpsBoundsConfig;
+  enforceGpsBounds?: boolean;
   allowOfflineQueue: boolean;
   telemetryEnabled: boolean;
   telemetryIntervalSec: number;

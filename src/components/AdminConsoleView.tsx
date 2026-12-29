@@ -1316,6 +1316,17 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
           if (u.role === 'intercepteur_reseaux') {
             return '14 CA / 57 communes · /interception';
           }
+          if (u.role === 'responsable_ca') {
+            const circ = CIRCONSCRIPTIONS.find(
+              (c) => c.id === u.circonscriptionId
+            );
+            if (circ) {
+              return `${circ.label} · ${circ.communes.length} commune(s)`;
+            }
+            return u.circonscriptionId
+              ? `CA ${u.circonscriptionId}`
+              : 'CA non attribuée';
+          }
           if (u.role === 'scooter' || u.role === 'chef_section') {
             const assignments = u.activeAssignments || [];
             const caCount = new Set(
@@ -1332,6 +1343,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
         const formatRoleLabel = (role: UserRole) => {
           if (role === 'admin') return 'Admin';
           if (role === 'responsable_general') return 'Direction';
+          if (role === 'responsable_ca') return 'Responsable CA';
           if (role === 'intercepteur_reseaux') return 'Intercepteur';
           if (role === 'chef_section') return 'Chef de section';
           return 'Scooter';
@@ -1455,6 +1467,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   <option value="all">Tous rôles</option>
                   <option value="scooter">Scooters</option>
                   <option value="chef_section">Chefs de section</option>
+                  <option value="responsable_ca">Responsables CA</option>
                   <option value="intercepteur_reseaux">
                     Intercepteurs réseaux
                   </option>
@@ -1491,9 +1504,11 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                       className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase ${
                         u.role === 'responsable_general'
                           ? 'border-primary/35 bg-primary/10 text-primary'
-                          : u.role === 'intercepteur_reseaux'
-                            ? 'border-amber/35 bg-amber/10 text-amber'
-                            : 'border-line bg-surface text-ink'
+                          : u.role === 'responsable_ca'
+                            ? 'border-emerald/35 bg-emerald/10 text-emerald'
+                            : u.role === 'intercepteur_reseaux'
+                              ? 'border-amber/35 bg-amber/10 text-amber'
+                              : 'border-line bg-surface text-ink'
                       }`}
                     >
                       {formatRoleLabel(u.role)}
@@ -1588,9 +1603,11 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                           className={`rounded px-1.5 py-0.5 text-[11px] font-semibold uppercase ${
                             u.role === 'responsable_general'
                               ? 'bg-primary/10 text-primary'
-                              : u.role === 'intercepteur_reseaux'
-                                ? 'bg-amber/10 text-amber'
-                                : 'bg-canvas-soft text-ink'
+                              : u.role === 'responsable_ca'
+                                ? 'bg-emerald/10 text-emerald'
+                                : u.role === 'intercepteur_reseaux'
+                                  ? 'bg-amber/10 text-amber'
+                                  : 'bg-canvas-soft text-ink'
                           }`}
                         >
                           {formatRoleLabel(u.role)}

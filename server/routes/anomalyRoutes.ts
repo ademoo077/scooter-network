@@ -63,9 +63,27 @@ import {
 } from '../../src/utils/aggregateReport';
 import {
   canRoleQualifyInterception,
+  isInterceptionModuleEnabled,
   isScooterInterceptionHidden,
   isValidHttpUrl,
+  shouldHideInterceptionForRole,
 } from '../../src/utils/qualifyPolicy';
+
+function projectAnomalyForRole(
+  record: AnomalyRecord,
+  role: UserRole,
+  settings?: { interceptionModuleEnabled?: boolean } | null
+): AnomalyRecord {
+  if (!shouldHideInterceptionForRole(role, settings)) return record;
+  if (record.reportNature === 'interception' || record.qualifiedAt) {
+    return {
+      ...record,
+      reportNature: 'signalement',
+      qualifiedAt: null,
+    };
+  }
+  return record;
+}
 
 const createAnomalySchema = z.object({
   week: z.string().refine((w) => isValidWeekId(w), 'Semaine invalide'),
@@ -532,8 +550,12 @@ export function createAnomalyRouter(
       const filters = parseListFilters(req.query);
 
       const settings = await getAppSettings(db);
+      const interceptionEnabled = isInterceptionModuleEnabled(settings);
+      const projectToSignalement = shouldHideInterceptionForRole(user.role, settings);
       const hideScooterInterceptions =
-        user.role === 'scooter' && isScooterInterceptionHidden(settings);
+        interceptionEnabled &&
+        user.role === 'scooter' &&
+        isScooterInterceptionHidden(settings);
 
       const build = async () => {
         const sw = scopeWhere(scope);
@@ -559,10 +581,17 @@ export function createAnomalyRouter(
         const scopedRows = await filterRowsForUserRole(db, user, scope, rows, {
           hideScooterInterceptions,
         });
-        return { anomalies: await hydrateAnomalies(db, scopedRows) };
+        const hydrated = await hydrateAnomalies(db, scopedRows);
+        return {
+          anomalies: projectToSignalement
+            ? hydrated.map((r) => projectAnomalyForRole(r, user.role, settings))
+            : hydrated,
+        };
       };
 
       const variantKey = JSON.stringify([
+        interceptionEnabled ? 'int_on' : 'int_off',
+        user.role === 'admin' ? 'admin' : 'non_admin',
         user.role === 'responsable_ca'
           ? 'ca'
           : hideScooterInterceptions
@@ -729,7 +758,13 @@ export function createAnomalyRouter(
 
       const isCa = req.authUser!.role === 'responsable_ca';
       const historySettings = await getAppSettings(db);
+      const interceptionEnabled = isInterceptionModuleEnabled(historySettings);
+      const hideInterceptionHistory = shouldHideInterceptionForRole(
+        req.authUser!.role,
+        historySettings
+      );
       const hideScooterHistoryInt =
+        interceptionEnabled &&
         req.authUser!.role === 'scooter' &&
         isScooterInterceptionHidden(historySettings);
       const avantIds = isCa
@@ -781,7 +816,9 @@ export function createAnomalyRouter(
           subTypeAr: ev.sub_type_ar,
           epic: ev.epic,
           status: ev.status,
-          reportNature: ev.report_nature ?? 'signalement',
+          reportNature: hideInterceptionHistory
+            ? 'signalement'
+            : (ev.report_nature ?? 'signalement'),
           userId: ev.user_id,
           userName: ev.user_name,
           userRole: ev.user_role,
@@ -850,8 +887,18 @@ export function createAnomalyRouter(
 
       const isInterceptor = user.role === 'intercepteur_reseaux';
       const isScooter = user.role === 'scooter';
+      const interceptionEnabled = isInterceptionModuleEnabled(policySettings);
       const scooterInterceptionDisabled =
-        isScooter && isScooterInterceptionHidden(policySettings);
+        isScooter && (!interceptionEnabled || isScooterInterceptionHidden(policySettings));
+
+      if (isInterceptor && !interceptionEnabled) {
+        res.status(403).json({
+          code: 'INTERCEPTION_DISABLED',
+          error:
+            "Le module d'interception est actuellement désactivé par l'administrateur.",
+        });
+        return;
+      }
 
       if (isInterceptor && !d.sourceUrl?.trim()) {
         res.status(400).json({
@@ -1055,19 +1102,21 @@ export function createAnomalyRouter(
       // - Constat terrain => toujours 'signalement'
       // - Anomalie réseaux sociaux sans GPS ou sans photo AVANT (non clôturée) => 'interception' (statut 'untreated')
       // - Anomalie réseaux sociaux avec GPS + photo AVANT => 'signalement' prêt pour traitement direct
-      const reportNature: ReportNature = isInterceptor
-        ? 'interception'
-        : isScooter && scooterInterceptionDisabled
-          ? 'signalement'
-          : isTreated
+      const reportNature: ReportNature = !interceptionEnabled && user.role !== 'admin'
+        ? 'signalement'
+        : isInterceptor
+          ? 'interception'
+          : isScooter && scooterInterceptionDisabled
             ? 'signalement'
-            : isSocialOrigin
-              ? hasBeforePhoto && hasGps
-                ? 'signalement'
-                : 'interception'
-              : user.role === 'scooter'
-                ? 'signalement'
-                : d.reportNature ?? 'signalement';
+            : isTreated
+              ? 'signalement'
+              : isSocialOrigin
+                ? hasBeforePhoto && hasGps
+                  ? 'signalement'
+                  : 'interception'
+                : user.role === 'scooter'
+                  ? 'signalement'
+                  : d.reportNature ?? 'signalement';
       const initialStatus = isInterceptor
         ? 'untreated'
         : reportNature === 'interception' && !isTreated
@@ -1273,8 +1322,10 @@ export function createAnomalyRouter(
       );
 
       const detailSettings = await getAppSettings(db);
+      const interceptionEnabled = isInterceptionModuleEnabled(detailSettings);
       const isHiddenForScooter =
         row &&
+        interceptionEnabled &&
         req.authUser!.role === 'scooter' &&
         isScooterInterceptionHidden(detailSettings) &&
         (row.report_nature ?? 'signalement') === 'interception';
@@ -1291,7 +1342,9 @@ export function createAnomalyRouter(
       }
 
       const hydrated = await hydrateAnomalies(db, [row]);
-      res.json({ anomaly: hydrated[0] });
+      res.json({
+        anomaly: projectAnomalyForRole(hydrated[0], req.authUser!.role, detailSettings),
+      });
     })
   );
 
@@ -1345,6 +1398,20 @@ export function createAnomalyRouter(
       }
 
       const d = parsed.data;
+
+      const patchSettings = await getAppSettings(db);
+      if (
+        !isInterceptionModuleEnabled(patchSettings) &&
+        req.authUser!.role !== 'admin' &&
+        d.reportNature === 'interception'
+      ) {
+        res.status(403).json({
+          code: 'INTERCEPTION_DISABLED',
+          error:
+            "Le module d'interception est actuellement désactivé par l'administrateur.",
+        });
+        return;
+      }
 
       if (
         req.authUser!.role === 'scooter' &&
@@ -1668,7 +1735,9 @@ export function createAnomalyRouter(
       }
 
       const settings = await getAppSettings(db);
+      const interceptionEnabled = isInterceptionModuleEnabled(settings);
       if (
+        interceptionEnabled &&
         user.role === 'scooter' &&
         row.report_nature === 'interception' &&
         isScooterInterceptionHidden(settings)
@@ -1689,7 +1758,7 @@ export function createAnomalyRouter(
           photoCounts.some((p) => p.kind === 'apres' && p.cnt > 0) ||
           Boolean(row.photo_after_legacy || row.photo_after);
 
-        if (user.role === 'scooter' && row.report_nature === 'interception') {
+        if (interceptionEnabled && user.role === 'scooter' && row.report_nature === 'interception') {
           res.status(400).json({
             code: 'INTERCEPTION_QUALIFICATION_REQUIRED',
             error:
@@ -1816,6 +1885,14 @@ export function createAnomalyRouter(
     requireAuth,
     asyncHandler(async (req: AuthenticatedRequest, res) => {
       const policySettings = await getAppSettings(db);
+      if (!isInterceptionModuleEnabled(policySettings)) {
+        res.status(403).json({
+          code: 'INTERCEPTION_DISABLED',
+          error:
+            "Le module d'interception est actuellement désactivé par l'administrateur.",
+        });
+        return;
+      }
       if (!canRoleQualifyInterception(req.authUser!.role, policySettings)) {
         res.status(403).json({
           code: 'QUALIFY_ROLE_DISABLED',
@@ -2706,16 +2783,21 @@ export function createAnomalyRouter(
       );
 
       const settings = await getAppSettings(db);
+      const interceptionEnabled = isInterceptionModuleEnabled(settings);
       const scopedRows = await filterRowsForUserRole(
         db,
         req.authUser!,
         scope,
         rows,
         {
-          hideScooterInterceptions: isScooterInterceptionHidden(settings),
+          hideScooterInterceptions:
+            interceptionEnabled && isScooterInterceptionHidden(settings),
         }
       );
-      const hydrated = await hydrateAnomalies(db, scopedRows);
+      const rawHydrated = await hydrateAnomalies(db, scopedRows);
+      const hydrated = shouldHideInterceptionForRole(req.authUser!.role, settings)
+        ? rawHydrated.map((r) => projectAnomalyForRole(r, req.authUser!.role, settings))
+        : rawHydrated;
       const weeklyReport = computeWeeklyReport(hydrated, week);
 
       const now = Date.now();

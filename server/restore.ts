@@ -16,6 +16,8 @@ if (!file || !fs.existsSync(file)) {
   process.exit(1);
 }
 
+const backupFile: string = file;
+
 const cfg = getServerConfig();
 const password = process.env.BACKUP_ENCRYPTION_KEY || cfg.jwtSecret;
 if (!password) {
@@ -23,7 +25,7 @@ if (!password) {
   process.exit(1);
 }
 
-const cipher = fs.readFileSync(file);
+const cipher = fs.readFileSync(backupFile);
 if (cipher.length < 64) {
   console.error('Archive chiffree invalide (trop petite).');
   process.exit(1);
@@ -40,7 +42,7 @@ async function main() {
     throw new Error('Dump wilaya-postgres-dump.json absent de la sauvegarde.');
   }
   if (verifyOnly) {
-    console.log(`VERIFY_OK ${path.basename(file)} bytes=${zipBuffer.length} entries=${files.length}`);
+    console.log(`VERIFY_OK ${path.basename(backupFile)} bytes=${zipBuffer.length} entries=${files.length}`);
     return;
   }
   const db = await openDatabase(cfg.databaseUrl);

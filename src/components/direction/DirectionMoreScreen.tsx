@@ -24,6 +24,7 @@ import type {
 } from '../../types/anomaly';
 import { api } from '../../utils/api';
 import { exportElementToPdf } from '../../utils/pdfExport';
+import { isInterceptionModuleEnabled } from '../../utils/qualifyPolicy';
 import { PWAInstallButton } from '../PWAInstallButton';
 import { WilayaLogo } from '../WilayaLogo';
 import {
@@ -61,7 +62,8 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = React.mem
     lastUpdatedAt,
     onExitPreview,
   }) {
-    const { user, logout } = useAuth();
+    const { user, logout, settings } = useAuth();
+    const showInterception = isInterceptionModuleEnabled(settings);
     const { t, lang, toggleLang, dir } = useI18n();
     const isAr = lang === 'ar';
 
@@ -391,7 +393,7 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = React.mem
             </p>
           )}
 
-          <div className={`grid grid-cols-2 gap-3 border-y py-3 text-center sm:grid-cols-5 ${dividerClass}`}>
+          <div className={`grid grid-cols-2 gap-3 border-y py-3 text-center ${showInterception ? 'sm:grid-cols-5' : 'sm:grid-cols-4'} ${dividerClass}`}>
             <div>
               <div className={`text-lg font-bold tabular-nums ${primaryText}`}>
                 {reportMetrics.reported}
@@ -410,13 +412,15 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = React.mem
               </div>
               <div className={`text-[11px] ${subtleText}`}>{t('directionKpiTreated')}</div>
             </div>
-            <div>
-              <div className={`text-lg font-bold tabular-nums ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
-                {reportMetrics.captured}
+            {showInterception ? (
+              <div>
+                <div className={`text-lg font-bold tabular-nums ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                  {reportMetrics.captured}
+                </div>
+                <div className={`text-[11px] ${subtleText}`}>{t('directionKpiCaptured')}</div>
               </div>
-              <div className={`text-[11px] ${subtleText}`}>{t('directionKpiCaptured')}</div>
-            </div>
-            <div className="col-span-2 sm:col-span-1">
+            ) : null}
+            <div className={showInterception ? 'col-span-2 sm:col-span-1' : ''}>
               <div className={`text-lg font-bold tabular-nums ${isDark ? 'text-[#7aa7ff]' : 'text-[#0b3a8f]'}`}>
                 {reportMetrics.rate}%
               </div>
@@ -808,7 +812,9 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = React.mem
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
+              gridTemplateColumns: showInterception
+                ? 'repeat(5, minmax(0, 1fr))'
+                : 'repeat(4, minmax(0, 1fr))',
               gap: '10px',
               marginBottom: '20px',
             }}
@@ -817,7 +823,9 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = React.mem
               { label: t('directionKpiReported'), value: String(reportMetrics.reported), color: '#0f172a', bg: '#f8fafc', border: '#cbd5e1' },
               { label: t('directionKpiUntreated'), value: String(reportMetrics.untreated), color: '#b91c1c', bg: '#fef2f2', border: '#fca5a5' },
               { label: t('directionKpiTreated'), value: String(reportMetrics.treated), color: '#047857', bg: '#ecfdf5', border: '#6ee7b7' },
-              { label: t('directionKpiCaptured'), value: String(reportMetrics.captured), color: '#b45309', bg: '#fffbeb', border: '#fcd34d' },
+              ...(showInterception
+                ? [{ label: t('directionKpiCaptured'), value: String(reportMetrics.captured), color: '#b45309', bg: '#fffbeb', border: '#fcd34d' }]
+                : []),
               { label: t('directionTreatmentRate'), value: `${reportMetrics.rate}%`, color: '#0b3a8f', bg: '#eff6ff', border: '#93c5fd' },
             ].map((kpi) => (
               <div
@@ -879,7 +887,9 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = React.mem
                   <th style={{ padding: '8px 8px', textAlign: 'center', fontSize: '9px', fontWeight: 700, textTransform: 'uppercase' }}>{t('directionKpiReported')}</th>
                   <th style={{ padding: '8px 8px', textAlign: 'center', fontSize: '9px', fontWeight: 700, textTransform: 'uppercase' }}>{t('directionKpiUntreated')}</th>
                   <th style={{ padding: '8px 8px', textAlign: 'center', fontSize: '9px', fontWeight: 700, textTransform: 'uppercase' }}>{t('directionKpiTreated')}</th>
-                  <th style={{ padding: '8px 8px', textAlign: 'center', fontSize: '9px', fontWeight: 700, textTransform: 'uppercase' }}>{t('directionKpiCaptured')}</th>
+                  {showInterception ? (
+                    <th style={{ padding: '8px 8px', textAlign: 'center', fontSize: '9px', fontWeight: 700, textTransform: 'uppercase' }}>{t('directionKpiCaptured')}</th>
+                  ) : null}
                   <th style={{ padding: '8px 8px', textAlign: 'center', fontSize: '9px', fontWeight: 700, textTransform: 'uppercase', width: '118px' }}>{t('directionTreatmentRate')}</th>
                   <th style={{ padding: '8px 10px', textAlign: 'center', fontSize: '9px', fontWeight: 700, textTransform: 'uppercase' }}>{t('directionTerritoryCoverageRatio')}</th>
                 </tr>
@@ -914,9 +924,11 @@ export const DirectionMoreScreen: React.FC<DirectionMoreScreenProps> = React.mem
                       <td style={{ padding: '7px 8px', textAlign: 'center', color: '#047857', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
                         {row.treated}
                       </td>
-                      <td style={{ padding: '7px 8px', textAlign: 'center', color: '#b45309', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
-                        {row.captured}
-                      </td>
+                      {showInterception ? (
+                        <td style={{ padding: '7px 8px', textAlign: 'center', color: '#b45309', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                          {row.captured}
+                        </td>
+                      ) : null}
                       <td style={{ padding: '7px 8px', textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
                           <div style={{ width: '54px', height: '5px', backgroundColor: '#e2e8f0', borderRadius: '999px', overflow: 'hidden' }}>

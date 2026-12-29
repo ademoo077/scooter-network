@@ -21,6 +21,7 @@ import {
   saveOfflineAuthSnapshot,
 } from '../utils/offlineCache';
 import { clearAuthorizedImageCache } from '../components/ui/AuthImg';
+import { setActiveAlgiersBounds } from '../utils/osm';
 
 interface AuthContextValue {
   user: UserRecord | null;
@@ -137,6 +138,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   useEffect(() => {
     void refreshMe();
   }, [refreshMe]);
+
+  useEffect(() => {
+    setActiveAlgiersBounds(settings?.gpsBounds, settings?.enforceGpsBounds);
+  }, [settings?.gpsBounds, settings?.enforceGpsBounds]);
 
   // Silent sliding session keep-alive: keeps executive & active sessions connected
   useEffect(() => {

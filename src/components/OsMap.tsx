@@ -180,18 +180,48 @@ export const OsMap = forwardRef<OsMapHandle, OsMapProps>(function OsMap(
     markerLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
 
-    const timer = window.setTimeout(() => map.invalidateSize(), 120);
+    let disposed = false;
+    const safeInvalidate = () => {
+      if (disposed || !mapRef.current) return;
+      const el = mapRef.current.getContainer?.();
+      if (!el || !el.isConnected) return;
+      mapRef.current.invalidateSize({ animate: false });
+    };
+
+    const timer = window.setTimeout(safeInvalidate, 120);
     const observer =
       typeof ResizeObserver !== 'undefined'
-        ? new ResizeObserver(() => map.invalidateSize())
+        ? new ResizeObserver(safeInvalidate)
         : null;
     observer?.observe(containerRef.current);
 
     return () => {
+      disposed = true;
       window.clearTimeout(timer);
       observer?.disconnect();
-      map.remove();
       mapRef.current = null;
+      const internalMap = map as L.Map & {
+        _animatingZoom?: boolean;
+        _mapPane?: HTMLElement;
+        _proxy?: HTMLElement;
+      };
+      internalMap._animatingZoom = false;
+      try {
+        map.stop();
+        map.off();
+      } catch {
+        // Ignore teardown races if map pane was already detached
+      }
+      if (internalMap._proxy?.parentNode) {
+        internalMap._proxy.parentNode.removeChild(internalMap._proxy);
+      }
+      if (internalMap._mapPane) {
+        try {
+          map.remove();
+        } catch {
+          // Ignore teardown races
+        }
+      }
       markerLayerRef.current = null;
       routeLayerRef.current = null;
       heatLayerRef.current = null;

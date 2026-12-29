@@ -7,6 +7,8 @@ import {
   Table2,
 } from 'lucide-react';
 import { CIRCONSCRIPTIONS } from '../../data/anomaliesData';
+import { useAuth } from '../../context/AuthContext';
+import { isInterceptionModuleEnabled } from '../../utils/qualifyPolicy';
 import type {
   AnomalyDomainMeta,
   AnomalyRecord,
@@ -221,6 +223,8 @@ export const InterceptionStatsView: React.FC<InterceptionStatsViewProps> = React
   onGoToRegistry,
 }) => {
   const prefersReduced = useReducedMotion();
+  const { settings } = useAuth();
+  const canIntercept = isInterceptionModuleEnabled(settings);
   const [filters, setFilters] = useState<StatsFilters>(() => readFiltersFromUrl());
   const [drill, setDrill] = useState<ActiveDrillState | null>(null);
   const [crossRowDim, setCrossRowDim] = useState<CrossDimension>('circonscription');
@@ -764,7 +768,8 @@ export const InterceptionStatsView: React.FC<InterceptionStatsViewProps> = React
       </section>
 
       {/* Delay cards (only when real timestamps exist) + global backlog badge */}
-      <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
+      <section className={`grid grid-cols-1 gap-4 ${canIntercept ? 'md:grid-cols-3' : 'md:grid-cols-1'}`}>
+        {canIntercept && (
         <button
           type="button"
           onClick={() =>
@@ -799,6 +804,7 @@ export const InterceptionStatsView: React.FC<InterceptionStatsViewProps> = React
             </span>
           </div>
         </button>
+        )}
 
         <button
           type="button"
@@ -835,6 +841,7 @@ export const InterceptionStatsView: React.FC<InterceptionStatsViewProps> = React
           </div>
         </button>
 
+        {canIntercept && (
         <button
           type="button"
           onClick={() =>
@@ -877,6 +884,7 @@ export const InterceptionStatsView: React.FC<InterceptionStatsViewProps> = React
               : 'Toutes périodes confondues (hors filtre de période)'}
           </div>
         </button>
+        )}
       </section>
 
       {/* Weekly Trend (vertical stacked clickable bars) */}

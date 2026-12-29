@@ -14,12 +14,14 @@ import {
 } from 'lucide-react';
 import { CIRCONSCRIPTIONS } from '../../data/anomaliesData';
 import { useTaxonomy } from '../../context/TaxonomyContext';
+import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../i18n';
 import type {
   AnomalyRecord,
   CirconscriptionId,
 } from '../../types/anomaly';
 import { parseFrDateToIso } from '../../utils/aggregateReport';
+import { isInterceptionModuleEnabled } from '../../utils/qualifyPolicy';
 import {
   CONTENT_VISIBILITY_ITEM_STYLE,
   getDirectionInputClass,
@@ -101,6 +103,8 @@ export const DirectionTerritoryScreen: React.FC<DirectionTerritoryScreenProps> =
     onSelectAnomaly,
   }) {
     const { t, lang, dir } = useI18n();
+    const { settings } = useAuth();
+    const showInterception = isInterceptionModuleEnabled(settings);
     const isAr = lang === 'ar';
     const { anomalyTypes, domains, epics } = useTaxonomy();
 
@@ -447,7 +451,7 @@ export const DirectionTerritoryScreen: React.FC<DirectionTerritoryScreenProps> =
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 pt-1 sm:grid-cols-4">
+        <div className={`grid gap-3 pt-1 ${showInterception ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
           <div>
             <div className={`text-[11px] ${subtleText}`}>
               {t('directionKpiReported')}
@@ -472,14 +476,16 @@ export const DirectionTerritoryScreen: React.FC<DirectionTerritoryScreenProps> =
               {ca.treated}
             </div>
           </div>
-          <div>
-            <div className={`text-[11px] ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
-              {t('directionKpiCaptured')}
+          {showInterception ? (
+            <div>
+              <div className={`text-[11px] ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                {t('directionKpiCaptured')}
+              </div>
+              <div className={`text-lg font-bold tabular-nums ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                {ca.captured}
+              </div>
             </div>
-            <div className={`text-lg font-bold tabular-nums ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
-              {ca.captured}
-            </div>
-          </div>
+          ) : null}
         </div>
       </div>
 

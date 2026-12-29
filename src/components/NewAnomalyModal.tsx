@@ -20,6 +20,8 @@ import {
   resolveEpicForDomainAndCirc,
 } from '../data/anomalyTaxonomy';
 import { useTaxonomy } from '../context/TaxonomyContext';
+import { useAuth } from '../context/AuthContext';
+import { isInterceptionModuleEnabled } from '../utils/qualifyPolicy';
 import { getSocialPlatformLabel } from '../data/socialPagesData';
 import {
   AnomalyOrigin,
@@ -101,6 +103,9 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
   onCreate,
 }) => {
   const { groups, domains, epics } = useTaxonomy();
+  const { user, settings } = useAuth();
+  const interceptionAllowed =
+    user?.role === 'admin' || isInterceptionModuleEnabled(settings);
   const availableCircs = useMemo(
     () =>
       allowedCirconscriptions && allowedCirconscriptions.length > 0
@@ -237,7 +242,7 @@ export const NewAnomalyModal: React.FC<NewAnomalyModalProps> = ({
   const hasGps = Boolean(coordinates);
   const hasBeforePhoto = Boolean(photoBefore.trim());
   const reportNature: ReportNature =
-    status === 'treated'
+    !interceptionAllowed || status === 'treated'
       ? 'signalement'
       : effectiveOrigin === 'reseaux_sociaux' && (!hasGps || !hasBeforePhoto)
         ? 'interception'

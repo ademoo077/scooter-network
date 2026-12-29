@@ -39,6 +39,7 @@ interface InterceptionHomeViewProps {
   loading: boolean;
   dateFilterActive?: boolean;
   dateFilterLabel?: string;
+  canIntercept?: boolean;
   onSelectAnomaly: (anomaly: AnomalyRecord) => void;
   onGoToCreate: () => void;
   onGoToTab: (tab: 'stats' | 'registry' | 'map' | 'synthesis' | 'pages') => void;
@@ -56,6 +57,7 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = React.m
   loading,
   dateFilterActive = false,
   dateFilterLabel,
+  canIntercept = true,
   onSelectAnomaly,
   onGoToCreate,
   onGoToTab,
@@ -290,19 +292,29 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = React.m
       accentClass: darkMode ? 'text-[#7aa7ff]' : 'text-[#0b3a8f]',
       Icon: BarChart3,
     },
-    {
-      key: 'interception',
-      label: isAr ? 'اعتراضات' : 'Interceptions',
-      value: counts.interception,
-      sub: isAr ? 'بانتظار الدراجة' : 'En attente scooter',
-      accentClass: darkMode ? 'text-amber-400' : 'text-amber-700',
-      Icon: INTERCEPTION_STATE_META.interception.Icon,
-    },
+    ...(canIntercept
+      ? [
+          {
+            key: 'interception' as const,
+            label: isAr ? 'اعتراضات' : 'Interceptions',
+            value: counts.interception,
+            sub: isAr ? 'بانتظار الدراجة' : 'En attente scooter',
+            accentClass: darkMode ? 'text-amber-400' : 'text-amber-700',
+            Icon: INTERCEPTION_STATE_META.interception.Icon,
+          },
+        ]
+      : []),
     {
       key: 'signalement_untreated',
       label: isAr ? 'غير معالجة' : 'Non traités',
       value: counts.signalementUntreated,
-      sub: isAr ? 'مؤهلة ميدانياً' : 'Qualifiés terrain',
+      sub: canIntercept
+        ? isAr
+          ? 'مؤهلة ميدانياً'
+          : 'Qualifiés terrain'
+        : isAr
+          ? 'في انتظار المعالجة'
+          : 'En attente traitement',
       accentClass: darkMode ? 'text-rose-400' : 'text-rose-700',
       Icon: INTERCEPTION_STATE_META.signalement_untreated.Icon,
     },
@@ -515,22 +527,24 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = React.m
                 />
               </button>
 
-              <button
-                type="button"
-                onClick={onGoToCreate}
-                className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 px-4 text-xs font-bold text-white shadow-[0_10px_24px_-8px_rgba(245,158,11,0.75)] transition-all duration-150 hover:brightness-110 active:scale-[0.98] cursor-pointer"
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>{isAr ? 'إضافة اعتراض جديد' : 'Nouvelle interception'}</span>
-              </button>
+              {canIntercept && (
+                <button
+                  type="button"
+                  onClick={onGoToCreate}
+                  className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 px-4 text-xs font-bold text-white shadow-[0_10px_24px_-8px_rgba(245,158,11,0.75)] transition-all duration-150 hover:brightness-110 active:scale-[0.98] cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>{isAr ? 'إضافة اعتراض جديد' : 'Nouvelle interception'}</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
       </motion.section>
 
-      {/* 2. 5 KPI CARDS (Stats-First, instant paint on mobile) */}
+      {/* 2. KPI CARDS (Stats-First, instant paint on mobile) */}
       <section aria-label={isAr ? 'المؤشرات الرئيسية' : 'Indicateurs clés'}>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        <div className={`grid grid-cols-2 gap-3 ${canIntercept ? 'sm:grid-cols-3 lg:grid-cols-5' : 'sm:grid-cols-4'}`}>
           {kpiCards.map((card) => {
             const Icon = card.Icon;
             return (
@@ -578,7 +592,7 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = React.m
               </h2>
             </div>
             <div className="flex flex-wrap items-center gap-3 text-[11px]">
-              {INTERCEPTION_STATE_ORDER.map((k) => {
+              {INTERCEPTION_STATE_ORDER.filter((k) => canIntercept || k !== 'interception').map((k) => {
                 const m = INTERCEPTION_STATE_META[k];
                 return (
                   <span key={k} className={`inline-flex items-center gap-1.5 ${mutedCls}`}>
@@ -759,6 +773,7 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = React.m
       </div>
 
       {/* 4. PENDING INTERCEPTIONS QUEUE */}
+      {canIntercept && (
       <section
         className={`${cardCls} overflow-hidden`}
       >
@@ -919,6 +934,7 @@ export const InterceptionHomeView: React.FC<InterceptionHomeViewProps> = React.m
           </ul>
         )}
       </section>
+      )}
     </div>
   );
 });

@@ -25,7 +25,11 @@ import { isLocationInScope } from '../scope';
 import { normalizeSocialUrl as normalizeSocialPageUrl } from '../socialUrl';
 import { loadTaxonomy } from '../taxonomyStore';
 import { CirconscriptionId } from '../../src/types/anomaly';
-import { isScooterInterceptionHidden } from '../../src/utils/qualifyPolicy';
+import {
+  isInterceptionModuleEnabled,
+  isScooterInterceptionHidden,
+  shouldHideInterceptionForRole,
+} from '../../src/utils/qualifyPolicy';
 
 const socialPageSchema = z.object({
   name: z.string().trim().min(2).max(120),
@@ -123,9 +127,14 @@ export function createReferentielRouter(db: QueryableDb): Router {
         ),
       ]);
 
-      const refSettings =
-        req.authUser!.role === 'scooter' ? await getAppSettings(db) : null;
-      const hideScooterInterceptions =
+      const refSettings = await getAppSettings(db);
+      const interceptionEnabled = isInterceptionModuleEnabled(refSettings);
+      const hideInterceptionStats = shouldHideInterceptionForRole(
+        req.authUser!.role,
+        refSettings
+      );
+      const hideScooterInterceptionsWhenEnabled =
+        interceptionEnabled &&
         req.authUser!.role === 'scooter' &&
         isScooterInterceptionHidden(refSettings);
       const visibleAnomalyRows = isCa
@@ -138,7 +147,7 @@ export function createReferentielRouter(db: QueryableDb): Router {
               isAnomalyVisibleToCa(a, scope, avantIds)
             );
           })()
-        : hideScooterInterceptions
+        : hideScooterInterceptionsWhenEnabled
           ? anomalyStatsRows.filter(
               (a) => (a.report_nature ?? 'signalement') !== 'interception'
             )
@@ -176,8 +185,8 @@ export function createReferentielRouter(db: QueryableDb): Router {
         }
         const isTreated = a.status === 'treated';
         const isInterception =
-          !isCa && a.report_nature === 'interception' && !isTreated;
-        const isConverted = !isCa && Boolean(a.qualified_at);
+          !isCa && !hideInterceptionStats && a.report_nature === 'interception' && !isTreated;
+        const isConverted = !isCa && !hideInterceptionStats && Boolean(a.qualified_at);
 
         bucket.reportedCount += 1;
         if (isTreated) bucket.treatedCount += 1;
@@ -232,7 +241,7 @@ export function createReferentielRouter(db: QueryableDb): Router {
             weekTreatedCount: counts.weekTreatedCount,
             weekUntreatedCount: counts.weekUntreatedCount,
           };
-          if (isCa || hideScooterInterceptions) {
+          if (isCa || hideInterceptionStats || hideScooterInterceptionsWhenEnabled) {
             return base;
           }
           return {

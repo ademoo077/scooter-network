@@ -31,7 +31,7 @@ interface SocialPagesViewProps {
   onAddPage: (page: Omit<SocialPageRecord, 'id' | 'createdAt'>) => void;
   onUpdatePage: (page: SocialPageRecord) => void;
   onDeletePage: (id: string) => void;
-  onCreateAnomalyFromPage: (prefill: AnomalyModalPrefill) => void;
+  onCreateAnomalyFromPage?: (prefill: AnomalyModalPrefill) => void;
   onInspectPageInRegistry: (pageId: string) => void;
   readOnlyActions?: boolean;
   darkMode?: boolean;
@@ -910,24 +910,26 @@ export const SocialPagesView: React.FC<SocialPagesViewProps> = ({
                   )}
 
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onCreateAnomalyFromPage({
-                          ...(page.circonscription
-                            ? { circonscription: page.circonscription }
-                            : {}),
-                          ...(page.commune ? { commune: page.commune } : {}),
-                          sourcePageId: page.id,
-                          sourcePlatform: page.platform,
-                          sourceUrl: page.pageUrl,
-                        })
-                      }
-                      className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-semibold text-white bg-[#1d4ed8] hover:bg-blue-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      {createActionLabel || 'Signaler depuis page'}
-                    </button>
+                    {onCreateAnomalyFromPage ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onCreateAnomalyFromPage({
+                            ...(page.circonscription
+                              ? { circonscription: page.circonscription }
+                              : {}),
+                            ...(page.commune ? { commune: page.commune } : {}),
+                            sourcePageId: page.id,
+                            sourcePlatform: page.platform,
+                            sourceUrl: page.pageUrl,
+                          })
+                        }
+                        className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-semibold text-white bg-[#1d4ed8] hover:bg-blue-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        {createActionLabel || 'Signaler depuis page'}
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       onClick={() => onInspectPageInRegistry(page.id)}

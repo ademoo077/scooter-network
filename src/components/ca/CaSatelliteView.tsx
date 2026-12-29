@@ -373,17 +373,45 @@ export const CaSatelliteView: React.FC<CaSatelliteViewProps> = ({
 
     mapRef.current = map;
 
-    const resizeObserver = new ResizeObserver(() => {
-      map.invalidateSize();
-    });
+    let disposed = false;
+    const safeInvalidate = () => {
+      if (disposed || !mapRef.current) return;
+      const el = mapRef.current.getContainer?.();
+      if (!el || !el.isConnected) return;
+      mapRef.current.invalidateSize({ animate: false });
+    };
+
+    const resizeObserver = new ResizeObserver(safeInvalidate);
     resizeObserver.observe(containerRef.current);
-    const resizeTimer = window.setTimeout(() => map.invalidateSize(), 180);
+    const resizeTimer = window.setTimeout(safeInvalidate, 180);
 
     return () => {
+      disposed = true;
       window.clearTimeout(resizeTimer);
       resizeObserver.disconnect();
-      map.remove();
       mapRef.current = null;
+      const internalMap = map as L.Map & {
+        _animatingZoom?: boolean;
+        _mapPane?: HTMLElement;
+        _proxy?: HTMLElement;
+      };
+      internalMap._animatingZoom = false;
+      try {
+        map.stop();
+        map.off();
+      } catch {
+        // Ignore teardown races if map pane was already detached
+      }
+      if (internalMap._proxy?.parentNode) {
+        internalMap._proxy.parentNode.removeChild(internalMap._proxy);
+      }
+      if (internalMap._mapPane) {
+        try {
+          map.remove();
+        } catch {
+          // Ignore teardown races
+        }
+      }
       markerLayerRef.current = null;
       satelliteLayerRef.current = null;
       roadsLayerRef.current = null;
