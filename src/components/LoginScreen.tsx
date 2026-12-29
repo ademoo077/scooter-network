@@ -3,19 +3,22 @@ import { motion, useReducedMotion } from 'motion/react';
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowRight,
+  Check,
   CheckCircle2,
   Cookie,
   Eye,
   EyeOff,
   FileText,
   Globe,
-  HelpCircle,
   Info,
   Loader2,
   Lock,
   Mail,
+  MapPin,
   Moon,
   Phone,
+  Radio,
   ShieldCheck,
   Sun,
   User,
@@ -515,12 +518,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       ? 'خليج الجزائر · تغطية شاملة لإقليم الولاية'
       : "Baie d'Alger · Couverture territoriale complète"
   );
-  const badgeText = pickLocalized(
-    effectiveLang,
-    cfg.securityBadgeFr,
-    cfg.securityBadgeAr,
-    isAr ? 'ولوج مؤمّن · ولاية الجزائر' : 'Accès sécurisé · Wilaya 16'
-  );
   const cardTitle = effectiveNeedsSetup
     ? pickLocalized(
         effectiveLang,
@@ -570,12 +567,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     cfg.forgotHintAr,
     t('loginForgotHint')
   );
-  const securityNoteText = pickLocalized(
-    effectiveLang,
-    cfg.securityNoteFr,
-    cfg.securityNoteAr,
-    t('loginSecurityNote')
-  );
   const footerText = pickLocalized(
     effectiveLang,
     cfg.footerTextFr,
@@ -609,15 +600,30 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const useIsolatedPreviewTheme = previewDarkMode !== undefined;
   const rootBgCls = useIsolatedPreviewTheme
     ? isDark
-      ? 'bg-[#07111f] text-[#eaf2ff]'
-      : 'bg-[#f6f8fb] text-[#0b1b33]'
-    : 'bg-canvas text-ink';
+      ? 'bg-[#0b1728] text-[#eaf2ff]'
+      : 'bg-white text-[#0b1b33]'
+    : 'bg-surface text-ink';
   const cardSurfaceCls = useIsolatedPreviewTheme
     ? isDark
-      ? 'rounded-[var(--radius-card)] border border-[#203451] bg-[#0f2036] text-[#eaf2ff]'
-      : 'rounded-[var(--radius-card)] border border-[#e3e9f2] bg-white text-[#0b1b33]'
-    : 'ui-card';
-  const headerBtnCls = useIsolatedPreviewTheme
+      ? 'border border-[#203451] bg-[#0f2036] text-[#eaf2ff] shadow-[0_40px_80px_-20px_rgba(0,0,0,0.6)]'
+      : 'border border-white/60 bg-white text-[#0b1b33] shadow-[0_40px_80px_-20px_rgba(0,0,0,0.45)]'
+    : cfg.showHeroPanel
+      ? 'border border-line bg-surface text-ink shadow-[0_40px_80px_-20px_rgba(0,0,0,0.5)]'
+      : 'border border-line bg-surface text-ink shadow-3';
+  const linkCls = useIsolatedPreviewTheme
+    ? isDark
+      ? 'text-[#7aa7ff]'
+      : 'text-[#1d4ed8]'
+    : 'text-primary';
+  const sidePadCls = isCompact ? 'px-4 sm:px-6 @4xl:px-8' : 'px-4 sm:px-8 @4xl:px-10 @7xl:px-14';
+  const heroSteps = [
+    { icon: Radio, label: isAr ? 'الرصد' : 'Capter' },
+    { icon: MapPin, label: isAr ? 'التدخل' : 'Intervenir' },
+    { icon: Check, label: isAr ? 'المعالجة' : 'Traiter' },
+  ];
+  const headerBtnCls = cfg.showHeroPanel
+    ? 'border-white/25 bg-white/12 text-white backdrop-blur-sm hover:bg-white/20'
+    : useIsolatedPreviewTheme
     ? isDark
       ? 'border-[#203451] bg-[#0f2036] text-[#eaf2ff] hover:bg-[#162b45]'
       : 'border-[#e3e9f2] bg-white text-[#0b1b33] hover:bg-[#eef3fa]'
@@ -638,12 +644,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       : 'text-[#0b1b33]'
     : 'text-ink';
   const inputClass = useIsolatedPreviewTheme
-    ? `w-full ${isCompact ? 'min-h-10 py-2 text-sm' : 'min-h-11 py-2.5 text-sm'} rounded-[var(--radius-control)] border px-3.5 transition-colors focus:outline-none ${
+    ? `w-full ${isCompact ? 'min-h-10 py-2 text-sm' : 'min-h-12 py-2.5 text-sm'} rounded-xl border px-3.5 transition-colors focus:outline-none ${
         isDark
           ? 'border-[#203451] bg-[#0c1a2c] text-[#eaf2ff] placeholder:text-[#7c93b2]'
-          : 'border-[#e3e9f2] bg-white text-[#0b1b33] placeholder:text-[#5b6b82]'
+          : 'border-[#d8e0ec] bg-[#f8fafd] text-[#0b1b33] placeholder:text-[#7a889c]'
       }`
-    : `w-full ${isCompact ? 'min-h-10 py-2 text-[15px]' : 'min-h-12 py-2.5 text-base'} rounded-[var(--radius-control)] border border-line bg-surface px-4 leading-normal text-ink placeholder:text-muted transition-colors duration-150 focus:border-primary-bright focus:outline-none focus:ring-2 focus:ring-primary-bright/30 focus-visible:border-primary-bright focus-visible:ring-2 focus-visible:ring-primary-bright/35`;
+    : `w-full ${isCompact ? 'min-h-10 py-2 text-[15px]' : 'min-h-13 py-2.5 text-base'} rounded-xl border border-line bg-canvas-soft/60 px-4 leading-normal text-ink placeholder:text-muted transition-colors duration-150 focus:border-primary-bright focus:outline-none focus:ring-2 focus:ring-primary-bright/30 focus-visible:border-primary-bright focus-visible:ring-2 focus-visible:ring-primary-bright/35`;
 
   const bannerStyle = getBannerStyles(
     cfg.bannerLevel,
@@ -662,14 +668,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
-      className={`relative isolate flex w-full min-w-0 flex-col overflow-x-clip ${
+      className={`@container relative isolate flex w-full min-w-0 flex-col overflow-x-clip ${
         isPreview
-          ? 'min-h-full rounded-xl'
+          ? 'min-h-[720px] overflow-hidden rounded-xl'
           : 'min-h-dvh pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]'
       } ${rootBgCls}`}
     >
       {/* Subtle atmospheric glows */}
-      {cfg.showGlows && (
+      {cfg.showGlows && !cfg.showHeroPanel && (
         <div
           aria-hidden="true"
           className={`pointer-events-none ${
@@ -681,28 +687,55 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         </div>
       )}
 
+      {cfg.showHeroPanel && (
+        <div aria-hidden="true" className="ui-hero pointer-events-none absolute inset-0 -z-10 overflow-hidden">
+          {heroImageSrc && !bgFailed && (
+            <img
+              src={heroImageSrc}
+              alt=""
+              onError={() => setBgFailed(true)}
+              style={{ opacity: Math.max(0, Math.min(100, cfg.heroImageOpacity)) / 100 }}
+              className="absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-300"
+            />
+          )}
+          <div className="absolute inset-0 bg-[linear-gradient(120deg,rgba(5,18,48,0.9)_0%,rgba(11,58,143,0.6)_55%,rgba(5,60,70,0.75)_100%)]" />
+        </div>
+      )}
+
       {cfg.showHeader && (
         <header
-          className={`mx-auto flex w-full min-w-0 max-w-6xl items-center justify-between gap-2 ${
-            isCompact
-              ? 'px-3 py-2 sm:px-5 sm:py-3'
-              : 'px-3 py-2.5 sm:gap-4 sm:px-6 sm:py-5'
+          className={`relative z-10 flex w-full min-w-0 items-center justify-between gap-3 ${sidePadCls} ${
+            isCompact ? 'pt-3' : 'pt-4 @4xl:pt-8'
           }`}
         >
-          <div
-            className={`flex min-w-0 flex-1 items-center gap-2 text-xs font-bold tracking-[0.06em] sm:gap-2.5 sm:text-[13px] ${
-              useIsolatedPreviewTheme
-                ? isDark
-                  ? 'text-[#7aa7ff]'
-                  : 'text-[#0b3a8f]'
-                : 'text-primary'
-            }`}
-          >
-            {cfg.showHeaderLogo && <WilayaLogo size="sm" className="shrink-0" />}
-            <span className="truncate whitespace-nowrap">{brandText}</span>
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            {cfg.showHeroPanel ? (
+              <>
+                {cfg.showHeroEmblem && (
+                  <WilayaLogo size="md" className="shrink-0 drop-shadow-md @4xl:h-14 @4xl:w-14" />
+                )}
+                <div className="min-w-0 text-[11px] font-medium leading-snug text-white/90 @4xl:text-[13px]">
+                  {republicText && (
+                    <div className={`break-words ${agencyText ? 'hidden @2xl:block' : ''}`}>{republicText}</div>
+                  )}
+                  {agencyText && (
+                    <div className="break-words font-bold text-white @2xl:mt-0.5">
+                      {agencyText}
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div
+                className={`flex min-w-0 items-center gap-2 text-xs font-bold tracking-[0.06em] sm:gap-2.5 sm:text-[13px] ${linkCls}`}
+              >
+                {cfg.showHeaderLogo && <WilayaLogo size="sm" className="shrink-0" />}
+                <span className="truncate whitespace-nowrap">{brandText}</span>
+              </div>
+            )}
           </div>
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            {cfg.showPwaButton && !isPreview && <PWAInstallButton compactOnMobile />}
+          <div className="ms-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {cfg.showPwaButton && !isPreview && <PWAInstallButton compactOnMobile onDark={cfg.showHeroPanel} />}
             {cfg.showPwaButton && isPreview && (
               <span
                 className={`inline-flex min-h-8 items-center gap-1 rounded-[var(--radius-control)] border px-2 text-[11px] font-semibold ${headerBtnCls}`}
@@ -723,7 +756,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 {isDark ? (
                   <Sun className="h-3.5 w-3.5 shrink-0 text-amber" strokeWidth={1.9} />
                 ) : (
-                  <Moon className="h-3.5 w-3.5 shrink-0 text-primary" strokeWidth={1.9} />
+                  <Moon className={`h-3.5 w-3.5 shrink-0 ${cfg.showHeroPanel ? 'text-white' : 'text-primary'}`} strokeWidth={1.9} />
                 )}
               </button>
             )}
@@ -736,7 +769,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   isPreview ? 'min-h-8 px-2 text-[11px]' : 'min-h-10 px-2.5 sm:px-3 text-xs'
                 } shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] border font-semibold shadow-xs transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright cursor-pointer ${headerBtnCls}`}
               >
-                <Globe className="h-3.5 w-3.5 shrink-0 text-emerald" strokeWidth={1.75} />
+                <Globe className={`h-3.5 w-3.5 shrink-0 ${cfg.showHeroPanel ? 'text-white' : 'text-emerald'}`} strokeWidth={1.75} />
                 <span>{effectiveLang === 'fr' ? 'العربية' : 'Français'}</span>
               </button>
             )}
@@ -744,198 +777,103 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         </header>
       )}
 
-      {/* Optional Announcement Banner & Maintenance Alert above main grid */}
-      {(cfg.maintenanceMode || (cfg.bannerEnabled && (bannerTitle || bannerMessage))) && (
-        <div
-          className={`mx-auto w-full min-w-0 max-w-6xl space-y-2 ${
-            isCompact ? 'px-3 pb-2.5 sm:px-5' : 'px-3 pb-3 sm:px-6 sm:pb-4'
-          }`}
-        >
-          {cfg.maintenanceMode && (
-            <div
-              role="status"
-              className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm ${
-                useIsolatedPreviewTheme && !isDark
-                  ? 'border-amber-300 bg-amber-50 text-amber-950'
-                  : 'border-amber/40 bg-amber/12 text-ink'
-              }`}
-            >
-              <Wrench
-                className={`mt-0.5 h-4 w-4 shrink-0 ${
-                  useIsolatedPreviewTheme && !isDark ? 'text-amber-700' : 'text-amber'
-                }`}
-                strokeWidth={2}
-              />
-              <div className="min-w-0">
-                <strong className="block font-bold">
-                  {isAr ? 'وضع الصيانة مفعّل' : 'Maintenance en cours'}
-                </strong>
-                <span className="mt-0.5 block leading-relaxed opacity-90">
-                  {maintenanceMsg}
-                </span>
-                {cfg.maintenanceBlockNonAdmin && (
-                  <span className="mt-1 block text-[11px] font-semibold opacity-80">
-                    {isAr
-                      ? 'الدخول مقفول مؤقتًا لغير المسؤولين · حسابات الإدارة تبقى نشطة.'
-                      : 'Connexions non-admin suspendues · Les comptes administrateurs restent autorisés.'}
-                  </span>
-                )}
-              </div>
-            </div>
-          )}
-
-          {cfg.bannerEnabled && (bannerTitle || bannerMessage) && (
-            <div
-              role="status"
-              className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm ${bannerStyle.box}`}
-            >
-              <BannerIcon
-                className={`mt-0.5 h-4 w-4 shrink-0 ${bannerStyle.iconColor}`}
-                strokeWidth={2}
-              />
-              <div className="min-w-0">
-                {bannerTitle && <strong className="block font-bold">{bannerTitle}</strong>}
-                {bannerMessage && (
-                  <span className="mt-0.5 block leading-relaxed opacity-90">
-                    {bannerMessage}
-                  </span>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
       <main
-        className={`mx-auto w-full min-w-0 flex-1 ${
+        className={`relative z-10 flex w-full min-w-0 flex-1 flex-col items-center justify-center ${sidePadCls} ${
+          isCompact ? 'gap-5 py-4' : 'gap-6 py-6 @4xl:py-8'
+        } ${
           cfg.showHeroPanel
-            ? `grid max-w-6xl items-stretch ${
-                isCompact
-                  ? 'gap-3 px-3 pb-3 sm:gap-4 sm:px-5 sm:pb-4 lg:grid-cols-[1.04fr_.96fr] lg:gap-5'
-                  : 'gap-3.5 px-3 pb-4 sm:gap-5 sm:px-6 sm:pb-6 lg:grid-cols-[1.06fr_.94fr] lg:gap-7 lg:pb-10'
-              }`
-            : `flex max-w-lg items-center justify-center ${
-                isCompact ? 'px-3 pb-4 sm:px-5' : 'px-3 pb-8 sm:px-6'
-              }`
+            ? `${safeHeroEnd ? '@4xl:flex-row-reverse' : '@4xl:flex-row'} @4xl:gap-10 @7xl:gap-24`
+            : ''
         }`}
       >
-        {/* Institutional visual card */}
         {cfg.showHeroPanel && (
           <motion.section
             {...enter(0.02)}
-            className={`ui-hero relative flex min-w-0 flex-col justify-between overflow-hidden rounded-[var(--radius-card)] text-white shadow-3 ${
-              safeHeroEnd ? 'order-2 lg:order-2' : 'order-2 lg:order-1'
-            } ${
-              isCompact
-                ? 'gap-3.5 p-4 sm:p-5 lg:min-h-[440px] lg:p-6'
-                : 'gap-4 p-4 sm:gap-6 sm:p-6 lg:min-h-[540px] lg:p-8'
-            }`}
+            className="w-full max-w-[460px] min-w-0 text-white @4xl:max-w-[560px] @4xl:flex-1"
           >
-            {heroImageSrc && !bgFailed && (
-              <img
-                src={heroImageSrc}
-                alt=""
-                aria-hidden="true"
-                onError={() => setBgFailed(true)}
-                style={{ opacity: Math.max(0, Math.min(100, cfg.heroImageOpacity)) / 100 }}
-                className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-300"
-              />
-            )}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#061c46]/90 via-[#0b3a8f]/58 to-[#061c46]/94"
-            />
-
-            <div className="relative z-10 min-w-0">
-              {(cfg.showHeroEmblem || republicText || agencyText) && (
-                <div className="flex items-center gap-3 lg:gap-3.5">
-                  {cfg.showHeroEmblem && (
-                    <div className="shrink-0 rounded-2xl bg-white/10 p-1.5 ring-1 ring-white/20 backdrop-blur-sm">
-                      <WilayaLogo size="md" className="drop-shadow-md lg:h-12 lg:w-12" />
-                    </div>
+            {!cfg.showHeader && (cfg.showHeroEmblem || republicText || agencyText) && (
+              <div className="mb-4 flex min-w-0 items-center gap-3 @4xl:mb-8">
+                {cfg.showHeroEmblem && <WilayaLogo size="md" className="shrink-0 drop-shadow-md" />}
+                <div className="min-w-0 text-[11px] font-medium leading-snug text-white/90 @4xl:text-[13px]">
+                  {republicText && <div className="break-words">{republicText}</div>}
+                  {agencyText && (
+                    <div className="mt-0.5 break-words font-bold text-white">{agencyText}</div>
                   )}
-                  <div className="min-w-0 text-[11px] font-semibold leading-snug text-white/95 lg:text-xs">
-                    {republicText && <div className="break-words">{republicText}</div>}
-                    {agencyText && (
-                      <div className="mt-0.5 break-words font-bold text-white">{agencyText}</div>
-                    )}
-                  </div>
                 </div>
-              )}
-
-              <h2
-                className={`font-display max-w-lg font-extrabold leading-tight tracking-tight text-white ${
-                  isCompact
-                    ? 'mt-3 text-lg sm:text-xl lg:mt-5 lg:text-2xl'
-                    : 'mt-4 text-lg sm:mt-5 sm:text-2xl lg:mt-8 lg:text-[2rem]'
-                }`}
-                style={{ textWrap: 'balance' }}
-              >
-                {heroTitleText}
-              </h2>
-              {heroDescText && (
-                <p
-                  className={`${
-                    isCompact
-                      ? 'mt-2.5 hidden max-w-md text-sm leading-relaxed text-white/90 lg:block'
-                      : 'mt-3.5 hidden max-w-md text-[15px] leading-relaxed text-white/90 lg:block'
-                  }`}
-                >
-                  {heroDescText}
-                </p>
-              )}
-            </div>
-
-            {((cfg.showStatsCards && keyFigures.length > 0) ||
-              (cfg.showHeroCaption && heroCaptionText)) && (
-              <div className="relative z-10 min-w-0 border-t border-white/20 pt-3.5 lg:pt-5">
-                {cfg.showStatsCards && keyFigures.length > 0 && (
-                  <div
-                    className={`grid gap-2 sm:gap-3 lg:gap-4 ${
-                      keyFigures.length === 1
-                        ? 'grid-cols-1'
-                        : keyFigures.length === 2
-                          ? 'grid-cols-2'
-                          : 'grid-cols-3'
-                    }`}
-                  >
-                    {keyFigures.map((figure, index) => (
-                      <motion.div
-                        key={`${figure.label}-${index}`}
-                        {...enter(0.1 + index * 0.05)}
-                        className="min-w-0 rounded-xl border border-white/15 bg-white/[0.08] px-2.5 py-2.5 backdrop-blur-xs sm:px-3 sm:py-3"
-                      >
-                        <div className="font-mono-tabular text-xl font-extrabold leading-none tabular-nums text-white sm:text-2xl lg:text-3xl">
-                          {figure.value}
-                        </div>
-                        <div className="mt-1 truncate text-[10.5px] font-semibold text-white/90 sm:text-[11px] lg:mt-1.5 lg:text-xs">
-                          {figure.label}
-                        </div>
-                      </motion.div>
-                    ))}
-                  </div>
-                )}
-                {cfg.showHeroCaption && heroCaptionText && (
-                  <p className="mt-4 hidden text-xs text-white/80 lg:block">
-                    {heroCaptionText}
-                  </p>
-                )}
               </div>
             )}
+            <h2
+              className={`font-display font-extrabold leading-tight tracking-tight text-white ${
+                isCompact
+                  ? 'text-base sm:text-lg @4xl:text-3xl'
+                  : 'text-xl sm:text-2xl @4xl:text-[2.5rem] @4xl:leading-[1.1] @7xl:text-[3.1rem]'
+              }`}
+              style={{ textWrap: 'balance' }}
+            >
+              {heroTitleText}
+            </h2>
+            {heroDescText && (
+              <p
+                className={`hidden leading-relaxed text-white/90 @4xl:block ${
+                  isCompact ? 'mt-3 text-sm' : 'mt-5 text-[17px]'
+                }`}
+              >
+                {heroDescText}
+              </p>
+            )}
+
+            <div className={`hidden min-w-0 space-y-4 @4xl:block ${isCompact ? 'mt-6' : 'mt-9'}`}>
+              {cfg.showStatsCards && keyFigures.length > 0 ? (
+                <div
+                  className={`grid gap-3 ${
+                    keyFigures.length === 1
+                      ? 'grid-cols-1'
+                      : keyFigures.length === 2
+                        ? 'grid-cols-2'
+                        : 'grid-cols-3'
+                  }`}
+                >
+                  {keyFigures.map((figure, index) => (
+                    <motion.div
+                      key={`${figure.label}-${index}`}
+                      {...enter(0.1 + index * 0.05)}
+                      className="min-w-0 rounded-xl border border-white/15 bg-white/[0.08] px-3 py-3 backdrop-blur-xs"
+                    >
+                      <div className="font-mono-tabular text-3xl font-extrabold leading-none tabular-nums text-white">
+                        {figure.value}
+                      </div>
+                      <div className="mt-1.5 truncate text-xs font-semibold text-white/90">
+                        {figure.label}
+                      </div>
+                    </motion.div>
+                  ))}
+                </div>
+              ) : (
+                <ol className="flex flex-wrap items-center gap-3 text-sm font-semibold text-white">
+                  {heroSteps.map(({ icon: StepIcon, label }, index) => (
+                    <li key={label} className="flex items-center gap-3">
+                      {index > 0 && <span aria-hidden="true" className="h-px w-8 bg-white/40" />}
+                      <span className="flex items-center gap-2">
+                        <span className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/30 bg-white/15 backdrop-blur-xs">
+                          <StepIcon className="h-4 w-4" strokeWidth={2} />
+                        </span>
+                        {label}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              {cfg.showHeroCaption && heroCaptionText && (
+                <p className="text-xs text-white/80">{heroCaptionText}</p>
+              )}
+            </div>
           </motion.section>
         )}
 
-        {/* Authentication card */}
         <motion.section
           {...enter(0.06)}
-          className={`${cardSurfaceCls} relative flex w-full min-w-0 flex-col justify-center overflow-hidden shadow-3 ${
-            cfg.showHeroPanel
-              ? safeHeroEnd
-                ? 'order-1 lg:order-1'
-                : 'order-1 lg:order-2'
-              : ''
-          } ${
-            isCompact ? 'p-4 sm:p-6 lg:p-7' : 'p-4 sm:p-8 lg:p-10'
+          className={`relative w-full max-w-[460px] min-w-0 shrink-0 @4xl:max-w-[420px] @6xl:max-w-[460px] overflow-hidden rounded-3xl ${cardSurfaceCls} ${
+            isCompact ? 'p-5 @4xl:p-8' : 'p-5 sm:p-8 @4xl:p-10'
           }`}
         >
           {cfg.showTopAccentBar && (
@@ -944,298 +882,291 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-primary via-primary-bright to-emerald"
             />
           )}
-
-          <div className={isCompact ? 'mb-3.5 sm:mb-4' : 'mb-4 sm:mb-5 lg:mb-6'}>
-            {cfg.showSecurityBadge && badgeText && (
+        {/* Optional Announcement Banner & Maintenance Alert above main grid */}
+        {(cfg.maintenanceMode || (cfg.bannerEnabled && (bannerTitle || bannerMessage))) && (
+          <div
+            className="mb-5 w-full min-w-0 space-y-2"
+          >
+            {cfg.maintenanceMode && (
               <div
-                className={`mb-3 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold ${
-                  useIsolatedPreviewTheme
-                    ? isDark
-                      ? 'border-[#2b4d82] bg-[#163059] text-[#9ec2ff]'
-                      : 'border-[#c5d7f5] bg-[#eef3fa] text-[#0b3a8f]'
-                    : 'border-primary/20 bg-primary/8 text-primary'
+                role="status"
+                className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm ${
+                  useIsolatedPreviewTheme && !isDark
+                    ? 'border-amber-300 bg-amber-50 text-amber-950'
+                    : 'border-amber/40 bg-amber/12 text-ink'
                 }`}
               >
-                <ShieldCheck className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-                <span>{badgeText}</span>
+                <Wrench
+                  className={`mt-0.5 h-4 w-4 shrink-0 ${
+                    useIsolatedPreviewTheme && !isDark ? 'text-amber-700' : 'text-amber'
+                  }`}
+                  strokeWidth={2}
+                />
+                <div className="min-w-0">
+                  <strong className="block font-bold">
+                    {isAr ? 'وضع الصيانة مفعّل' : 'Maintenance en cours'}
+                  </strong>
+                  <span className="mt-0.5 block leading-relaxed opacity-90">
+                    {maintenanceMsg}
+                  </span>
+                  {cfg.maintenanceBlockNonAdmin && (
+                    <span className="mt-1 block text-[11px] font-semibold opacity-80">
+                      {isAr
+                        ? 'الدخول مقفول مؤقتًا لغير المسؤولين · حسابات الإدارة تبقى نشطة.'
+                        : 'Connexions non-admin suspendues · Les comptes administrateurs restent autorisés.'}
+                    </span>
+                  )}
+                </div>
               </div>
             )}
-            <h1
-              className={`font-display font-extrabold tracking-tight ${inkTextCls} ${
-                isCompact ? 'text-lg sm:text-xl' : 'text-xl sm:text-[1.65rem]'
-              }`}
-              style={{ textWrap: 'balance' }}
-            >
-              {cardTitle}
-            </h1>
-            {cardSubtitle && (
-              <p className={`mt-1 text-sm leading-relaxed sm:mt-1.5 ${mutedTextCls}`}>
-                {cardSubtitle}
-              </p>
+
+            {cfg.bannerEnabled && (bannerTitle || bannerMessage) && (
+              <div
+                role="status"
+                className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm ${bannerStyle.box}`}
+              >
+                <BannerIcon
+                  className={`mt-0.5 h-4 w-4 shrink-0 ${bannerStyle.iconColor}`}
+                  strokeWidth={2}
+                />
+                <div className="min-w-0">
+                  {bannerTitle && <strong className="block font-bold">{bannerTitle}</strong>}
+                  {bannerMessage && (
+                    <span className="mt-0.5 block leading-relaxed opacity-90">
+                      {bannerMessage}
+                    </span>
+                  )}
+                </div>
+              </div>
             )}
           </div>
+        )}
 
-          {displayedError && (
-            <div
-              role="alert"
-              aria-live="polite"
-              className="mb-4 flex items-start gap-2.5 rounded-[var(--radius-control)] border border-ruby/35 bg-ruby/10 p-3 text-sm font-medium text-ruby sm:mb-5 sm:p-3.5"
+            <div className={isCompact ? 'mb-4' : 'mb-5 @4xl:mb-7'}>
+              <h1
+                className={`font-display font-extrabold tracking-tight ${inkTextCls} ${
+                  isCompact ? 'text-lg sm:text-xl' : 'text-[1.4rem] leading-tight @4xl:text-[1.6rem]'
+                }`}
+                style={{ textWrap: 'balance' }}
+              >
+                {cardTitle}
+              </h1>
+              {cardSubtitle && (
+                <p className={`mt-2 text-sm leading-relaxed ${mutedTextCls}`}>
+                  {cardSubtitle}
+                </p>
+              )}
+            </div>
+
+            {displayedError && (
+              <div
+                role="alert"
+                aria-live="polite"
+                className="mb-4 flex items-start gap-2.5 rounded-[var(--radius-control)] border border-ruby/35 bg-ruby/10 p-3 text-sm font-medium text-ruby sm:mb-5 sm:p-3.5"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
+                <span className="font-mono-tabular">{displayedError}</span>
+              </div>
+            )}
+
+            <form
+              onSubmit={handleSubmit}
+              noValidate
+              className={isCompact ? 'space-y-3' : 'space-y-4 @4xl:space-y-5'}
             >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
-              <span className="font-mono-tabular">{displayedError}</span>
-            </div>
-          )}
+              {/* Anti-spam honeypot */}
+              <div className="sr-only" aria-hidden="true">
+                <label htmlFor="login-website-hp">Site web</label>
+                <input
+                  id="login-website-hp"
+                  type="text"
+                  name="website"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={website}
+                  onChange={(e) => setWebsite(e.target.value)}
+                />
+              </div>
 
-          <form
-            onSubmit={handleSubmit}
-            noValidate
-            className={isCompact ? 'space-y-3' : 'space-y-3.5 sm:space-y-4'}
-          >
-            {/* Anti-spam honeypot */}
-            <div className="sr-only" aria-hidden="true">
-              <label htmlFor="login-website-hp">Site web</label>
-              <input
-                id="login-website-hp"
-                type="text"
-                name="website"
-                tabIndex={-1}
-                autoComplete="off"
-                value={website}
-                onChange={(e) => setWebsite(e.target.value)}
-              />
-            </div>
+              {effectiveNeedsSetup && (
+                <div>
+                  <label
+                    htmlFor="setup-fullname"
+                    className={`mb-1.5 block text-sm font-semibold ${inkTextCls}`}
+                  >
+                    {isAr ? 'الاسم الكامل' : 'Nom complet'}
+                  </label>
+                  <input
+                    id="setup-fullname"
+                    type="text"
+                    required
+                    autoComplete="name"
+                    readOnly={isPreview}
+                    aria-invalid={Boolean(fieldErrors.fullName)}
+                    value={fullName}
+                    onChange={(e) => {
+                      if (isPreview) return;
+                      setFullName(e.target.value);
+                      if (fieldErrors.fullName) {
+                        setFieldErrors((prev) => ({ ...prev, fullName: undefined }));
+                      }
+                    }}
+                    className={`${inputClass} ${
+                      fieldErrors.fullName
+                        ? 'border-ruby focus:border-ruby focus:ring-ruby/25 focus-visible:border-ruby focus-visible:ring-ruby/30'
+                        : ''
+                    }`}
+                  />
+                  {fieldErrors.fullName && (
+                    <p role="alert" className="mt-1.5 text-xs font-medium text-ruby">
+                      {fieldErrors.fullName}
+                    </p>
+                  )}
+                </div>
+              )}
 
-            {effectiveNeedsSetup && (
               <div>
                 <label
-                  htmlFor="setup-fullname"
+                  htmlFor="login-username"
                   className={`mb-1.5 block text-sm font-semibold ${inkTextCls}`}
                 >
-                  {isAr ? 'الاسم الكامل' : 'Nom complet'}
+                  {isAr ? 'اسم المستخدم' : 'Identifiant'}
                 </label>
-                <input
-                  id="setup-fullname"
-                  type="text"
-                  required
-                  autoComplete="name"
-                  readOnly={isPreview}
-                  aria-invalid={Boolean(fieldErrors.fullName)}
-                  value={fullName}
-                  onChange={(e) => {
-                    if (isPreview) return;
-                    setFullName(e.target.value);
-                    if (fieldErrors.fullName) {
-                      setFieldErrors((prev) => ({ ...prev, fullName: undefined }));
+                <div className="relative">
+                  <User
+                    className={`pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 ${mutedTextCls}`}
+                    strokeWidth={1.75}
+                  />
+                  <input
+                    id="login-username"
+                    type="text"
+                    required
+                    readOnly={isPreview}
+                    autoComplete="username"
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    enterKeyHint="next"
+                    aria-invalid={Boolean(fieldErrors.username)}
+                    placeholder={
+                      isAr ? 'اسم المستخدم الخاص بك' : 'Votre identifiant'
                     }
-                  }}
-                  className={`${inputClass} ${
-                    fieldErrors.fullName
-                      ? 'border-ruby focus:border-ruby focus:ring-ruby/25 focus-visible:border-ruby focus-visible:ring-ruby/30'
-                      : ''
-                  }`}
-                />
-                {fieldErrors.fullName && (
+                    value={username}
+                    onChange={(e) => {
+                      if (isPreview) return;
+                      setUsername(e.target.value);
+                      if (fieldErrors.username) {
+                        setFieldErrors((prev) => ({ ...prev, username: undefined }));
+                      }
+                    }}
+                    className={`${inputClass} ps-10 ${
+                      fieldErrors.username
+                        ? 'border-ruby focus:border-ruby focus:ring-ruby/25 focus-visible:border-ruby focus-visible:ring-ruby/30'
+                        : ''
+                    }`}
+                  />
+                </div>
+                {fieldErrors.username && (
                   <p role="alert" className="mt-1.5 text-xs font-medium text-ruby">
-                    {fieldErrors.fullName}
+                    {fieldErrors.username}
                   </p>
                 )}
               </div>
-            )}
 
-            <div>
-              <label
-                htmlFor="login-username"
-                className={`mb-1.5 block text-sm font-semibold ${inkTextCls}`}
-              >
-                {isAr ? 'اسم المستخدم' : 'Identifiant'}
-              </label>
-              <div className="relative">
-                <User
-                  className={`pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 ${mutedTextCls}`}
-                  strokeWidth={1.75}
-                />
-                <input
-                  id="login-username"
-                  type="text"
-                  required
-                  readOnly={isPreview}
-                  autoComplete="username"
-                  autoCapitalize="off"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  enterKeyHint="next"
-                  aria-invalid={Boolean(fieldErrors.username)}
-                  placeholder={
-                    isAr ? 'مثال: admin أو scooter_1' : 'ex. admin ou scooter_1'
-                  }
-                  value={username}
-                  onChange={(e) => {
-                    if (isPreview) return;
-                    setUsername(e.target.value);
-                    if (fieldErrors.username) {
-                      setFieldErrors((prev) => ({ ...prev, username: undefined }));
-                    }
-                  }}
-                  className={`${inputClass} ps-10 ${
-                    fieldErrors.username
-                      ? 'border-ruby focus:border-ruby focus:ring-ruby/25 focus-visible:border-ruby focus-visible:ring-ruby/30'
-                      : ''
-                  }`}
-                />
-              </div>
-              {fieldErrors.username && (
-                <p role="alert" className="mt-1.5 text-xs font-medium text-ruby">
-                  {fieldErrors.username}
-                </p>
-              )}
-            </div>
-
-            <div>
-              <label
-                htmlFor="login-password"
-                className={`mb-1.5 block text-sm font-semibold ${inkTextCls}`}
-              >
-                {isAr ? 'كلمة المرور' : 'Mot de passe'}
-              </label>
-              <div className="relative">
-                <Lock
-                  className={`pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 ${mutedTextCls}`}
-                  strokeWidth={1.75}
-                />
-                <input
-                  id="login-password"
-                  type={showPwd ? 'text' : 'password'}
-                  required
-                  readOnly={isPreview}
-                  aria-invalid={Boolean(fieldErrors.password)}
-                  autoComplete={effectiveNeedsSetup ? 'new-password' : 'current-password'}
-                  autoCapitalize="off"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  enterKeyHint="go"
-                  placeholder={
-                    effectiveNeedsSetup
-                      ? isAr
-                        ? '8 أحرف على الأقل (حرف + رقم)'
-                        : 'Min. 8 caractères (lettre + chiffre)'
-                      : isAr
-                        ? 'أدخل كلمة المرور'
-                        : 'Saisissez votre mot de passe'
-                  }
-                  value={password}
-                  onKeyDown={handleCapsLockCheck}
-                  onKeyUp={handleCapsLockCheck}
-                  onBlur={() => setCapsLockOn(false)}
-                  onChange={(e) => {
-                    if (isPreview) return;
-                    setPassword(e.target.value);
-                    if (fieldErrors.password) {
-                      setFieldErrors((prev) => ({ ...prev, password: undefined }));
-                    }
-                  }}
-                  className={`${inputClass} ps-10 pe-12 ${
-                    fieldErrors.password
-                      ? 'border-ruby focus:border-ruby focus:ring-ruby/25 focus-visible:border-ruby focus-visible:ring-ruby/30'
-                      : ''
-                  }`}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPwd((s) => !s)}
-                  aria-pressed={showPwd}
-                  aria-label={showPwd ? t('loginHidePassword') : t('loginShowPassword')}
-                  className={`absolute end-0.5 top-1/2 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-[var(--radius-control)] transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-primary-bright cursor-pointer ${mutedTextCls}`}
-                >
-                  {showPwd ? (
-                    <EyeOff className="h-4 w-4" strokeWidth={1.75} />
-                  ) : (
-                    <Eye className="h-4 w-4" strokeWidth={1.75} />
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-3">
+                  <label
+                    htmlFor="login-password"
+                    className={`block text-sm font-semibold ${inkTextCls}`}
+                  >
+                    {isAr ? 'كلمة المرور' : 'Mot de passe'}
+                  </label>
+                  {!effectiveNeedsSetup && cfg.showForgotPassword && (
+                    <button
+                      type="button"
+                      onClick={() => setShowForgotHelp((prev) => !prev)}
+                      aria-expanded={showForgotHelp}
+                      className={`-my-2 inline-flex min-h-9 items-center text-xs font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright cursor-pointer sm:text-[13px] ${linkCls}`}
+                    >
+                      {isAr ? 'هل نسيت كلمة المرور؟' : 'Mot de passe oublié ?'}
+                    </button>
                   )}
-                </button>
-              </div>
-              {cfg.showCapsLockWarning && capsLockOn && (
-                <p
-                  role="status"
-                  aria-live="polite"
-                  className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-amber"
-                >
-                  <AlertCircle className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-                  <span>{t('loginCapsLock')}</span>
-                </p>
-              )}
-              {fieldErrors.password && (
-                <p role="alert" className="mt-1.5 text-xs font-medium text-ruby">
-                  {fieldErrors.password}
-                </p>
-              )}
-            </div>
-
-            {effectiveNeedsSetup && cfg.showSeedDemoCheckbox && (
-              <label
-                className={`flex cursor-pointer items-start gap-2.5 rounded-[var(--radius-control)] border p-3 text-xs leading-relaxed ${
-                  useIsolatedPreviewTheme && !isDark
-                    ? 'border-teal-300 bg-teal-50 text-[#0b1b33]'
-                    : 'border-emerald/30 bg-emerald/10 text-ink'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={seedDemoTeam}
-                  onChange={(e) => {
-                    if (!isPreview) setSeedDemoTeam(e.target.checked);
-                  }}
-                  className="mt-0.5 h-4 w-4 accent-[var(--color-emerald)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright"
-                />
-                <span>
-                  <strong className="block font-bold text-emerald">
-                    {t('seedDemoLabel')}
-                  </strong>
-                  <span className={`mt-0.5 block ${mutedTextCls}`}>
-                    {t('loginSetupDemoHint')}
-                  </span>
-                </span>
-              </label>
-            )}
-
-            <Button
-              type={isPreview ? 'button' : 'submit'}
-              variant="primary"
-              disabled={submitting || isLocked}
-              className={`mt-1 w-full px-6 font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright ${
-                isCompact ? 'min-h-10 py-2.5 text-sm' : 'min-h-12 py-3 text-[15px]'
-              }`}
-            >
-              {submitting && (
-                <Loader2
-                  className={reduce ? 'h-4 w-4 shrink-0' : 'h-4 w-4 shrink-0 animate-spin'}
-                  strokeWidth={2}
-                  aria-hidden="true"
-                />
-              )}
-              <span className="whitespace-nowrap font-mono-tabular">
-                {submitting
-                  ? t('loginSubmitting')
-                  : isLocked
-                    ? formatCountdown(lockoutSec)
-                    : submitLabel}
-              </span>
-            </Button>
-
-            {!effectiveNeedsSetup && cfg.showForgotPassword && (
-              <div className="pt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowForgotHelp((prev) => !prev)}
-                  aria-expanded={showForgotHelp}
-                  className={`inline-flex min-h-9 items-center gap-1.5 text-xs font-semibold transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright cursor-pointer ${mutedTextCls}`}
-                >
-                  <HelpCircle className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                  <span>{isAr ? 'هل نسيت كلمة المرور؟' : 'Mot de passe oublié ?'}</span>
-                </button>
-                {showForgotHelp && (
+                </div>
+                <div className="relative">
+                  <Lock
+                    className={`pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 ${mutedTextCls}`}
+                    strokeWidth={1.75}
+                  />
+                  <input
+                    id="login-password"
+                    type={showPwd ? 'text' : 'password'}
+                    required
+                    readOnly={isPreview}
+                    aria-invalid={Boolean(fieldErrors.password)}
+                    autoComplete={effectiveNeedsSetup ? 'new-password' : 'current-password'}
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    enterKeyHint="go"
+                    placeholder={
+                      effectiveNeedsSetup
+                        ? isAr
+                          ? '8 أحرف على الأقل (حرف + رقم)'
+                          : 'Min. 8 caractères (lettre + chiffre)'
+                        : isAr
+                          ? 'أدخل كلمة المرور'
+                          : 'Saisissez votre mot de passe'
+                    }
+                    value={password}
+                    onKeyDown={handleCapsLockCheck}
+                    onKeyUp={handleCapsLockCheck}
+                    onBlur={() => setCapsLockOn(false)}
+                    onChange={(e) => {
+                      if (isPreview) return;
+                      setPassword(e.target.value);
+                      if (fieldErrors.password) {
+                        setFieldErrors((prev) => ({ ...prev, password: undefined }));
+                      }
+                    }}
+                    className={`${inputClass} ps-10 pe-12 ${
+                      fieldErrors.password
+                        ? 'border-ruby focus:border-ruby focus:ring-ruby/25 focus-visible:border-ruby focus-visible:ring-ruby/30'
+                        : ''
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPwd((s) => !s)}
+                    aria-pressed={showPwd}
+                    aria-label={showPwd ? t('loginHidePassword') : t('loginShowPassword')}
+                    className={`absolute end-0.5 top-1/2 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-[var(--radius-control)] transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-primary-bright cursor-pointer ${mutedTextCls}`}
+                  >
+                    {showPwd ? (
+                      <EyeOff className="h-4 w-4" strokeWidth={1.75} />
+                    ) : (
+                      <Eye className="h-4 w-4" strokeWidth={1.75} />
+                    )}
+                  </button>
+                </div>
+                {cfg.showCapsLockWarning && capsLockOn && (
                   <p
                     role="status"
-                    className={`mt-1.5 rounded-[var(--radius-control)] border px-3 py-2 text-xs leading-relaxed ${borderLineCls} ${
+                    aria-live="polite"
+                    className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-amber"
+                  >
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                    <span>{t('loginCapsLock')}</span>
+                  </p>
+                )}
+                {fieldErrors.password && (
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-ruby">
+                    {fieldErrors.password}
+                  </p>
+                )}
+                {!effectiveNeedsSetup && cfg.showForgotPassword && showForgotHelp && (
+                  <p
+                    role="status"
+                    className={`mt-2 rounded-[var(--radius-control)] border px-3 py-2 text-xs leading-relaxed ${borderLineCls} ${
                       useIsolatedPreviewTheme
                         ? isDark
                           ? 'bg-[#0c1a2c] text-[#eaf2ff]'
@@ -1247,67 +1178,108 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   </p>
                 )}
               </div>
+
+              {effectiveNeedsSetup && cfg.showSeedDemoCheckbox && (
+                <label
+                  className={`flex cursor-pointer items-start gap-2.5 rounded-[var(--radius-control)] border p-3 text-xs leading-relaxed ${
+                    useIsolatedPreviewTheme && !isDark
+                      ? 'border-teal-300 bg-teal-50 text-[#0b1b33]'
+                      : 'border-emerald/30 bg-emerald/10 text-ink'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={seedDemoTeam}
+                    onChange={(e) => {
+                      if (!isPreview) setSeedDemoTeam(e.target.checked);
+                    }}
+                    className="mt-0.5 h-4 w-4 accent-[var(--color-emerald)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright"
+                  />
+                  <span>
+                    <strong className="block font-bold text-emerald">
+                      {t('seedDemoLabel')}
+                    </strong>
+                    <span className={`mt-0.5 block ${mutedTextCls}`}>
+                      {t('loginSetupDemoHint')}
+                    </span>
+                  </span>
+                </label>
+              )}
+
+              <Button
+                type={isPreview ? 'button' : 'submit'}
+                variant="primary"
+                disabled={submitting || isLocked}
+                className={`mt-2 w-full gap-2.5 rounded-xl! px-6 font-bold shadow-[0_12px_24px_-12px_rgba(11,58,143,0.8)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright ${
+                  isCompact ? 'min-h-11! py-2.5 text-sm!' : 'min-h-13! py-3 text-base!'
+                }`}
+              >
+                {submitting && (
+                  <Loader2
+                    className={reduce ? 'h-4 w-4 shrink-0' : 'h-4 w-4 shrink-0 animate-spin'}
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="whitespace-nowrap">
+                  {submitting
+                    ? t('loginSubmitting')
+                    : isLocked
+                      ? formatCountdown(lockoutSec)
+                      : submitLabel}
+                </span>
+                {!submitting && !isLocked && (
+                  <ArrowRight className="h-4.5 w-4.5 shrink-0 rtl:rotate-180" strokeWidth={2.2} aria-hidden="true" />
+                )}
+              </Button>
+
+            </form>
+
+            {hasSupportInfo && (
+              <div
+                className={`mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-[var(--radius-control)] border px-3 py-2 text-xs ${borderLineCls} ${
+                  useIsolatedPreviewTheme
+                    ? isDark
+                      ? 'bg-[#0c1a2c] text-[#9badc5]'
+                      : 'bg-[#eef3fa] text-[#42536b]'
+                    : 'bg-canvas-soft text-muted'
+                }`}
+              >
+                {cfg.supportPhone.trim() && (
+                  <a
+                    href={`tel:${cfg.supportPhone.replace(/[^0-9+]/g, '')}`}
+                    onClick={isPreview ? (e) => e.preventDefault() : undefined}
+                    className={`inline-flex items-center gap-1.5 font-semibold hover:text-primary ${inkTextCls}`}
+                  >
+                    <Phone className="h-3.5 w-3.5 text-emerald" strokeWidth={1.8} />
+                    <span dir="ltr">{cfg.supportPhone.trim()}</span>
+                  </a>
+                )}
+                {cfg.supportEmail.trim() && (
+                  <a
+                    href={`mailto:${cfg.supportEmail.trim()}`}
+                    onClick={isPreview ? (e) => e.preventDefault() : undefined}
+                    className={`inline-flex items-center gap-1.5 font-semibold hover:text-primary ${inkTextCls}`}
+                  >
+                    <Mail className="h-3.5 w-3.5 text-primary" strokeWidth={1.8} />
+                    <span>{cfg.supportEmail.trim()}</span>
+                  </a>
+                )}
+              </div>
             )}
-          </form>
-
-          {cfg.showSecurityNote && securityNoteText && (
-            <div
-              className={`mt-5 flex items-start gap-2.5 border-t pt-4 text-xs leading-relaxed ${borderLineCls} ${mutedTextCls}`}
-            >
-              <CheckCircle2
-                className="mt-0.5 h-4 w-4 shrink-0 text-emerald"
-                strokeWidth={1.75}
-              />
-              <span>{securityNoteText}</span>
-            </div>
-          )}
-
-          {hasSupportInfo && (
-            <div
-              className={`mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-[var(--radius-control)] border px-3 py-2 text-xs ${borderLineCls} ${
-                useIsolatedPreviewTheme
-                  ? isDark
-                    ? 'bg-[#0c1a2c] text-[#9badc5]'
-                    : 'bg-[#eef3fa] text-[#42536b]'
-                  : 'bg-canvas-soft text-muted'
-              }`}
-            >
-              {cfg.supportPhone.trim() && (
-                <a
-                  href={`tel:${cfg.supportPhone.replace(/[^0-9+]/g, '')}`}
-                  onClick={isPreview ? (e) => e.preventDefault() : undefined}
-                  className={`inline-flex items-center gap-1.5 font-semibold hover:text-primary ${inkTextCls}`}
-                >
-                  <Phone className="h-3.5 w-3.5 text-emerald" strokeWidth={1.8} />
-                  <span dir="ltr">{cfg.supportPhone.trim()}</span>
-                </a>
-              )}
-              {cfg.supportEmail.trim() && (
-                <a
-                  href={`mailto:${cfg.supportEmail.trim()}`}
-                  onClick={isPreview ? (e) => e.preventDefault() : undefined}
-                  className={`inline-flex items-center gap-1.5 font-semibold hover:text-primary ${inkTextCls}`}
-                >
-                  <Mail className="h-3.5 w-3.5 text-primary" strokeWidth={1.8} />
-                  <span>{cfg.supportEmail.trim()}</span>
-                </a>
-              )}
-            </div>
-          )}
         </motion.section>
       </main>
 
       {cfg.showFooter && (
         <footer
-          className={`mx-auto flex w-full max-w-6xl flex-col items-center justify-between gap-2 text-center text-xs sm:flex-row sm:text-start ${
-            isCompact ? 'px-3.5 pb-3 sm:px-5' : 'px-3.5 pb-4 sm:px-6 sm:pb-5'
-          } ${mutedTextCls}`}
-        >
+          className={`relative z-10 flex w-full flex-col items-center justify-between gap-1 text-center text-xs @4xl:flex-row @4xl:text-start ${sidePadCls} ${
+            isCompact ? 'pb-3' : 'pb-4 @4xl:pb-6'
+          } ${cfg.showHeroPanel ? 'text-white/80' : mutedTextCls}`}>
           <span>{footerText}</span>
           {hasFooterLinks && (
             <nav
               aria-label={t('loginFooterLegalLabel')}
-              className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1"
+              className="flex flex-wrap items-center justify-center gap-x-3 gap-y-0"
             >
               {cfg.showPrivacyLink && (
                 <a
@@ -1322,10 +1294,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       onOpenLegal('privacy');
                     }
                   }}
-                  className={`inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap font-semibold hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright ${inkTextCls}`}
+                  className={`inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap font-semibold hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright ${cfg.showHeroPanel ? 'text-white hover:text-white' : inkTextCls}`}
                 >
-                  <ShieldCheck className="h-3.5 w-3.5 text-emerald" strokeWidth={1.75} />
-                  <span>{isAr ? 'سياسة الخصوصية' : 'Politique de confidentialité'}</span>
+                  <ShieldCheck className={`h-3.5 w-3.5 ${cfg.showHeroPanel ? 'text-white' : 'text-emerald'}`} strokeWidth={1.75} />
+                  <span>{isAr ? 'الخصوصية' : 'Confidentialité'}</span>
                 </a>
               )}
               {cfg.showTermsLink && (
@@ -1341,20 +1313,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       onOpenLegal('terms');
                     }
                   }}
-                  className={`inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap font-semibold hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright ${inkTextCls}`}
+                  className={`inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap font-semibold hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright ${cfg.showHeroPanel ? 'text-white hover:text-white' : inkTextCls}`}
                 >
-                  <FileText className="h-3.5 w-3.5 text-primary" strokeWidth={1.75} />
-                  <span>{isAr ? 'الشروط العامة' : 'Conditions générales'}</span>
+                  <FileText className={`h-3.5 w-3.5 ${cfg.showHeroPanel ? 'text-white' : 'text-primary'}`} strokeWidth={1.75} />
+                  <span>{isAr ? 'الشروط' : 'Conditions'}</span>
                 </a>
               )}
               {cfg.showCookieLink && (onOpenCookieSettings || isPreview) && (
                 <button
                   type="button"
                   onClick={isPreview ? undefined : onOpenCookieSettings}
-                  className={`inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap font-semibold hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright cursor-pointer ${inkTextCls}`}
+                  className={`inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap font-semibold hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-bright cursor-pointer ${cfg.showHeroPanel ? 'text-white hover:text-white' : inkTextCls}`}
                 >
-                  <Cookie className="h-3.5 w-3.5 text-amber" strokeWidth={1.75} />
-                  <span>{isAr ? 'ملفات تعريف الارتباط' : 'Gérer les cookies'}</span>
+                  <Cookie className={`h-3.5 w-3.5 ${cfg.showHeroPanel ? 'text-white' : 'text-amber'}`} strokeWidth={1.75} />
+                  <span>{isAr ? 'ملفات الارتباط' : 'Cookies'}</span>
                 </button>
               )}
             </nav>
